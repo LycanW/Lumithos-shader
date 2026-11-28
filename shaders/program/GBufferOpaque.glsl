@@ -14,6 +14,7 @@
     out float vSkyLight;
     out float vBlockEmit;
     out float vIsFoliage;
+    out float vNdotV;
 
     void main() {
         vec4 clipPos = ftransform();
@@ -26,8 +27,12 @@
 
         vTexCoord  = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
         vColor     = gl_Color.rgb;
-        vGeoNormal = normalize(mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * gl_Normal));
+        vec3 viewNormal = normalize(gl_NormalMatrix * gl_Normal);
+        vGeoNormal = normalize(mat3(gbufferModelViewInverse) * viewNormal);
         vTangent   = vec4(normalize(mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * at_tangent.xyz)), at_tangent.w);
+        vec3 viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;
+        float viewLen = length(viewPos);
+        vNdotV     = (viewLen > 1e-5) ? abs(dot(viewNormal, -viewPos / viewLen)) : 1.0;
         vSkyLight  = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
         #ifdef STAGE_TERRAIN
             vBlockEmit = saturate(at_midBlock.w / 15.0);
@@ -53,16 +58,19 @@
     in float vSkyLight;
     in float vBlockEmit;
     in float vIsFoliage;
+    in float vNdotV;
 
     /* RENDERTARGETS: 1,2 */
     layout(location = 0) out uvec2 gbuf0Out;
     layout(location = 1) out uint  gbuf1Out;
 
     void main() {
+        // Keep -0.75 sharpening on front faces while fading back to 0.0 at grazing angles to prevent TAA aliasing.
+        float mipBias = -0.75 * smoothstep(0.10, 0.45, vNdotV);
         #ifdef STAGE_BASIC
             vec4 tex = vec4(1.0);
         #else
-            vec4 tex = texture(gtexture, vTexCoord, -0.75);
+            vec4 tex = texture(gtexture, vTexCoord, mipBias);
         #endif
 
         if (tex.a < alphaTestRef) discard;
@@ -84,7 +92,7 @@
         vec3 shadeNormal = geoNormal;
         float matAO = 1.0;
         #if defined(MC_NORMAL_MAP) && !defined(STAGE_BASIC)
-            vec4 normTex = texture(normals, vTexCoord, -0.75);
+            vec4 normTex = texture(normals, vTexCoord, mipBias);
             shadeNormal = applyLabPBRNormal(geoNormal, vTangent, normTex.rg);
             // LabPBR 1.3 normals.b encodes micro-surface AO (guard near-zero empty channels).
             if (normTex.b > 0.01) {
