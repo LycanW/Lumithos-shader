@@ -72,7 +72,8 @@ History lookup(sampler2D source,Footprint b,bool glossy) {
 void updateMeans(History h, vec4 sampleValue, float age, float observation, float confidence, vec2 maxAges,
                  out vec4 slow, out vec4 fast) {
     if(sampleValue.a<0.0) {slow=h.slow;fast=h.fast;return;}
-    vec2 weights=h.support>0.0 ? max(vec2(1.0-confidence),1.0/min(vec2(age),maxAges))*observation : vec2(1.0);
+    // Never let checkerboard inference cadence suppress an explicit history-confidence rejection.
+    vec2 weights=h.support>0.0 ? max(vec2(1.0-confidence),(1.0/min(vec2(age),maxAges))*observation) : vec2(1.0);
     float y=luma(sampleValue.rgb);
     slow=vec4(mix(h.slow.rgb,sampleValue.rgb,weights.x),age);
     fast=vec4(mix(h.fast.rgb,sampleValue.rgb,weights.y),mix(h.fast.a,y*y,weights.x));
@@ -144,16 +145,22 @@ void main() {
             }
             float imageDistance=virtualImageDistance(distance,curvature,abs(dot(D,s.normal)),length(view),noV,dominant);
             vec2 virtualPixel=projectPrevious(receiver+normalize(direction)*imageDistance,jitter);
+            float virtualParallax=length(virtualPixel-surfacePixel);
+            // Only smooth glossy lobes carry a coherent virtual image; rough surfaces stay on surface reprojection to avoid horizontal streaking.
+            float virtualCoherence=smoothstep(0.45,0.12,s.rough);
             History virt=real;
-            if(valid && length(virtualPixel-surfacePixel)>0.01) virt=lookup(glossHistoryTex,previousFootprint(virtualPixel,receiver,s,jitter),true);
+            if(valid && virtualCoherence>0.01 && virtualParallax>0.01) virt=lookup(glossHistoryTex,previousFootprint(virtualPixel,receiver,s,jitter),true);
             float aperture=max(0.005,s.rough*s.rough);
-            float surfaceConfidence=real.support*exp(-max(0.0,1.0-dot(normalize(-direction),oldEye))/(aperture*aperture));
+            float lobePixels=max(0.25,0.5*screenSize().y*gbufferProjection[1][1]*aperture*reflectionFraction(distance,length(view)));
+            float slipPenalty=mix(1.0,exp(-virtualParallax/max(lobePixels,0.35)),virtualCoherence);
+            float surfaceConfidence=real.support*exp(-max(0.0,1.0-dot(normalize(-direction),oldEye))/(aperture*aperture))*slipPenalty;
             float oldDistance=virtualImageDistance(virt.distances.x,curvature,abs(dot(D,s.normal)),length(view),noV,dominant);
             vec2 oldHitPixel=projectPrevious(receiver+normalize(direction)*oldDistance,jitter);
-            float lobePixels=max(0.25,0.5*screenSize().y*gbufferProjection[1][1]*aperture*reflectionFraction(distance,length(view)));
             float historyConsistency=abs(reflectionFraction(distance,length(view))-reflectionFraction(virt.distances.y,length(view)));
-            float virtualConfidence=virt.support*exp(-historyConsistency/max(0.1,aperture))*(1.0-smoothstep(0.0,lobePixels+0.25,length(oldHitPixel-virtualPixel)));
-            float blend=dominant*min(1.0,virtualConfidence/max(surfaceConfidence,1e-5));
+            // Hit-distance noise only invalidates virtual reprojection when translational parallax separates it from surface reprojection.
+            float parallaxGate=smoothstep(0.005,0.15,virtualParallax);
+            float virtualConfidence=virt.support*mix(1.0,exp(-historyConsistency/max(0.1,aperture)),parallaxGate)*(1.0-smoothstep(0.0,lobePixels+0.25,length(oldHitPixel-virtualPixel)));
+            float blend=dominant*virtualCoherence*min(1.0,virtualConfidence/max(surfaceConfidence,1e-5));
             vec4 vSlow,vFast;
             updateMeans(real,value,glossAge,obs,surfaceConfidence,legacyLimits,slow,fast);
             updateMeans(virt,value,glossAge,obs,virtualConfidence,legacyLimits,vSlow,vFast);

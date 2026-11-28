@@ -180,59 +180,86 @@ void main() {
         vec3 prev = prevTap.rgb;
         float prevFrames = prevTap.a;
         if ((!validateMirror || prevFrames > 0.0) && !any(isnan(prev)) && !any(isinf(prev))) {
-            // 3x3 linear HDR YCoCg moments + strict 100% ellipsoid clipping.
+            // 3x3 perceptual (Karis-compressed) YCoCg moments + grazing/corner-aware ellipsoid clipping.
             vec3 currYcc = rgbToYCoCg(curr);
-            vec3 m1 = currYcc;
-            vec3 m2 = currYcc * currYcc;
+            vec3 currP = currYcc / (1.0 + max(currYcc.x, 0.0));
+            vec3 m1 = currP;
+            vec3 m2 = currP * currP;
+            vec3 viewDir = (centerDepth < 0.999999)
+                ? normalize(-mat3(gbufferModelViewInverse) * screenToView(vec3(uv, centerDepth)))
+                : vec3(0.0, 1.0, 0.0);
+            float minZ = (centerDepth < 0.999999) ? linearizeDepth(centerDepth) : 1000.0;
+            float maxZ = minZ;
+            float minNdotV = (centerDepth < 0.999999) ? abs(dot(centerGeoN, viewDir)) : 1.0;
+            float minGeoDot = 1.0;
             for (int y = -1; y <= 1; ++y) {
                 for (int x = -1; x <= 1; ++x) {
                     if (x == 0 && y == 0) continue;
                     ivec2 q = clamp(px + ivec2(x, y), ivec2(0), res - 1);
-                    vec3 s = rgbToYCoCg(fetchSceneColor(q, res, uwLightDir, uwDirectCol, uwSkyUp));
-                    m1 += s;
-                    m2 += s * s;
+                    vec3 sy = rgbToYCoCg(fetchSceneColor(q, res, uwLightDir, uwDirectCol, uwSkyUp));
+                    vec3 sp = sy / (1.0 + max(sy.x, 0.0));
+                    m1 += sp;
+                    m2 += sp * sp;
+                    float qd = texelFetch(depthtex1, q, 0).r;
+                    if (qd < 0.999999) {
+                        float qz = linearizeDepth(qd);
+                        minZ = min(minZ, qz);
+                        maxZ = max(maxZ, qz);
+                        vec3 qGeoN = unpackNormal16(texelFetch(colortex2, q, 0).r & 65535u);
+                        minGeoDot = min(minGeoDot, dot(centerGeoN, qGeoN));
+                        minNdotV = min(minNdotV, abs(dot(qGeoN, viewDir)));
+                    } else {
+                        maxZ = 1000.0;
+                    }
                 }
             }
             m1 *= (1.0 / 9.0);
             m2 *= (1.0 / 9.0);
             vec3 prevYcc = rgbToYCoCg(prev);
-            vec3 delta = prevYcc - m1;
+            vec3 prevP = prevYcc / (1.0 + max(prevYcc.x, 0.0));
+            vec3 delta = prevP - m1;
+            float motionPx = length(motion * vec2(res));
+            bool isStatic = all(equal(cameraVelocity, vec3(0.0))) && motionPx < 0.01;
             float clipFloor = 1e-4;
             bool limitClippedHistory = frameLimit < TAA_MAX_FRAMES;
             #ifdef SPECULAR_REFLECTIONS
-            if (!isTranslucent && isLabPBRMetal(centerF0) && centerRough >= 0.16
-                && all(equal(cameraVelocity, vec3(0.0))) && length(motion * vec2(res)) < 0.001) {
+            if (!isTranslucent && isLabPBRMetal(centerF0) && centerRough >= 0.16 && isStatic) {
                 // A flat, noisy patch can have almost zero spatial variance despite changing ray samples.
-                float noise = 0.12 * sqrt(max(m1.x, 0.01));
+                float noise = 0.08 * sqrt(max(m1.x, 0.01));
                 float deviation = maxOf(abs(delta)) / noise;
                 clipFloor = max(clipFloor, noise * (1.0 - smoothstep(1.0, 3.0, deviation)));
-                limitClippedHistory = deviation > 3.0;
             }
             #endif
+            float grazing = (centerDepth < 0.999999) ? (1.0 - smoothstep(0.08, 0.45, minNdotV)) : 0.0;
+            float cornerEdge = (centerDepth < 0.999999) ? (1.0 - smoothstep(0.50, 0.92, minGeoDot)) : 0.0;
+            float depthEdge = (centerDepth < 0.999999) ? smoothstep(0.06, 0.25, (maxZ - minZ) / max(minZ, 0.5)) : 0.0;
+            float subpixelEdge = max(grazing, max(cornerEdge, depthEdge));
+            float staticCoherence = (1.0 - smoothstep(0.02, 0.40, motionPx)) * saturate((prevFrames - 2.0) * 0.25);
             vec3 clipStdDev = max(sqrt(max(m2 - m1 * m1, vec3(0.0))) * TAA_CLIP_GAMMA, vec3(clipFloor));
             vec3 unitD = delta / clipStdDev;
             float unitLenSq = dot(unitD, unitD);
             if (unitLenSq > 1.0) {
                 float retained = inversesqrt(unitLenSq);
-                prevYcc = m1 + delta * retained;
+                vec3 clippedP = m1 + delta * retained;
+                // On static grazing faces, block corners, and depth silhouettes, subpixel jitter alternates across
+                // thin highlights; damp the clip step so jitter averages smoothly while real changes still converge.
+                float clipStrength = mix(1.0, 0.08, staticCoherence * subpixelEdge);
+                prevP = mix(prevP, clippedP, clipStrength);
                 if (limitClippedHistory)
                     frameLimit = min(frameLimit, 1.0 / max(1.0 - retained, 1e-5));
             }
 
             // Subpixel sharpening during fractional-pixel resampling (mathematically 0.0 when static).
             vec2 fOff = fract(prevUV * vec2(res)) - 0.5;
-            prevYcc = mix(prevYcc, currYcc, dot(fOff, fOff) * 0.5);
+            prevP = mix(prevP, currP, dot(fOff, fOff) * 0.5);
 
-            float currLum = max(currYcc.x, 0.0);
-            float prevLum = max(prevYcc.x, 0.0);
-            float temporalContrast = saturate(abs(currLum - prevLum) / max(max(currLum, prevLum), 1e-4));
+            float temporalContrast = saturate(abs(currP.x - prevP.x) / max(max(currP.x, prevP.x), 1e-4));
 
             outFrames = min(prevFrames + 1.0, frameLimit);
-            float blendWeight = outFrames * (1.0 + temporalContrast * temporalContrast * TAA_ANTIFLICKER);
+            float af = mix(TAA_ANTIFLICKER, 3.0, staticCoherence * subpixelEdge);
+            float blendWeight = outFrames * (1.0 + temporalContrast * temporalContrast * af);
 
             // Perceptual YCoCg blend.
-            vec3 prevP = prevYcc / (1.0 + max(prevYcc.x, 0.0));
-            vec3 currP = currYcc / (1.0 + max(currYcc.x, 0.0));
             vec3 outP  = mix(prevP, currP, 1.0 / max(blendWeight, 1.0));
             vec3 outYcc = outP / max(1.0 - max(outP.x, 0.0), 1e-4);
             result = max(yCoCgToRgb(outYcc), vec3(0.0));
