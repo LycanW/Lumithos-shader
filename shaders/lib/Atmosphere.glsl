@@ -285,7 +285,7 @@ vec3 getDirectLightColor() {
 }
 
 // Physical Sky-View LUT evaluation + optional Sun Disc (limb darkening), Textured Moon Disc, and Stars.
-vec3 evalSky(vec3 dir, bool includeDisc) {
+vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
     vec3 d = normalize(dir);
     vec3 sunDir = getSunDir();
     vec2 uv = atmoClampTexelUV(atmoDirToSkyUV(d, sunDir), ATMO_SKY_RES);
@@ -335,6 +335,23 @@ vec3 evalSky(vec3 dir, bool includeDisc) {
     return sky;
 }
 
+// Sky evaluation with precomputed volumetric cloud dome (used by mirrors, water, diffuse GI, radiance cache).
+vec3 evalSky(vec3 dir, bool includeDisc) {
+    vec3 sky = evalSkyAtmosphere(dir, includeDisc);
+    #if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
+        vec3 d = normalize(dir);
+        if (d.y > -0.02) {
+            float elev = asin(clamp(d.y, 0.0, 1.0));
+            vec2 cuv = vec2(atan(d.z, d.x) * (0.5 * INV_PI) + 0.5, sqrt(elev * (2.0 / PI)));
+            const vec2 cRes = vec2(128.0, 64.0);
+            cuv = (clamp(cuv, vec2(0.0), vec2(1.0)) * (cRes - 1.0) + 0.5) / cRes;
+            vec4 cl = textureLod(colortex10, cuv, 0.0);
+            sky = max(sky * saturate(cl.a) + max(cl.rgb, vec3(0.0)), vec3(0.0));
+        }
+    #endif
+    return sky;
+}
+
 // Physical Aerial Perspective (Distant Atmospheric Haze + Seamless Horizon Fade):
 // - Analytically integrates height-dependent Rayleigh + Mie extinction along the view ray.
 // - In-scattering samples the live Sky-View LUT along viewRay so distant terrain melts
@@ -378,7 +395,7 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
     // Sample live Sky-View LUT slightly lifted toward horizon so downward-angled mountains still
     // inherit authentic horizon haze rather than dark ground bounce.
     vec3 fogDir = normalize(vec3(rayDir.x, max(rayDir.y, 0.015), rayDir.z));
-    vec3 horizonCol = evalSky(fogDir, false);
+    vec3 horizonCol = evalSkyAtmosphere(fogDir, false);
 
     // Subtle forward Mie golden glow when looking toward low sun across distant terrain.
     vec3 sunDir = getSunDir();
