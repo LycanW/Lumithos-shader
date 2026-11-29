@@ -299,4 +299,17 @@ vec3 evalShadowSSS(vec3 worldPos, vec3 geoNormal, vec3 lightDir, bool isFoliage,
     return vec3((transSum * 0.25) * cov);
 }
 
+vec3 evalMaterialSubsurface(vec3 worldPos, vec3 geoNormal, vec3 lightDir, vec3 viewDir, vec3 directColor,
+                            vec3 albedo, float sss, bool isFoliage, float noise) {
+    float backNL = dot(-geoNormal, lightDir);
+    if (sss <= 0.0 || backNL <= 0.0 || maxOf(directColor) <= 1e-4) return vec3(0.0);
+    vec3 transVis = evalShadowSSS(worldPos, geoNormal, lightDir, isFoliage, noise);
+    float mu = dot(-viewDir, lightDir);
+    const float g = 0.55;
+    float hg = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * mu, 1e-4), 1.5));
+    float phase = 0.35 * INV_PI + 0.65 * hg;
+    float backWeight = isFoliage ? saturate(backNL + 0.25) : saturate(backNL);
+    return albedo * albedo * directColor * transVis * (sss * phase * backWeight);
+}
+
 #endif
