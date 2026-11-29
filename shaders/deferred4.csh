@@ -13,21 +13,31 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
     if (s.z <= 0.0 || (glossy && s.rough < 0.0)) return vec4(0,0,0,-1);
     vec4 center = texelFetch(source,p,0);
     if (center.a < 0.0) {
-        vec4 sum = vec4(0.0);
-        float weight = 0.0;
-        for (int x=-1; x<=1; x+=2) {
-            ivec2 q = p + ivec2(x,0);
+        vec4 sum = vec4(0.0), fbSum = vec4(0.0);
+        float weight = 0.0, fbWeight = 0.0;
+        const ivec2 offs[4] = ivec2[4](ivec2(-1,0), ivec2(1,0), ivec2(0,-1), ivec2(0,1));
+        for (int k=0; k<4; ++k) {
+            ivec2 q = p + offs[k];
             if (!inFrame(q)) continue;
             vec4 v = texelFetch(source,q,0);
-            FilterSurface n = filterSurface(q);
-            float w = surfaceWeight(s,n,plane,q-p);
-            if (glossy) w *= glossWeight(s.rough,n.rough,dot(s.normal,n.normal));
             if (v.a < 0.0) continue;
+            FilterSurface n = filterSurface(q);
+            float w = surfaceWeight(s,n,plane,offs[k]);
+            if (glossy) {
+                w *= glossWeight(s.rough,n.rough,dot(s.normal,n.normal));
+                // Fallback for 1px normal-mapped block bevels on the same geometric face & roughness
+                if (n.z > 0.0 && n.rough >= 0.0 && dot(s.face, n.face) > 0.9) {
+                    float fw = exp(-abs(s.rough - n.rough) / max(s.rough, 0.12)) * exp(-abs(n.z - s.z) / max(0.05, s.z * 0.05));
+                    fbSum += fw * v;
+                    fbWeight += fw;
+                }
+            }
             sum += w*v;
             weight += w;
         }
-        if (weight <= 1e-5) return vec4(0,0,0,-1);
-        center = sum/weight;
+        if (weight > 1e-5) center = sum / weight;
+        else if (fbWeight > 1e-5) center = fbSum / fbWeight;
+        else return vec4(0,0,0,-1);
     }
     float pixelSize = 2.0*s.z / (gbufferProjection[1][1]*screenSize().y);
     float frustum = pixelSize * min(screenSize().x,screenSize().y);
