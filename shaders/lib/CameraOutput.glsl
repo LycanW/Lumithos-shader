@@ -30,11 +30,17 @@ vec3 sampleBloomBilinear(sampler2D bloomTex, ivec2 px, ivec2 res) {
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
-vec3 cameraDisplayColor(vec3 hdr, sampler2D bloomTex, ivec2 px, ivec2 res, float exposure, vec3 whiteBalanceScale) {
+vec3 cameraDisplayColor(vec3 hdr, sampler2D bloomTex, ivec2 px, ivec2 res, float exposure, vec3 whiteBalanceScale,
+                        vec3 transmission, vec3 foreground) {
     #ifdef BLOOM_ENABLED
         hdr = mix(hdr, sampleBloomBilinear(bloomTex, px, res), float(BLOOM_STRENGTH));
     #endif
+    hdr = hdr * transmission + foreground;
     return linearToSrgb(applyTonemap(applyCameraWhiteBalance(hdr, whiteBalanceScale) * exposure));
+}
+
+vec3 cameraDisplayColor(vec3 hdr, sampler2D bloomTex, ivec2 px, ivec2 res, float exposure, vec3 whiteBalanceScale) {
+    return cameraDisplayColor(hdr, bloomTex, px, res, exposure, whiteBalanceScale, vec3(1.0), vec3(0.0));
 }
 
 #endif

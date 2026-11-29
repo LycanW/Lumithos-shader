@@ -5,6 +5,7 @@
 //   colortex6.rgb = reflected + in-scattered + emitted radiance, .a = layer opacity (1 - luma(T))
 //   colortex7.rgb = per-channel transmittance (multiplicative blend, clear = 1)
 //   colortex8.rg  = refraction screen-UV offset (nearest layer)
+//   colortex8.ba  = depth of that world layer before first-person translucents draw
 // - Water: multi-octave anisotropic swells + wave relief parallax, crisp liquid Fresnel & Snell's window,
 //   crystal-clear turquoise Beer-Lambert volume attenuation + sunlit wave-crest subsurface scattering,
 //   sparkling GGX sun glint, and screen-space refraction.
@@ -338,5 +339,8 @@ void main() {
 
     radianceOut = vec4(L, saturate(1.0 - luma(T)));
     transmitOut = vec4(T, 1.0);
-    refractOut  = vec4(refrOffset, 0.0, 1.0);
+    // Split depth so a half-float target can still distinguish distant surfaces.
+    float scaledDepth = max(gl_FragCoord.z, 1e-7) * 2048.0;
+    float depthHigh = round(scaledDepth);
+    refractOut = vec4(refrOffset, depthHigh, scaledDepth - depthHigh);
 }

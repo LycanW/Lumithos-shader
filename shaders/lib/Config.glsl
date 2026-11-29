@@ -103,10 +103,12 @@ const bool  shadowcolor0Nearest = true;
     const int colortex5Format = RGBA16F;  // Previous frame lit color (for SSRT/SSR reuse)
     const int colortex6Format = RGBA16F;  // Translucent in-scattered + reflected radiance (rgb), layer opacity (a)
     const int colortex7Format = RGBA16F;  // Translucent per-channel transmittance (multiplicative, clear = 1)
-    const int colortex8Format = RG16F;    // Translucent refraction screen-UV offset
+    const int colortex8Format = RGBA16F;  // World translucent refraction offset and depth
+    const int colortex9Format = RGBA16F;  // First-person translucent radiance and coverage
     const int colortex10Format = RGBA16F; // 128x64 cloud reflection dome
     const int colortex11Format = RGBA8;   // Periodic cloud atlas for the active mode
     const int colortex12Format = RGBA16F; // Volumetric cloud shadow transmittance
+    const int colortex13Format = RGBA8;   // First-person translucent transmittance
 
     const bool colortex0Clear = true;
     const bool colortex1Clear = false;
@@ -117,12 +119,16 @@ const bool  shadowcolor0Nearest = true;
     const bool colortex6Clear = true;
     const bool colortex7Clear = true;
     const bool colortex8Clear = true;
+    const bool colortex9Clear = true;
     const bool colortex10Clear = false;
     const bool colortex11Clear = false;
     const bool colortex12Clear = false;
+    const bool colortex13Clear = true;
     const vec4 colortex6ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
     const vec4 colortex7ClearColor = vec4(1.0, 1.0, 1.0, 1.0);
     const vec4 colortex8ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+    const vec4 colortex9ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+    const vec4 colortex13ClearColor = vec4(1.0, 1.0, 1.0, 1.0);
 */
 
 #endif
