@@ -364,18 +364,9 @@ void main() {
     // - Solid mineral/wax/ice SSS (quartz, marble, snow, candles) stays strictly airtight through
     //   1-block-thick walls (zero corridor light leaks & zero grazing stripes!) while glowing softly at thin edges.
     vec3 sssLight = vec3(0.0);
-    if (mat.sss > 0.0 && !mat.isHand && maxOf(directCol) > 1e-4) {
-        float backNL = dot(-mat.geoNormal, lightDir);
-        if (backNL > 0.0) {
-            float sssNoise = stbn2D(px, frameCounter, 8u).x;
-            vec3 transVis = evalShadowSSS(worldPos, mat.geoNormal, lightDir, mat.isFoliage, sssNoise);
-            float mu = dot(-viewDir, lightDir);
-            const float g = 0.55;
-            float hg = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * mu, 1e-4), 1.5));
-            float phase = 0.35 * INV_PI + 0.65 * hg;
-            float backWeight = mat.isFoliage ? saturate(backNL + 0.25) : saturate(backNL);
-            sssLight = mat.albedo * mat.albedo * directCol * transVis * (mat.sss * phase * backWeight);
-        }
+    if (mat.sss > 0.0 && !mat.isHand && maxOf(directCol) > 1e-4 && dot(mat.geoNormal, lightDir) < 0.0) {
+        sssLight = evalMaterialSubsurface(worldPos, mat.geoNormal, lightDir, viewDir, directCol, mat.albedo,
+                                          mat.sss, mat.isFoliage, stbn2D(px, frameCounter, 8u).x);
     }
 
     // Direct Specular Highlight (Cook-Torrance GGX with Height-Correlated Smith Visibility & LabPBR RGB F0)
