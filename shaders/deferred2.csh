@@ -130,7 +130,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
             float NdotV = max(dot(shadeNormal,viewDir),1e-4);
             float alpha = max(roughness * roughness,0.002);
             float VdotH = saturate(dot(viewDir,H));
-            float g2OverG1 = smithGGX_G2OverG1(NdotV,NdotL,alpha);
+            float g2OverG1 = smithGGX_BoundedWeight(NdotV,NdotL,alpha);
             vec3 albedoLin = isLabPBRMetal(f0Raw) ? srgbToLinear(unpackUnorm4x8(texelFetch(colortex1,px,0).r).rgb) : vec3(0.0);
             vec3 F0 = evalLabPBRF0(f0Raw,albedoLin);
             vec3 envBRDF = evalEnvBRDF(F0,NdotV,roughness);

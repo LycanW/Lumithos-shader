@@ -11,7 +11,7 @@ layout(rgba16f) uniform writeonly image2D glossWorkImg;
 vec4 repairShortHistory(ivec2 p,FilterSurface s,FilterPlane plane,sampler2D work,bool glossy) {
     vec4 slow=texelFetch(work,p,0),fast=texelFetch(work,workPixel(p,1),0);
     if(s.z<=0.0 || (glossy && s.rough<0.0) || slow.a>4.0) return fast;
-    int stride=int(round(14.0/(1.0+max(slow.a,1.0))));
+    int stride=int(round((glossy ? mix(2.0, 14.0, smoothstep(0.10, 0.50, s.rough)) : 14.0)/(1.0+max(slow.a,1.0))));
     vec3 total=slow.rgb;
     float sum=slow.a>0.0?1.0:0.0;
     for(int y=-2;y<=2;++y) for(int x=-2;x<=2;++x) {

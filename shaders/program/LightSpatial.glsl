@@ -38,14 +38,35 @@ vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D work, 
             return vec4(mean,signalVariance(luma(mean),second/total)*max(1.0,4.0/(age+1.0)));
         }
         float sumVar=0.0, weightVar=0.0;
+        float nbrMax1=0.0, nbrMax2=0.0, nbrValid=0.0;
+        float centerFace=texelFetch(lightGuideTex,p,0).x;
+        float dzMax=max(0.05, s.z*0.05);
         for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
             ivec2 q=clamp(p+ivec2(x,y),ivec2(0),ivec2(screenSize())-1);
-            float v=texelFetch(work,workPixel(q,FILTER_SOURCE),0).a;
-            if(v<0.0) continue;
+            vec4 tap=texelFetch(work,workPixel(q,FILTER_SOURCE),0);
+            if(tap.a<0.0) continue;
             float w=float((2-abs(x))*(2-abs(y)));
-            sumVar+=w*v;weightVar+=w;
+            sumVar+=w*tap.a;weightVar+=w;
+            if (x!=0 || y!=0) {
+                vec4 gq=texelFetch(lightGuideTex,q,0);
+                if (gq.w>0.0 && gq.x==centerFace && abs(gq.w-s.z)<dzMax && (!glossy || gq.z>=0.0)) {
+                    float ty=luma(tap.rgb);
+                    if (ty > nbrMax1) { nbrMax2 = nbrMax1; nbrMax1 = ty; }
+                    else if (ty > nbrMax2) { nbrMax2 = ty; }
+                    nbrValid+=1.0;
+                }
+            }
         }
         localVariance=sumVar/max(weightVar,1e-5);
+        // Suppress isolated 1-2px fireflies on temporally accumulated history before A-Trous edge-stopping locks them in.
+        if (nbrValid >= 2.0) {
+            float cY = luma(center.rgb);
+            float refY = (nbrValid >= 4.0) ? nbrMax2 : nbrMax1;
+            float ceilY = max(refY * 1.5 + 0.01, 0.02);
+            if (cY > ceilY) {
+                center.rgb *= ceilY / max(cY, 1e-5);
+            }
+        }
 
     return center;
 }
@@ -65,8 +86,12 @@ void addTap(inout WaveletSum result,vec4 tap,float weight) {
 }
 #ifdef SPECULAR_REFLECTIONS
 void addGlossTap(inout WaveletSum result,ivec2 tap,FilterSurface s,FilterSurface neighbor,float weight,float confidence) {
-    float cosine=mix(dot(s.normal,neighbor.normal),1.0,0.3*(1.0-confidence));
-    addTap(result,texelFetch(glossWorkTex,tap,0),weight*glossWeight(s.rough,neighbor.rough,cosine));
+    float roughRelax=smoothstep(0.25,0.55,s.rough);
+    float cosine=mix(dot(s.normal,neighbor.normal),1.0,max(0.3*(1.0-confidence),0.65*roughRelax));
+    float gw=glossWeight(s.rough,neighbor.rough,cosine);
+    // Broad rough lobes share nearly identical incident radiance across mild per-texel roughness variation.
+    float roughW=mix(gw,max(gw,exp(-abs(s.rough-neighbor.rough)/max(s.rough,0.20))),roughRelax);
+    addTap(result,texelFetch(glossWorkTex,tap,0),weight*roughW);
 }
 #endif
 vec4 resolveSum(WaveletSum result,vec4 fallback) {
@@ -100,7 +125,9 @@ void main() {
         WaveletSum d=startSum(diffuse,dv,0.5);
         #ifdef SPECULAR_REFLECTIONS
             float confidence=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0).z;
-            WaveletSum g=startSum(gloss,sv,confidence);
+            // Smooth glossy surfaces keep strict edge-stopping; rough surfaces match diffuse's smoother sensitivity.
+            float roughSpecSens=mix(1.0,0.45,smoothstep(0.15,0.50,s.rough));
+            WaveletSum g=startSum(gloss,sv,max(confidence*roughSpecSens,0.35*roughSpecSens));
         #endif
         for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x) {
             if(x==0 && y==0) continue;
@@ -116,7 +143,9 @@ void main() {
                 #endif
             }
             #if defined(SPECULAR_REFLECTIONS) && FILTER_STEP != GLOSS_FILTER_STEP
-                ivec2 glossDelta=offset*GLOSS_FILTER_STEP,glossPixel=p+glossDelta;
+                // Smooth glossy surfaces keep compact A-Trous steps; rough reflections expand smoothly to diffuse scale.
+                int glossStep=int(round(mix(float(GLOSS_FILTER_STEP),float(FILTER_STEP),smoothstep(0.25,0.55,s.rough))));
+                ivec2 glossDelta=offset*glossStep,glossPixel=p+glossDelta;
                 if(s.rough>=0.0 && inFrame(glossPixel)) {
                     FilterSurface neighbor=filterSurface(glossPixel);
                     float w=kernel*surfaceWeight(s,neighbor,plane,glossDelta);

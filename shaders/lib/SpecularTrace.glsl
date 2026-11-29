@@ -102,7 +102,7 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
                     float noL = dot(hit.normal, nextDir);
                     if (noL <= 1e-4) break;
                     nextWeight = fresnelSchlick(f0, saturate(dot(view, h))) *
-                        smithGGX_G2OverG1(noV, noL, max(hit.roughness * hit.roughness, 0.002));
+                        smithGGX_BoundedWeight(noV, noL, max(hit.roughness * hit.roughness, 0.002));
                 #else
                     nextDir = sampleGlossCore(view, hit.normal, hit.roughness, sampleUV);
                     if (dot(hit.normal, nextDir) <= 1e-4) break;

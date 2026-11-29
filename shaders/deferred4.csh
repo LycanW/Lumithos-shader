@@ -46,7 +46,12 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
         float noD = abs(dot(s.normal,normalize(mix(s.normal,reflect(-toEye,s.normal),dominant))));
         float curve = pow(s.rough,0.25) * (1.0-exp2(-200.0*s.rough*s.rough));
         float lobe = d * noD * s.rough*s.rough / (pixelSize * (1.0 + d*dominant/s.z));
-        radius = min(lobe, 50.0 * curve * min(1.0,d*noD/frustum));
+        #if SPECULAR_LOBE_MODE == 0
+            float maxPrepR = mix(14.0, 26.0, smoothstep(0.25, 0.55, s.rough));
+            radius = min(lobe, maxPrepR * curve * min(1.0,d*noD/frustum));
+        #else
+            radius = min(lobe, 50.0 * curve * min(1.0,d*noD/frustum));
+        #endif
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             if (reuseTail) {
                 vec3 normal = s.normal;
@@ -63,6 +68,45 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
         #endif
     }
     if (center.a == 0.0) radius = max(radius,1.0);
+    #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE == 0
+    if (glossy) {
+        // Single-pass hit-consistent specular preparation: keeps a compact pre-filter footprint,
+        // rejects cross-depth firefly bleed, and outputs a stable weighted hit distance for virtual reprojection.
+        vec3 sumRgb = center.rgb;
+        float total = 1.0;
+        float distSum = (center.a > 0.0 && center.a < 65504.0) ? center.a : 0.0;
+        float distW = (center.a > 0.0 && center.a < 65504.0) ? 1.0 : 0.0;
+        float phase = 6.2831853 * fract(float(frameCounter)*0.618034 + dot(vec2(p & 3),vec2(0.25,0.0625)));
+        for (int i=0; i<8; ++i) {
+            float radial = (float(i)+0.5)/8.0;
+            float angle = phase + float(i)*2.39996323;
+            ivec2 q = p + ivec2(round(radius*sqrt(radial)*vec2(cos(angle),sin(angle))));
+            if (!glossTraced(q)) q.x += (i & 1)*2-1;
+            if (!inFrame(q) || all(equal(q,p))) continue;
+            vec4 v = texelFetch(source,q,0);
+            if (v.a < 0.0) continue;
+            FilterSurface n = filterSurface(q);
+            float gw = surfaceWeight(s,n,plane,q-p) * glossWeight(s.rough,n.rough,dot(s.normal,n.normal)) * exp(-2.0*radial);
+            if (gw <= 1e-4) continue;
+            float w = gw;
+            if (center.a > 0.0 && v.a > 0.0) {
+                float dScale = max(0.15, max(center.a, v.a) * 0.30);
+                w *= exp(-abs(center.a - v.a) / dScale);
+            }
+            // Prevent extreme single-ray neighbor fireflies from bleeding into dark pixels.
+            float vY = luma(v.rgb), cY = luma(center.rgb);
+            float bleedCap = max(cY * 8.0 + 0.5, 1.5);
+            if (vY > bleedCap) w *= bleedCap / vY;
+            sumRgb += w * v.rgb;
+            total += w;
+            if (v.a > 0.0 && v.a < 65504.0) {
+                distSum += gw * v.a;
+                distW += gw;
+            }
+        }
+        return vec4(sumRgb / total, distW > 1e-4 ? (distSum / distW) : (center.a > 0.0 ? center.a : 0.0));
+    }
+    #endif
     vec4 sum = center;
     float total=1.0, nearest=center.a > 0.0 ? center.a : 65504.0;
     bool haveHit = center.a > 0.0;
