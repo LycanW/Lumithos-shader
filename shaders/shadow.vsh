@@ -12,6 +12,7 @@ out float vSkyLight;
 out float vEmissive;
 out vec4  vShadowClip;
 flat out int vIsWater;
+flat out int vIsFoliage;
 
 void main() {
     vec3 shadowViewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;
@@ -26,6 +27,7 @@ void main() {
 
     vTexCoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
     vColor    = gl_Color;
+    vIsFoliage = int(mc_Entity.x + 0.5) == 10002 ? 1 : 0;
     vIsWater  = int(mc_Entity.x + 0.5) == 10001 ? 1 : 0;
     vSkyLight = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
     vEmissive = vIsWater != 0 ? 0.0 : clamp(at_midBlock.w, 0.0, 15.0);

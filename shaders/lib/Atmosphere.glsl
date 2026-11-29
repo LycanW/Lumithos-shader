@@ -29,10 +29,17 @@ const ivec2 ATMO_TRANS_RES = ivec2(256, 64);
 const ivec2 ATMO_MULTI_RES = ivec2(32, 32);
 const ivec2 ATMO_SKY_RES   = ivec2(192, 108);
 
+const float ATMO_SEA_LEVEL_Y = 62.0;
+const float ATMO_SEA_LEVEL_KM = 0.25;
+const float ATMO_KM_PER_BLOCK = 0.001;
+
+float atmoRadiusAtWorldHeight(float worldY) {
+    float altitudeKm = max(0.15, ATMO_SEA_LEVEL_KM + (worldY - ATMO_SEA_LEVEL_Y) * ATMO_KM_PER_BLOCK);
+    return min(ATMO_BOTTOM_R + altitudeKm, ATMO_TOP_R - 0.5);
+}
+
 float atmoCameraRadius() {
-    // Anchor sea level (Y=62) at 0.25 km above ATMO_BOTTOM_R to avoid horizon grazing singularities.
-    float altKm = max(0.15, 0.25 + (cameraPosition.y - 62.0) * 0.002);
-    return min(ATMO_BOTTOM_R + altKm, ATMO_TOP_R - 0.5);
+    return atmoRadiusAtWorldHeight(cameraPosition.y);
 }
 
 // Ray-sphere intersection from origin at radius r along direction with zenith cosine mu = dot(up, dir).
@@ -335,15 +342,46 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
     return sky;
 }
 
-// Sky evaluation with precomputed volumetric cloud dome (used by mirrors, water, diffuse GI, radiance cache).
+#ifdef VOLUMETRIC_CLOUDS
+const ivec2 CLOUD_SKY_RES = ivec2(128, 64);
+
+#if CLOUD_MODE == 1
+#include "/lib/NubisLowPreset.glsl"
+#endif
+
+bool cloudDomeIncludesLowerHemisphere() {
+    #if CLOUD_MODE == 1
+        return cameraPosition.y >= nubisBaseHeight;
+    #else
+        return false;
+    #endif
+}
+
+vec2 cloudDomeDirToUV(vec3 d, bool fullSphere) {
+    float elev = asin(clamp(d.y, -1.0, 1.0));
+    float v = sqrt(abs(elev) * (2.0 / PI));
+    v = fullSphere ? 0.5 + 0.5 * sign(elev) * v : (elev < 0.0 ? 0.0 : v);
+    return vec2(atan(d.z, d.x) * (0.5 * INV_PI) + 0.5, v);
+}
+
+vec3 cloudDomeUVToDir(vec2 uv) {
+    float v = cloudDomeIncludesLowerHemisphere() ? uv.y * 2.0 - 1.0 : uv.y;
+    float elev = (v * abs(v)) * HALF_PI;
+    float phi = (uv.x - 0.5) * TWO_PI;
+    float cosE = cos(elev);
+    return normalize(vec3(cos(phi) * cosE, sin(elev), sin(phi) * cosE));
+}
+#endif
+
+// Sky evaluation with the precomputed cloud reflection dome.
 vec3 evalSky(vec3 dir, bool includeDisc) {
     vec3 sky = evalSkyAtmosphere(dir, includeDisc);
     #if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
         vec3 d = normalize(dir);
-        if (d.y > -0.02) {
-            float elev = asin(clamp(d.y, 0.0, 1.0));
-            vec2 cuv = vec2(atan(d.z, d.x) * (0.5 * INV_PI) + 0.5, sqrt(elev * (2.0 / PI)));
-            const vec2 cRes = vec2(128.0, 64.0);
+        bool fullSphere = cloudDomeIncludesLowerHemisphere();
+        if (fullSphere || d.y > -0.02) {
+            vec2 cuv = cloudDomeDirToUV(d, fullSphere);
+            const vec2 cRes = vec2(CLOUD_SKY_RES);
             cuv = (clamp(cuv, vec2(0.0), vec2(1.0)) * (cRes - 1.0) + 0.5) / cRes;
             vec4 cl = textureLod(colortex10, cuv, 0.0);
             sky = max(sky * saturate(cl.a) + max(cl.rgb, vec3(0.0)), vec3(0.0));
@@ -388,8 +426,9 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
     float indoorMask = mix(smoothstep(0.08, 0.55, skyLight), 1.0, smoothstep(48.0, 140.0, dist));
     vec3 T = exp(-totalExt * (opticalKm * indoorMask));
 
-    // Smooth far-plane chunk-border dissolution so unloaded render edge never shows a hard cliff.
-    float borderFade = smoothstep(far * 0.72, far * 0.99, dist) * indoorMask;
+    // The chunk boundary is horizontal. Keep the fade within the outer three chunks.
+    float borderWidth = min(far * 0.2, 48.0);
+    float borderFade = smoothstep(far - borderWidth, far, length(worldPos.xz)) * indoorMask;
     T *= (1.0 - borderFade);
 
     // Sample live Sky-View LUT slightly lifted toward horizon so downward-angled mountains still

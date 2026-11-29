@@ -273,7 +273,7 @@ void main() {
     if (depth >= 0.999999) {
         vec3 skyDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
         #if defined(VOLUMETRIC_CLOUDS) && DEBUG_VIEW == 0
-            // Primary sky pixels receive full-res exact 3D voxel-DDA blocky clouds in deferred14.csh.
+            // The active cloud renderer composites against the primary depth.
             vec3 sky = evalSkyAtmosphere(skyDir, true);
         #else
             vec3 sky = evalSky(skyDir, true);

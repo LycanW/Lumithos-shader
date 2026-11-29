@@ -16,6 +16,10 @@ A real-time hybrid path-tracing shaderpack for Minecraft (Iris + Sodium, OpenGL 
 - **LabPBR 1.3 Material Support (`program/GBufferOpaque.glsl`, `lib/Resources.glsl`)**
   - Perceptual roughness, metallic RGB F0, normal maps, and physically scaled block/PBR emission.
 
+- **Volumetric Clouds**
+  - Nubis-inspired 2.5D low clouds with Perlin–Worley coverage, authored density profiles, cloud shadows and reflections.
+  - Select Nubis Low Clouds or Blocky Clouds in the atmosphere settings.
+
 ## License
 
 This project is licensed under the [GNU General Public License v3.0](LICENSE).

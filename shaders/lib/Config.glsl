@@ -66,9 +66,10 @@
 #define FOG_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0]
 #define STAR_INTENSITY 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define VOLUMETRIC_CLOUDS
+#define CLOUD_MODE 1 // [0 1]
 #define CLOUD_COVERAGE 0.45 // [0.20 0.30 0.40 0.45 0.55 0.65 0.80]
 #define CLOUD_ALTITUDE 192.0 // [140.0 160.0 192.0 220.0 256.0 300.0]
-#define CLOUD_SHADOWS
+//#define CLOUD_SHADOWS
 #define DEBUG_VIEW 0 // [0 1 2 3 4 5 6]
 
 // ---- Lighting & Tracing Tuning ----
@@ -103,8 +104,9 @@ const bool  shadowcolor0Nearest = true;
     const int colortex6Format = RGBA16F;  // Translucent in-scattered + reflected radiance (rgb), layer opacity (a)
     const int colortex7Format = RGBA16F;  // Translucent per-channel transmittance (multiplicative, clear = 1)
     const int colortex8Format = RG16F;    // Translucent refraction screen-UV offset
-    const int colortex10Format = RGBA16F; // 128x64 upper-hemisphere blocky cloud reflection dome
-    const int colortex11Format = RGBA8;   // 257x257 periodic binary beveled blocky cloud atlas
+    const int colortex10Format = RGBA16F; // 128x64 cloud reflection dome
+    const int colortex11Format = RGBA8;   // Periodic cloud atlas for the active mode
+    const int colortex12Format = RGBA16F; // Volumetric cloud shadow transmittance
 
     const bool colortex0Clear = true;
     const bool colortex1Clear = false;
@@ -117,6 +119,7 @@ const bool  shadowcolor0Nearest = true;
     const bool colortex8Clear = true;
     const bool colortex10Clear = false;
     const bool colortex11Clear = false;
+    const bool colortex12Clear = false;
     const vec4 colortex6ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
     const vec4 colortex7ClearColor = vec4(1.0, 1.0, 1.0, 1.0);
     const vec4 colortex8ClearColor = vec4(0.0, 0.0, 0.0, 0.0);

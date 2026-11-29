@@ -1,18 +1,32 @@
 #version 430 compatibility
 
-// Pass: Native Full-Resolution Exact 3D Voxel-DDA Volumetric Blocky Clouds
-// Zero grainy noise, zero half-res upsample halos, zero temporal smear; clips pixel-exact against depthtex1.
 #include "/lib/Clouds.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
+#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
+const vec2 workGroupsRender = vec2(0.5, 0.5);
+layout(rgba16f) uniform writeonly image2D scratchImg;
+#else
 const vec2 workGroupsRender = vec2(1.0, 1.0);
-
 layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
+#endif
 
 void main() {
     #if !defined(VOLUMETRIC_CLOUDS) || DEBUG_VIEW != 0
         return;
+    #elif CLOUD_MODE == 1
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = (ivec2(screenSize()) + 1) / 2;
+    if (any(greaterThanEqual(px, size))) return;
+
+    vec2 center = min(vec2(px * 2 + 1), screenSize() - 0.5);
+    vec3 ray = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(center * texelSize(), 1.0)));
+    vec3 origin = nubisCamera();
+    vec2 first, second;
+    nubisViewSpans(origin, ray, nubisTraceDistance, first, second);
+    vec4 cloud = nubisTraceSpans(origin, ray, first, second, nubisViewSteps, nubisJitter(px));
+    imageStore(scratchImg, px, cloud);
     #else
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());
@@ -42,7 +56,7 @@ void main() {
         rayDir = worldVec / max(sceneDist, 1e-4);
     }
 
-    vec4 cloud = traceBlockyClouds(rayDir, sceneDist, 52);
+    vec4 cloud = traceClouds(rayDir, sceneDist, 52);
     if (cloud.a > 0.9995 && maxOf(cloud.rgb) <= 1e-5) return;
 
     vec3 lit = imageLoad(colorimg0, px).rgb;

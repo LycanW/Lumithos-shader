@@ -2,7 +2,7 @@
 #define LIB_SKY_SHADOW_GLSL
 
 #include "/lib/Resources.glsl"
-#include "/lib/Atmosphere.glsl"
+#include "/lib/Clouds.glsl"
 
 // Single-transform shadow-screen helper: computes undistorted clip once to derive exact
 // local distorted texel size, sin(theta)-exact normal offset (clears single-texel staircase
@@ -111,7 +111,7 @@ vec3 evalShadowTapBilinear(vec2 uv, float zRef, vec2 depthGrad, float invRes, fl
     return mix(vec3(visOpaque), tint * visOpaque, saturate(transCov / max(visOpaque, 1e-4)));
 }
 
-// Fast 1-tap colored shadow lookup for secondary bounces, reflections & Radiance Cache probes.
+// Direct-light visibility at a hit used by diffuse bounces, reflections and the radiance cache.
 vec3 sampleShadowFastRay(vec3 worldPos, vec3 normal, vec3 inRayDir) {
     vec3 lightDir = getShadowLightDir();
     float NdotL = dot(normal, lightDir);
@@ -120,10 +120,17 @@ vec3 sampleShadowFastRay(vec3 worldPos, vec3 normal, vec3 inRayDir) {
     float texelWorld;
     vec2 depthGrad;
     vec3 sp = worldToShadowScreenBiased(worldPos, normal, -inRayDir, NdotL, 1.25, 0.012, 0.22, texelWorld, depthGrad);
-    if (any(lessThan(sp, vec3(0.0))) || any(greaterThan(sp, vec3(1.0)))) return vec3(1.0);
+    vec3 vis = vec3(1.0);
+    if (all(greaterThanEqual(sp, vec3(0.0))) && all(lessThanEqual(sp, vec3(1.0)))) {
+        float bias = max(0.015 * shadowScreenZPerBlock(), 2.0e-5);
+        vis = evalShadowTapColored(sp.xy, sp.z - bias);
+    }
 
-    float bias = max(0.015 * shadowScreenZPerBlock(), 2.0e-5);
-    return evalShadowTapColored(sp.xy, sp.z - bias);
+    #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
+        // Cloud coverage extends beyond the terrain shadow map.
+        if (maxOf(vis) > 0.0) vis *= evalCloudShadow(worldPos, lightDir);
+    #endif
+    return vis;
 }
 
 // Contact-Hardening Blue-Noise PCSS (8-tap Vogel Blocker Search + 16-tap 2x2 Bilinear Gather PCF)

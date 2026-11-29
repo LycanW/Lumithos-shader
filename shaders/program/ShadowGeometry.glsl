@@ -21,6 +21,7 @@ in float vSkyLight[3];
 in float vEmissive[3];
 in vec4  vShadowClip[3];
 flat in int vIsWater[3];
+flat in int vIsFoliage[3];
 
 out vec2 gTexCoord;
 out vec4 gColor;
@@ -386,7 +387,8 @@ void main() {
     // Keep both front-facing and back-facing geometry in the shadow map (matching Iris's
     // double-sided shadow pass) so 1-block-thick walls, ceilings, stairs, slabs, and
     // corners are 100% airtight with zero light leaks.
-    int needTex = int(!isTerrain || renderStage != MC_RENDER_STAGE_TERRAIN_SOLID);
+    // Foliage can be submitted in the solid terrain stage and still needs alpha testing.
+    int needTex = int(!isTerrain || renderStage != MC_RENDER_STAGE_TERRAIN_SOLID || vIsFoliage[0] != 0);
     for (int i = 0; i < 3; ++i) {
         gl_Position = vShadowClip[i];
         gTexCoord   = vTexCoord[i];

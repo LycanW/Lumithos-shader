@@ -11,9 +11,9 @@
 #include "/lib/Resources.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
-const ivec3 workGroups = ivec3(33, 33, 1); // covers 264x264 >= 257x257
+const ivec3 workGroups = ivec3(33, 33, 1);
 
-#ifdef VOLUMETRIC_CLOUDS
+#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 0
 
 vec2 cloudHash22(ivec2 cell, uint seed) {
     uvec2 u = uvec2(cell + 8192);
@@ -87,7 +87,7 @@ float evalCloudIslandField(vec2 uv) {
 #endif
 
 void main() {
-    #ifdef VOLUMETRIC_CLOUDS
+    #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 0
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= 257 || px.y >= 257) return;
 

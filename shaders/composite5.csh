@@ -159,7 +159,29 @@ void main() {
                     ivec2 zone = cell / CAMERA_METER_ZONE_SAMPLES_PER_AXIS;
                     uint firstBin = uint(zone.x + zone.y * CAMERA_METER_ZONES_PER_AXIS) * CAMERA_METER_BINS;
                     ivec2 px = ivec2((vec2(cell) + 0.5) * vec2(res) / float(gridSize));
-                    accumulateMeterSample(firstBin, texelFetch(taaHistTex, px + currOff, 0).rgb, 1u);
+                    float depth = texelFetch(depthtex0, px, 0).r;
+                    bool sky = depth >= 0.999999;
+                    vec3 hdr = texelFetch(taaHistTex, px + currOff, 0).rgb;
+                    float meterScale = 1.0;
+                    if (!sky) {
+                        float opaqueDepth = texelFetch(depthtex1, px, 0).r;
+                        if (opaqueDepth < 0.999999) {
+                            GBufferMat material = readGBuffer(px);
+                            if (material.isHand) continue;
+                            if (depth >= opaqueDepth - 1e-7 && material.emission == 0.0
+                                    && !isLabPBRMetal(material.f0) && material.roughness >= 0.5) {
+                                // Correct the exposure key for bright diffuse materials such as snow.
+                                float reflectance = luma(material.albedo);
+                                float grayScale = CAMERA_METER_KEY / max(CAMERA_METER_KEY, reflectance);
+                                meterScale = mix(1.0, grayScale, smoothstep(2.0 * CAMERA_METER_KEY, 0.75, reflectance));
+                            }
+                        }
+                    }
+                    const uint surfaceMeterWeight = 16u;
+                    uint weight = sky ? 1u : surfaceMeterWeight;
+                    accumulateMeterSample(firstBin, hdr * meterScale, weight);
+                    // Highlight headroom depends on the actual HDR signal.
+                    accumulateMeterSample(CAMERA_METER_FRAME_HISTOGRAM, hdr, weight);
                 }
             }
         #elif CAMERA_METERING_MODE != 0
@@ -192,13 +214,6 @@ void main() {
         barrier();
 
         #if CAMERA_METERING_MODE == 3
-            if (tid < CAMERA_METER_BINS) {
-                uint frameWeight = 0u;
-                for (uint zone = 0u; zone < CAMERA_METER_ZONES; ++zone) {
-                    frameWeight += meterHistogram[zone * CAMERA_METER_BINS + tid];
-                }
-                meterHistogram[CAMERA_METER_FRAME_HISTOGRAM + tid] = frameWeight;
-            }
             if (tid < CAMERA_METER_ZONES) {
                 meterZoneReadings[tid] = meterHistogramReading(tid * CAMERA_METER_BINS, vec2(0.25, 0.90));
             }
