@@ -116,7 +116,7 @@ vec3 clampResponsive(vec3 slow, vec3 fast, vec3 mean, vec3 sigma) {
 }
 
 float resetFraction(float slowLuma, float localLuma, float spatialSigma, float noiseSigma) {
-    float band = 4.5 * spatialSigma + 0.5 * noiseSigma;
+    float band = 4.5 * spatialSigma + 2.0 * noiseSigma;
     return 0.5 * max(abs(slowLuma-localLuma)-band, 0.0) / (max(slowLuma, localLuma) + band + 1e-6);
 }
 

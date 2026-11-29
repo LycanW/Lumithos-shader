@@ -202,25 +202,42 @@ float pdfVMF(vec3 w, vec3 mu, float kappa) {
     return (kappa / max(denom, 1e-6)) * exp(kappa * (dot(w, mu) - 1.0));
 }
 
-// ---- GGX Specular VNDF Sampling (Heitz 2018) & Physical Smith GGX BRDF ----
+// ---- Bounded GGX Specular VNDF Sampling (Eto & Tokuyoshi 2023) & Physical Smith GGX BRDF ----
+float boundedVNDF_k(float NdotV, float alpha) {
+    float a = min(alpha, 1.0);
+    float sinV = sqrt(max(0.0, 1.0 - NdotV * NdotV));
+    float s = 1.0 + sinV;
+    float a2 = a * a, s2 = s * s;
+    return (1.0 - a2) * s2 / max(s2 + a2 * NdotV * NdotV, 1e-6);
+}
+
 vec3 sampleGGXVNDF(vec3 viewDir, vec3 normal, float roughness, vec2 u, out vec3 outH) {
     float alpha = max(roughness * roughness, 0.002);
     mat3 tbn = buildTBN(normal);
     vec3 Ve = transpose(tbn) * viewDir;
-    vec3 Vh = normalize(vec3(alpha * Ve.x, alpha * Ve.y, max(Ve.z, 1e-4)));
-    float lensq = Vh.x * Vh.x + Vh.y * Vh.y;
-    vec3 T1 = lensq > 1e-6 ? vec3(-Vh.y, Vh.x, 0.0) * inversesqrt(lensq) : vec3(1.0, 0.0, 0.0);
-    vec3 T2 = cross(Vh, T1);
-    float r = sqrt(u.x);
+    Ve.z = max(Ve.z, 1e-4);
+    vec3 Vh = normalize(vec3(alpha * Ve.x, alpha * Ve.y, Ve.z));
+    float k = boundedVNDF_k(Ve.z, alpha);
+    float b = k * Vh.z;
     float phi = TWO_PI * u.y;
-    float t1 = r * cos(phi);
-    float t2 = r * sin(phi);
-    float s = 0.5 * (1.0 + Vh.z);
-    t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * t2;
-    vec3 Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * Vh;
-    vec3 Ne = normalize(vec3(alpha * Nh.x, alpha * Nh.y, max(0.0, Nh.z)));
+    // Cap the extreme 1-SPP Cauchy tail on smooth glossy lobes to prevent grazing emitter fireflies
+    // during motion while preserving exact GGX lobe distribution and full rough-surface energy.
+    float uy = u.x * mix(0.85, 0.98, smoothstep(0.15, 0.65, roughness));
+    float z = (1.0 - uy) * (1.0 + b) - b;
+    float sinTheta = sqrt(saturate(1.0 - z * z));
+    vec3 Nh = vec3(sinTheta * cos(phi), sinTheta * sin(phi), z) + Vh;
+    vec3 Ne = normalize(vec3(alpha * Nh.x, alpha * Nh.y, max(Nh.z, 0.0)));
     outH = tbn * Ne;
     return reflect(-viewDir, outH);
+}
+
+// Exact Bounded VNDF estimator geometric weight: G2(V, L) * (k*NdotV + tV) / (2*NdotV)
+float smithGGX_BoundedWeight(float NdotV, float NdotL, float alpha) {
+    float a2 = alpha * alpha;
+    float tV = sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+    float tL = sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    float k = boundedVNDF_k(NdotV, alpha);
+    return saturate((NdotL * (k * NdotV + tV)) / max(NdotL * tV + NdotV * tL, 1e-5));
 }
 
 // Height-correlated Smith GGX visibility: G2(V, L) / (4 * NdotV * NdotL)

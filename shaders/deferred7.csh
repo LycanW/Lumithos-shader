@@ -46,20 +46,29 @@ void adjustHistory(ivec2 p,FilterSurface s,sampler2D work,bool glossy,out vec4 s
     vec3 sigma=sqrt(max(vec3(0),m2/n-mean*mean));
     vec3 old=slow.rgb, responsive=fast.rgb;
     vec3 oldYCC=rgbToYCoCg(old), fastYCC=rgbToYCoCg(responsive);
-    vec3 bounded=clampResponsive(oldYCC,fastYCC,mean,sigma);
+    vec4 center=texelFetch(work,workPixel(p,2),0);
+    float noiseSigma=sqrt(signalVariance(luma(rawMean),rawM2/n));
+    // Small reflective patches (low valid count n in 5x5) have correlated pre-filtered raw samples;
+    // prevent a single 1-SPP firefly from appearing as zero-variance consensus and hard-resetting history.
+    float patchRel=smoothstep(4.0,14.0,n);
+    float effNoise=max(noiseSigma,(1.0-patchRel)*max(luma(rawMean),luma(old)));
+    // Widen responsive clamp band by local single-frame noise so clean slow history is not pulled
+    // onto noisy 7-frame fast history during dark low-light Monte Carlo droughts.
+    vec3 clampedSigma=sigma+vec3(1.5*effNoise,0.75*effNoise,0.75*effNoise);
+    vec3 bounded=clampResponsive(oldYCC,fastYCC,mean,clampedSigma);
     bool young=slow.a<=4.0;
     float clipFactor=abs(fastYCC.x-oldYCC.x)>1e-6 ? clamp((bounded.x-oldYCC.x)/(fastYCC.x-oldYCC.x),0.0,1.0) : 0.0;
     slow.rgb=young?responsive:yCoCgToRgb(bounded);
-    // Displace both estimates toward the neighborhood's current energy; bound
-    // the displacement by the energy still separating it from the fast estimate.
+    // Displace both estimates toward the neighborhood's current energy; gate acceleration by SNR
+    // so genuine lighting changes snap fast while dark 1-SPP noise never oscillates.
     vec3 residual=rawMean-responsive;
     float remaining=luma(abs(residual));
-    float acceleration=(glossy?0.99:3.0)*luma(abs(responsive-old))*(young?0.0:clipFactor);
+    float deltaFastOld=luma(abs(responsive-old));
+    float snrGate=smoothstep(0.75*noiseSigma,2.5*noiseSigma+1e-4,deltaFastOld);
+    float acceleration=(glossy?0.99:2.0)*deltaFastOld*(young?0.0:clipFactor)*snrGate*patchRel;
     vec3 change=residual*min(1.0,acceleration/max(remaining,1e-6));
     slow.rgb+=change;fast.rgb+=change;
-    vec4 center=texelFetch(work,workPixel(p,2),0);
-    float noiseSigma=sqrt(signalVariance(luma(rawMean),rawM2/n));
-    float reset=center.a>=0.0?resetFraction(luma(old),luma(rawMean),sigma.x,noiseSigma):0.0;
+    float reset=center.a>=0.0?resetFraction(luma(old),luma(rawMean),sigma.x,effNoise)*patchRel:0.0;
     slow.rgb=max(mix(slow.rgb,center.rgb,reset),vec3(0));
     fast.rgb=max(mix(fast.rgb,center.rgb,reset),vec3(0));
     float variance=signalVariance(luma(old),fast.a);

@@ -44,7 +44,9 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter) 
         vec2 axis=mix(1.0-f,f,vec2(k));
         b.weights[i]=axis.x*axis.y;
         #ifdef SPECULAR_REFLECTIONS
-            b.glossWeights[i]=axis.x*axis.y*glossWeight(s.rough,prev.z,cosine);
+            float gw=glossWeight(s.rough,prev.z,cosine);
+            // Keep subpixel normal/roughness variation across LabPBR texels from collapsing bilinear support on small glossy patches.
+            b.glossWeights[i]=axis.x*axis.y*max(gw,exp(-abs(s.rough-prev.z)/max(s.rough,0.12))*pow(max(cosine,0.0),8.0)*0.25);
         #endif
     }
     return b;
@@ -74,8 +76,19 @@ void updateMeans(History h, vec4 sampleValue, float age, float observation, floa
     if(sampleValue.a<0.0) {slow=h.slow;fast=h.fast;return;}
     // Never let checkerboard inference cadence suppress an explicit history-confidence rejection.
     vec2 weights=h.support>0.0 ? max(vec2(1.0-confidence),(1.0/min(vec2(age),maxAges))*observation) : vec2(1.0);
-    float y=luma(sampleValue.rgb);
-    slow=vec4(mix(h.slow.rgb,sampleValue.rgb,weights.x),age);
+    // Softly damp extreme (>10x) single-ray Monte Carlo spikes in mature static slow history
+    // while keeping fast mean untouched so genuine light toggles still snap cleanly through deferred7.
+    vec3 slowSample = sampleValue.rgb;
+    float y = luma(slowSample);
+    if (h.support > 0.0 && age >= 12.0 && confidence > 0.65) {
+        float histY = luma(h.slow.rgb);
+        float maxSpike = max(histY * 10.0 + 0.6, 1.2);
+        if (y > maxSpike) {
+            float dampY = maxSpike + (y - maxSpike) / (1.0 + (y - maxSpike) / maxSpike);
+            slowSample *= dampY / max(y, 1e-5);
+        }
+    }
+    slow=vec4(mix(h.slow.rgb,slowSample,weights.x),age);
     fast=vec4(mix(h.fast.rgb,sampleValue.rgb,weights.y),mix(h.fast.a,y*y,weights.x));
 }
 
@@ -104,17 +117,24 @@ void main() {
     const vec2 legacyLimits=vec2(31.0,7.0);
     vec2 diffuseLimits=legacyLimits;
     #if DIFFUSE_HISTORY_MODE > 0
-        diffuseLimits.x=64.0;
+        diffuseLimits.x=128.0;
     #endif
     #if DIFFUSE_HISTORY_MODE == 2
         float relativeFps=1.0/(60.0*max(diffuseHistoryFrameTime,0.001));
         vec2 scaledFrames=round((diffuseLimits-1.0)*relativeFps);
         diffuseLimits=1.0+clamp(scaledFrames,vec2(1.0,0.0),vec2(254.0));
     #endif
-    float coverage=diffuse.support*mix(0.1,1.0,stretch);
+    // Subtract inter-frame TAA jitter delta so static camera pixels truly measure camMotion == 0.
+    vec2 motionPx=surfacePixel-vec2(p);
+    #ifdef TAA_ENABLED
+        motionPx-=0.5*(jitter-taaJitter)*screenSize();
+    #endif
+    float camMotion=smoothstep(0.005,0.05,length(motionPx));
+    float diffCov=mix(smoothstep(0.0,0.002,diffuse.support),diffuse.support,camMotion);
+    float coverage=diffCov*mix(0.1,1.0,stretch);
     float age=nextHistoryAge(diffuse.slow.a,coverage,diffuseLimits.x);
     float cadence=15.0*clamp(0.01666/max(frameTime,0.0001),0.25,4.0);
-    float inferred=mix(1.0/(1.0+cadence),0.5,jitterDelta);
+    float inferred=mix(1.0/(1.0+cadence),0.5,jitterDelta*camMotion);
     float obs=age<=1.0 || diffuseField(p) ? 1.0 : inferred;
     vec4 slow,fast;
     updateMeans(diffuse,texelFetch(diffuseWorkTex,workPixel(p,2),0),age,obs,1.0,diffuseLimits,slow,fast);
@@ -123,7 +143,8 @@ void main() {
         vec4 tracking=vec4(0.0);
         slow=vec4(0.0);fast=vec4(0.0);
         if(s.z>0.0 && s.rough>=0.0) {
-            float glossAge=nextHistoryAge(min(diffuse.slow.a,legacyLimits.x),coverage,legacyLimits.x);
+            vec2 glossLimits=mix(vec2(48.0,7.0),diffuseLimits,smoothstep(0.16,0.42,s.rough));
+            float glossAge=nextHistoryAge(min(diffuse.slow.a,glossLimits.x),coverage,glossLimits.x);
             vec4 value=texelFetch(glossWorkTex,workPixel(p,2),0);
             History real=lookup(glossHistoryTex,surface,true);
             obs=glossAge<=1.0 || glossTraced(p) ? 1.0 : inferred;
@@ -143,7 +164,12 @@ void main() {
                         curvature=dot(n.normal-s.normal,tangent)/max(dot(tangent,tangent),1e-8);
                 }
             }
-            float imageDistance=virtualImageDistance(distance,curvature,abs(dot(D,s.normal)),length(view),noV,dominant);
+            // Stabilize virtual-reprojection distance with tracked history so stochastic GGX hit-distance
+            // jitter neither misprojects virtualPixel nor collapses confidence during camera motion.
+            float reprojDistance = (real.support > 0.1 && real.distances.y > 0.0 && distance > 0.0)
+                ? mix(real.distances.y, distance, 0.20)
+                : (distance > 0.0 ? distance : real.distances.y);
+            float imageDistance=virtualImageDistance(reprojDistance,curvature,abs(dot(D,s.normal)),length(view),noV,dominant);
             vec2 virtualPixel=projectPrevious(receiver+normalize(direction)*imageDistance,jitter);
             float virtualParallax=length(virtualPixel-surfacePixel);
             // Only smooth glossy lobes carry a coherent virtual image; rough surfaces stay on surface reprojection to avoid horizontal streaking.
@@ -151,23 +177,29 @@ void main() {
             History virt=real;
             if(valid && virtualCoherence>0.01 && virtualParallax>0.01) virt=lookup(glossHistoryTex,previousFootprint(virtualPixel,receiver,s,jitter),true);
             float aperture=max(0.005,s.rough*s.rough);
-            float lobePixels=max(0.25,0.5*screenSize().y*gbufferProjection[1][1]*aperture*reflectionFraction(distance,length(view)));
+            float lobePixels=max(0.25,0.5*screenSize().y*gbufferProjection[1][1]*aperture*reflectionFraction(reprojDistance,length(view)));
             float slipPenalty=mix(1.0,exp(-virtualParallax/max(lobePixels,0.35)),virtualCoherence);
-            float surfaceConfidence=real.support*exp(-max(0.0,1.0-dot(normalize(-direction),oldEye))/(aperture*aperture))*slipPenalty;
-            float oldDistance=virtualImageDistance(virt.distances.x,curvature,abs(dot(D,s.normal)),length(view),noV,dominant);
+            // Normalized bilinear history is already valid once >=1 matching tap survives; keep subpixel
+            // TAA jitter from resetting history on small reflective patches surrounded by matte surfaces.
+            float realCoverage=smoothstep(0.0,mix(0.0005,0.08,camMotion),real.support);
+            float surfaceConfidence=realCoverage*exp(-max(0.0,1.0-dot(normalize(-direction),oldEye))/(aperture*aperture))*slipPenalty;
+            float prevTrackedDist = virt.distances.y > 0.0 ? virt.distances.y : virt.distances.x;
+            float oldDistance=virtualImageDistance(prevTrackedDist,curvature,abs(dot(D,s.normal)),length(view),noV,dominant);
             vec2 oldHitPixel=projectPrevious(receiver+normalize(direction)*oldDistance,jitter);
-            float historyConsistency=abs(reflectionFraction(distance,length(view))-reflectionFraction(virt.distances.y,length(view)));
+            float historyConsistency=abs(reflectionFraction(reprojDistance,length(view))-reflectionFraction(prevTrackedDist,length(view)));
             // Hit-distance noise only invalidates virtual reprojection when translational parallax separates it from surface reprojection.
             float parallaxGate=smoothstep(0.005,0.15,virtualParallax);
-            float virtualConfidence=virt.support*mix(1.0,exp(-historyConsistency/max(0.1,aperture)),parallaxGate)*(1.0-smoothstep(0.0,lobePixels+0.25,length(oldHitPixel-virtualPixel)));
+            float virtCoverage=smoothstep(0.0,mix(0.0005,0.08,camMotion),virt.support);
+            float virtualConfidence=virtCoverage*mix(1.0,exp(-historyConsistency/max(0.15,aperture)),parallaxGate)*(1.0-smoothstep(0.0,lobePixels+1.5,length(oldHitPixel-virtualPixel)));
             float blend=dominant*virtualCoherence*min(1.0,virtualConfidence/max(surfaceConfidence,1e-5));
             vec4 vSlow,vFast;
-            updateMeans(real,value,glossAge,obs,surfaceConfidence,legacyLimits,slow,fast);
-            updateMeans(virt,value,glossAge,obs,virtualConfidence,legacyLimits,vSlow,vFast);
+            updateMeans(real,value,glossAge,obs,surfaceConfidence,glossLimits,slow,fast);
+            updateMeans(virt,value,glossAge,obs,virtualConfidence,glossLimits,vSlow,vFast);
             slow=mix(slow,vSlow,blend);fast=mix(fast,vFast,blend);
             float confidence=mix(surfaceConfidence,virtualConfidence,blend);
             float tracked=mix(real.distances.y,virt.distances.y,blend);
-            tracking=vec4(distance,mix(tracked,distance,max(0.1,1.0-confidence)),confidence,0.0);
+            float distBlend = tracked > 0.0 ? clamp(0.15 + 0.35 * (1.0 - confidence), 0.15, 0.50) : 1.0;
+            tracking=vec4(reprojDistance, distance > 0.0 ? mix(tracked,distance,distBlend) : tracked, confidence, 0.0);
         }
         #ifdef ENTITY_REFLECTION_HISTORY
             else if (s.z > 0.0 && texelFetch(colortex4, p, 0).a >= 0.0) {
