@@ -5,6 +5,15 @@
 
 #ifdef VOLUMETRIC_CLOUDS
 
+float cloudWorldSeconds() {
+    // Iris splits the world clock into its day index and tick within that day.
+    return float(worldDay) * 1200.0 + float(worldTime) * 0.05;
+}
+
+#if CLOUD_MODE == 1
+#include "/lib/NubisLowClouds.glsl"
+#else
+
 // ============================================================================
 // Single-Layer Soft-Pillowy 3D Rounded-SDF Volumetric Blocky Clouds:
 // - Pure analytical 3D Euclidean rounded-extrusion SDF over a C2 quintic-
@@ -19,7 +28,6 @@
 // - Exact 1-to-1 aligned Gaussian-penumbra ground & water cloud shadows.
 // ============================================================================
 
-const ivec2 CLOUD_SKY_RES     = ivec2(128, 64);
 const float CLOUD_CELL_SIZE   = 15.0;   // Horizontal grid voxel width (256 * 15 = 3840 exact wrap)
 const float CLOUD_FILTER_GAIN = 2.15;   // Smooth C2 quintic transition -> soft pillowy horizontal corners
 const float CLOUD_BEVEL_R     = 3.4;    // Generous pillowy quarter-round vertical bevel radius (blocks)
@@ -40,7 +48,7 @@ vec3 cloudWorldOrigin() {
 }
 
 vec2 cloudWindOffset() {
-    return frameTimeCounter * vec2(1.8, 0.55);
+    return mod(cloudWorldSeconds() * vec2(1.8, 0.55), 256.0 * CLOUD_CELL_SIZE);
 }
 
 // Seamless periodic UV mapping onto the 257x257 border-padded cloud atlas (texel centers [0.5, 256.5]/257).
@@ -109,7 +117,7 @@ float evalLightOpticalDepth(vec3 hitPos, vec3 lightDir, float cloudAlt, float ha
 
 // Single-layer soft-pillowy 3D rounded-SDF volumetric blocky cloud evaluation.
 // Returns vec4(inscatter.rgb, transmittance) where outCol = sceneCol * transmittance + inscatter.
-vec4 traceBlockyClouds(vec3 rayDir, float maxDist, int maxStepCap) {
+vec4 traceClouds(vec3 rayDir, float maxDist, int maxStepCap) {
     vec3 camAbs = cloudWorldOrigin();
     vec2 wind   = cloudWindOffset();
     float cloudAlt = float(CLOUD_ALTITUDE);
@@ -280,23 +288,7 @@ float evalCloudShadow(vec3 worldPos, vec3 lightDir) {
     return mix(1.0, 0.42, shadowMask * fade);
 }
 
-// Upper-hemisphere sky-dome UV mapping for the 128x64 cloud reflection LUT (used by GI, mirrors, water).
-vec2 cloudDomeDirToUV(vec3 dir) {
-    vec3 d = normalize(dir);
-    float elev = asin(clamp(d.y, 0.0, 1.0));
-    float v = sqrt(elev * (2.0 / PI));
-    float u = atan(d.z, d.x) * (0.5 * INV_PI) + 0.5;
-    return vec2(u, v);
-}
-
-vec3 cloudDomeUVToDir(vec2 uv) {
-    float v = clamp(uv.y, 0.0, 1.0);
-    float elev = (v * v) * HALF_PI;
-    float phi = (uv.x - 0.5) * TWO_PI;
-    float cosE = cos(elev);
-    return normalize(vec3(cos(phi) * cosE, sin(elev), sin(phi) * cosE));
-}
-
+#endif // CLOUD_MODE
 #endif // VOLUMETRIC_CLOUDS
 
 #endif // LIB_CLOUDS_GLSL

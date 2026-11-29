@@ -22,6 +22,7 @@ uniform int   heldBlockLightValue2;
 uniform float sunAngle;
 uniform float shadowAngle;
 uniform int   worldTime;
+uniform int   worldDay;
 uniform ivec2 atlasSize;
 uniform ivec3 cameraPositionInt;
 uniform ivec3 previousCameraPositionInt;
@@ -102,12 +103,19 @@ uniform sampler2D  colortex15; // blocks_s specular atlas
 #ifdef STAGE_CLOUD_NOISE_WRITE
     layout(rgba8) uniform writeonly image2D colorimg11;
 #else
-    uniform sampler2D colortex11; // 65x65 periodic clustered blocky cloud heightfield
+    uniform sampler2D colortex11; // Periodic cloud atlas
 #endif
 #ifdef STAGE_CLOUD_SKY_WRITE
     layout(rgba16f) uniform writeonly image2D colorimg10;
 #else
-    uniform sampler2D colortex10; // 128x64 upper-hemisphere cloud reflection dome
+    uniform sampler2D colortex10; // 128x64 cloud reflection dome
+#endif
+#if CLOUD_MODE == 1
+    #ifdef STAGE_CLOUD_LIGHT_WRITE
+        layout(rgba16f) uniform writeonly image2D colorimg12;
+    #else
+        uniform sampler2D colortex12;
+    #endif
 #endif
 #endif
 

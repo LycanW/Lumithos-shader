@@ -16,7 +16,7 @@ void main() {
         shadowColorOut = vec4(exp(-waterExtinction(gColor.rgb)), 0.0);
         return;
     }
-    // Opaque TERRAIN_SOLID never discards and never needs shadowcolor0 tint -> skip atlas fetch!
+    // The solid-terrain fast path skips the atlas fetch when alpha testing is unnecessary.
     if (gNeedTex == 0) {
         shadowColorOut = vec4(1.0);
         return;
