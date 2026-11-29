@@ -14,11 +14,22 @@ uniform sampler2D taaHistTex;
 uniform sampler2D colortex6;
 uniform sampler2D colortex7;
 uniform sampler2D colortex8;
+uniform sampler2D colortex9;
 layout(rgba16f) uniform writeonly image2D taaHistImg;
 
 const float TAA_MAX_FRAMES  = 32.0;
 const float TAA_CLIP_GAMMA  = 2.0;
 const float TAA_ANTIFLICKER = 0.25;
+
+float worldFrontDepth(ivec2 px) {
+    float depth = texelFetch(depthtex0, px, 0).r;
+    // The first-person translucent pass runs after the opaque depth copy.
+    if (texelFetch(colortex9, px, 0).a <= 0.0) return depth;
+    vec2 worldDepth = texelFetch(colortex8, px, 0).ba;
+    float opaqueDepth = texelFetch(depthtex1, px, 0).r;
+    if (worldDepth == vec2(0.0)) return opaqueDepth;
+    return min(opaqueDepth, (worldDepth.x + worldDepth.y) * (1.0 / 2048.0));
+}
 
 // Resolve translucent layers over the opaque scene: bg(refracted) * T + L,
 // plus true submerged underwater volume fog when camera is inside water (without double-fogging Snell's window!).
@@ -31,7 +42,7 @@ vec3 fetchSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, vec3
         vec2 off = texelFetch(colortex8, q, 0).rg;
         if (dot(off, off) > 1e-10) {
             ivec2 rq = clamp(q + ivec2(round(off * vec2(res))), ivec2(0), res - 1);
-            float surfDepth = texelFetch(depthtex0, q, 0).r;
+            float surfDepth = worldFrontDepth(q);
             if (texelFetch(depthtex1, rq, 0).r > surfDepth && texelFetch(colortex7, rq, 0).r < 0.9999) {
                 bg = texelFetch(colortex0, rq, 0).rgb;
             }
@@ -83,7 +94,7 @@ void main() {
     #endif
 
     float centerDepth = texelFetch(depthtex1, px, 0).r;
-    float centerDepth0 = texelFetch(depthtex0, px, 0).r;
+    float centerDepth0 = worldFrontDepth(px);
     bool isTranslucent = centerDepth0 < centerDepth - 1e-7;
     float centerRough = 1.0, centerF0 = 0.0;
     float frameLimit = TAA_MAX_FRAMES;
@@ -107,7 +118,7 @@ void main() {
     const ivec2 diagOffs[4] = ivec2[4](ivec2(1, 1), ivec2(-1, 1), ivec2(1, -1), ivec2(-1, -1));
     for (int i = 0; i < 4; ++i) {
         ivec2 q = clamp(px + diagOffs[i], ivec2(0), res - 1);
-        float d = texelFetch(depthtex0, q, 0).r;
+        float d = worldFrontDepth(q);
         if (d < bestDepth) {
             bestDepth = d;
             bestPx = q;
