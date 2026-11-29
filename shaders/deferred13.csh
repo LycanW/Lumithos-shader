@@ -3,6 +3,7 @@
 // Pass: Combine Direct Sunlight + Emission + Diffuse GI + Specular GI + Sky + Debug Views,
 // and publish prevGuideImg and local surface lighting for screen-space hits.
 #include "/lib/SkyShadow.glsl"
+#include "/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/Water.glsl"
 
@@ -271,7 +272,12 @@ void main() {
 
     if (depth >= 0.999999) {
         vec3 skyDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
-        vec3 sky = evalSky(skyDir, true);
+        #if defined(VOLUMETRIC_CLOUDS) && DEBUG_VIEW == 0
+            // Primary sky pixels receive full-res exact 3D voxel-DDA blocky clouds in deferred14.csh.
+            vec3 sky = evalSkyAtmosphere(skyDir, true);
+        #else
+            vec3 sky = evalSky(skyDir, true);
+        #endif
         imageStore(colorimg0, px, vec4(sky, 1.0));
         imageStore(colorimg5, px, vec4(sky, 1.0));
         imageStore(prevGuideImg, px, vec4(0.0));
@@ -337,6 +343,12 @@ void main() {
         vec3 distantVis = vec3(smoothstep(0.42, 0.94, skyLight) * ssSun);
         vec3 nearVis    = smVis * ssSun;
         shadowVis = mix(distantVis, nearVis, shadowCoverage) * geoHorizon;
+
+        #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
+            if (!mat.isHand && maxOf(shadowVis) > 1e-4) {
+                shadowVis *= evalCloudShadow(worldPos, lightDir);
+            }
+        #endif
 
         // Projected chromatic underwater caustics on sunlit submerged geometry (both above-water & underwater views).
         if (!mat.isHand && waterPath > 0.02 && maxOf(shadowVis) > 1e-4) {

@@ -97,6 +97,20 @@ uniform sampler2D  colortex15; // blocks_s specular atlas
     uniform sampler2D atmoSkyTex;
 #endif
 
+// ---- Volumetric Cloud Resources (uses free colortex10..11 slots; zero extra custom images) ----
+#ifdef VOLUMETRIC_CLOUDS
+#ifdef STAGE_CLOUD_NOISE_WRITE
+    layout(rgba8) uniform writeonly image2D colorimg11;
+#else
+    uniform sampler2D colortex11; // 65x65 periodic clustered blocky cloud heightfield
+#endif
+#ifdef STAGE_CLOUD_SKY_WRITE
+    layout(rgba16f) uniform writeonly image2D colorimg10;
+#else
+    uniform sampler2D colortex10; // 128x64 upper-hemisphere cloud reflection dome
+#endif
+#endif
+
 // ---- Track 1: Direct-Addressed 6-Face Full-Cube Surface Pool (32 bytes/voxel, ZERO spinlocks!) ----
 struct SurfaceVoxel {
     uint face[6];    // +X, -X, +Y, -Y, +Z, -Z

@@ -12,6 +12,7 @@
 // - Reflections: current-frame SSR when enabled, with voxel PT for off-screen geometry.
 #define TRACE_HIGH_PRIM_GUARD
 #include "/lib/SpecularTrace.glsl"
+#include "/lib/Clouds.glsl"
 #include "/lib/MaterialMaps.glsl"
 #include "/lib/Water.glsl"
 
@@ -253,6 +254,11 @@ void main() {
     vec3 sunVis = (maxOf(directCol) > 1e-4 && (dot(geoN, lightDir) > 0.0 || viewFromInside))
         ? sampleShadowPCSS(vWorldPos, viewFromInside ? -geoN : geoN, stbn2D(fragPx, frameCounter, 13u).x)
         : vec3(0.0);
+    #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
+        if (maxOf(sunVis) > 1e-4) {
+            sunVis *= evalCloudShadow(vWorldPos, lightDir);
+        }
+    #endif
 
     float skyFactor = smoothstep(0.35, 0.95, vSkyLight);
     vec3 rcUp = queryRadianceCache(vWorldPos + geoN * 0.3, geoN, 0u, false);
