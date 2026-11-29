@@ -154,7 +154,8 @@ void main() {
             vec2 focalPx = 0.5 * vec2(res) * vec2(gbufferProjection[0][0], gbufferProjection[1][1]);
             float parallaxPx = length(focalPx * offset) / max(-centerView.z, 1e-4);
             float footprintPx = max(1.0, 0.25 * focalPx.y * centerRough * centerRough);
-            frameLimit = min(frameLimit, 1.0 + footprintPx / max(parallaxPx, 1e-4));
+            // Keep enough TAA history to preserve subpixel AA on distant metallic block bevels during motion.
+            frameLimit = min(frameLimit, max(16.0, 1.0 + footprintPx / max(parallaxPx, 1e-4)));
         }
         #endif
 
@@ -235,7 +236,8 @@ void main() {
             float depthEdge = (centerDepth < 0.999999) ? smoothstep(0.06, 0.25, (maxZ - minZ) / max(minZ, 0.5)) : 0.0;
             float subpixelEdge = max(grazing, max(cornerEdge, depthEdge));
             float staticCoherence = (1.0 - smoothstep(0.02, 0.40, motionPx)) * saturate((prevFrames - 2.0) * 0.25);
-            vec3 clipStdDev = max(sqrt(max(m2 - m1 * m1, vec3(0.0))) * TAA_CLIP_GAMMA, vec3(clipFloor));
+            float motGamma = mix(TAA_CLIP_GAMMA, 2.5, smoothstep(0.05, 0.5, motionPx) * subpixelEdge);
+            vec3 clipStdDev = max(sqrt(max(m2 - m1 * m1, vec3(0.0))) * motGamma, vec3(clipFloor));
             vec3 unitD = delta / clipStdDev;
             float unitLenSq = dot(unitD, unitD);
             if (unitLenSq > 1.0) {
@@ -246,12 +248,10 @@ void main() {
                 float clipStrength = mix(1.0, 0.08, staticCoherence * subpixelEdge);
                 prevP = mix(prevP, clippedP, clipStrength);
                 if (limitClippedHistory)
-                    frameLimit = min(frameLimit, 1.0 / max(1.0 - retained, 1e-5));
+                    frameLimit = min(frameLimit, max(14.0, 1.0 / max(1.0 - retained, 1e-5)));
             }
 
-            // Subpixel sharpening during fractional-pixel resampling (mathematically 0.0 when static).
-            vec2 fOff = fract(prevUV * vec2(res)) - 0.5;
-            prevP = mix(prevP, currP, dot(fOff, fOff) * 0.5);
+            // Catmull-Rom bicubic history is already sharp; keep moving subpixel anti-aliasing intact.
 
             float temporalContrast = saturate(abs(currP.x - prevP.x) / max(max(currP.x, prevP.x), 1e-4));
 

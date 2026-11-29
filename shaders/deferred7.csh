@@ -48,27 +48,33 @@ void adjustHistory(ivec2 p,FilterSurface s,sampler2D work,bool glossy,out vec4 s
     vec3 oldYCC=rgbToYCoCg(old), fastYCC=rgbToYCoCg(responsive);
     vec4 center=texelFetch(work,workPixel(p,2),0);
     float noiseSigma=sqrt(signalVariance(luma(rawMean),rawM2/n));
+    float motionGate=0.0;
+    #ifdef SPECULAR_REFLECTIONS
+        if(glossy) motionGate=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0).w;
+    #endif
     // Small reflective patches (low valid count n in 5x5) have correlated pre-filtered raw samples;
-    // prevent a single 1-SPP firefly from appearing as zero-variance consensus and hard-resetting history.
+    // prevent a single 1-SPP firefly from appearing as zero-variance consensus when static, while
+    // restoring full responsive clamping during camera motion so moving reflections never smear.
     float patchRel=smoothstep(4.0,14.0,n);
-    float effNoise=max(noiseSigma,(1.0-patchRel)*max(luma(rawMean),luma(old)));
-    // Widen responsive clamp band by local single-frame noise so clean slow history is not pulled
+    float staticNoise=noiseSigma*(1.0-motionGate);
+    float effNoise=max(staticNoise,(1.0-patchRel)*max(luma(rawMean),luma(old))*(1.0-motionGate));
+    // Widen responsive clamp band by local single-frame noise when static so clean slow history is not pulled
     // onto noisy 7-frame fast history during dark low-light Monte Carlo droughts.
     vec3 clampedSigma=sigma+vec3(1.5*effNoise,0.75*effNoise,0.75*effNoise);
     vec3 bounded=clampResponsive(oldYCC,fastYCC,mean,clampedSigma);
     bool young=slow.a<=4.0;
     float clipFactor=abs(fastYCC.x-oldYCC.x)>1e-6 ? clamp((bounded.x-oldYCC.x)/(fastYCC.x-oldYCC.x),0.0,1.0) : 0.0;
     slow.rgb=young?responsive:yCoCgToRgb(bounded);
-    // Displace both estimates toward the neighborhood's current energy; gate acceleration by SNR
-    // so genuine lighting changes snap fast while dark 1-SPP noise never oscillates.
+    // Displace both estimates toward the neighborhood's current energy; gate acceleration by SNR when static,
+    // and release it during camera motion so sliding reflections track responsively without ghosting.
     vec3 residual=rawMean-responsive;
     float remaining=luma(abs(residual));
     float deltaFastOld=luma(abs(responsive-old));
-    float snrGate=smoothstep(0.75*noiseSigma,2.5*noiseSigma+1e-4,deltaFastOld);
-    float acceleration=(glossy?0.99:2.0)*deltaFastOld*(young?0.0:clipFactor)*snrGate*patchRel;
+    float snrGate=mix(smoothstep(0.75*noiseSigma,2.5*noiseSigma+1e-4,deltaFastOld),1.0,motionGate);
+    float acceleration=(glossy?0.99:2.0)*deltaFastOld*(young?0.0:clipFactor)*snrGate*mix(patchRel,1.0,motionGate);
     vec3 change=residual*min(1.0,acceleration/max(remaining,1e-6));
     slow.rgb+=change;fast.rgb+=change;
-    float reset=center.a>=0.0?resetFraction(luma(old),luma(rawMean),sigma.x,effNoise)*patchRel:0.0;
+    float reset=center.a>=0.0?resetFraction(luma(old),luma(rawMean),sigma.x,max(staticNoise,0.25*noiseSigma))*mix(patchRel,1.0,motionGate):0.0;
     slow.rgb=max(mix(slow.rgb,center.rgb,reset),vec3(0));
     fast.rgb=max(mix(fast.rgb,center.rgb,reset),vec3(0));
     float variance=signalVariance(luma(old),fast.a);

@@ -125,9 +125,10 @@ void main() {
         WaveletSum d=startSum(diffuse,dv,0.5);
         #ifdef SPECULAR_REFLECTIONS
             float confidence=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0).z;
-            // Smooth glossy surfaces keep strict edge-stopping; rough surfaces match diffuse's smoother sensitivity.
+            // Smooth glossy surfaces keep strict edge-stopping; rough surfaces match diffuse's smoother sensitivity,
+            // and low-confidence moving pixels relax edge-stopping to reconstruct rough blur cleanly.
             float roughSpecSens=mix(1.0,0.45,smoothstep(0.15,0.50,s.rough));
-            WaveletSum g=startSum(gloss,sv,max(confidence*roughSpecSens,0.35*roughSpecSens));
+            WaveletSum g=startSum(gloss,sv,max(confidence*roughSpecSens,0.12*roughSpecSens));
         #endif
         for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x) {
             if(x==0 && y==0) continue;
