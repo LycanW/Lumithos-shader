@@ -311,8 +311,11 @@ void main() {
     // ---- Lighting environment ----
     vec3 lightDir = getShadowLightDir();
     vec3 directCol = getDirectLightColor();
-    vec3 sunVis = (maxOf(directCol) > 1e-4 && (dot(geoN, lightDir) > 0.0 || viewFromInside))
-        ? sampleShadowPCSS(vWorldPos, viewFromInside ? -geoN : geoN, stbn2D(fragPx, frameCounter, 13u).x)
+    // Water scatters sunlight within the medium. Evaluate visibility on a light-facing
+    // plane so the entry face's orientation cannot switch off incoming light.
+    vec3 shadowNormal = isWater ? lightDir : geoN;
+    vec3 sunVis = maxOf(directCol) > 1e-4 && dot(shadowNormal, lightDir) > 0.0
+        ? sampleShadowPCSS(vWorldPos, shadowNormal, stbn2D(fragPx, frameCounter, 13u).x)
         : vec3(0.0);
     #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
         if (maxOf(sunVis) > 1e-4) {
@@ -333,7 +336,7 @@ void main() {
     // ---- GGX sun glint (Height-Correlated Smith) ----
     vec3 sunSpec = vec3(0.0);
     float NdotL = dot(N, lightDir);
-    if (!viewFromInside && NdotL > 0.0 && maxOf(sunVis) > 0.0) {
+    if (!viewFromInside && NdotL > 0.0 && dot(geoN, lightDir) > 0.0 && maxOf(sunVis) > 0.0) {
         vec3 H = normalize(lightDir + V);
         float NdotH = saturate(dot(N, H));
         float alpha = max(roughness * roughness, isWater ? 0.0008 : 0.002);
