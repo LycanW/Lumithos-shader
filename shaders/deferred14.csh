@@ -3,13 +3,40 @@
 #include "/lib/Clouds.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
-const vec2 workGroupsRender = vec2(0.5, 0.5);
-layout(rgba16f) uniform writeonly image2D scratchImg;
-#else
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
+
+#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
+#include "/lib/ScreenCloud.glsl"
+#include "/lib/ScreenCloudTiles.glsl"
+layout(rgba16f) uniform writeonly image2D scratchImg;
+
+uint classifyScreenCloud(ivec2 px) {
+    float depth = texelFetch(depthtex1, px, 0).r;
+    if (depth >= 0.999999) return cloudOverSky;
+    uint flags = texelFetch(colortex1, px, 0).g;
+    if (isEyeInWater == 1 || ((flags >> 24u) & 1u) != 0u) return cloudNoSample;
+
+    vec2 uv = (vec2(px) + 0.5) * texelSize();
+    vec3 view = screenToView(vec3(uv, depth));
+    float distance = length(view);
+    vec3 ray = mat3(gbufferModelViewInverse) * (view / max(distance, 1e-5));
+    vec3 origin = nubisCamera();
+    if (max(nubisAltitude(origin), nubisAltitude(origin + ray * distance)) <= nubisBaseHeight) {
+        return cloudNoSample;
+    }
+
+    vec2 first, second;
+    nubisViewSpans(origin, ray, nubisTraceDistance, first, second);
+    if (max(first.y, second.y) > distance) {
+        vec4 cloud = nubisTraceSpans(origin, ray, min(first, vec2(distance)), min(second, vec2(distance)),
+                                    nubisViewSteps, nubisJitter(px / 2));
+        compositeScreenCloud(px, cloud, false);
+        return cloudNoSample;
+    }
+    return cloudOverGeometry;
+}
 #endif
 
 void main() {
@@ -17,16 +44,14 @@ void main() {
         return;
     #elif CLOUD_MODE == 1
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 size = (ivec2(screenSize()) + 1) / 2;
-    if (any(greaterThanEqual(px, size))) return;
-
-    vec2 center = min(vec2(px * 2 + 1), screenSize() - 0.5);
-    vec3 ray = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(center * texelSize(), 1.0)));
-    vec3 origin = nubisCamera();
-    vec2 first, second;
-    nubisViewSpans(origin, ray, nubisTraceDistance, first, second);
-    vec4 cloud = nubisTraceSpans(origin, ray, first, second, nubisViewSteps, nubisJitter(px));
-    imageStore(scratchImg, px, cloud);
+    if (any(greaterThanEqual(px, ivec2(screenSize())))) return;
+    if (all(equal(px, ivec2(0)))) {
+        cloudTiles.groupsX = 0u;
+        cloudTiles.groupsY = 0u;
+        cloudTiles.groupsZ = 1u;
+        cloudTiles.count = 0u;
+    }
+    imageStore(scratchImg, px + ivec2(int(viewWidth), 0), vec4(float(classifyScreenCloud(px))));
     #else
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());
