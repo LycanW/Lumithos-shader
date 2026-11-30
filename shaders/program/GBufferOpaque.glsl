@@ -1,5 +1,11 @@
 #include "/lib/Resources.glsl"
 
+#ifdef BLOCK_PARALLAX
+    #if defined(STAGE_TERRAIN) && defined(MC_NORMAL_MAP)
+        #define TERRAIN_PARALLAX
+    #endif
+#endif
+
 #ifdef VSH
     in vec4 at_tangent;
     #ifdef STAGE_TERRAIN
@@ -15,6 +21,11 @@
     out float vBlockEmit;
     out float vIsFoliage;
     out float vNdotV;
+    #ifdef TERRAIN_PARALLAX
+        in vec2 mc_midTexCoord;
+        out vec3 vParallaxViewPos;
+        flat out vec4 vParallaxBounds;
+    #endif
 
     void main() {
         vec4 clipPos = ftransform();
@@ -31,6 +42,12 @@
         vGeoNormal = normalize(mat3(gbufferModelViewInverse) * viewNormal);
         vTangent   = vec4(normalize(mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * at_tangent.xyz)), at_tangent.w);
         vec3 viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;
+        #ifdef TERRAIN_PARALLAX
+            vec2 center = (gl_TextureMatrix[0] * vec4(mc_midTexCoord, 0.0, 1.0)).xy;
+            vec2 extent = abs(vTexCoord - center);
+            vParallaxBounds = vec4(center - extent, center + extent);
+            vParallaxViewPos = viewPos;
+        #endif
         float viewLen = length(viewPos);
         vNdotV     = (viewLen > 1e-5) ? abs(dot(viewNormal, -viewPos / viewLen)) : 1.0;
         vSkyLight  = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
@@ -46,6 +63,12 @@
 
 #ifdef FSH
     #include "/lib/MaterialMaps.glsl"
+    #ifdef TERRAIN_PARALLAX
+        #include "/lib/BlockParallax.glsl"
+        uniform int renderStage;
+        in vec3 vParallaxViewPos;
+        flat in vec4 vParallaxBounds;
+    #endif
     uniform sampler2D gtexture;
     uniform sampler2D normals;
     uniform sampler2D specular;
@@ -67,6 +90,14 @@
     void main() {
         // Keep -0.75 sharpening on front faces while fading back to 0.0 at grazing angles to prevent TAA aliasing.
         float mipBias = -0.75 * smoothstep(0.10, 0.45, vNdotV);
+        vec2 materialUV = vTexCoord;
+        #ifdef TERRAIN_PARALLAX
+            vec3 reliefWallView = vec3(0.0);
+            vec2 uvDx = dFdx(vTexCoord);
+            vec2 uvDy = dFdy(vTexCoord);
+            vec3 posDx = dFdx(vParallaxViewPos);
+            vec3 posDy = dFdy(vParallaxViewPos);
+        #endif
         #ifdef STAGE_BASIC
             vec4 tex = vec4(1.0);
         #else
@@ -74,6 +105,21 @@
         #endif
 
         if (tex.a < alphaTestRef) discard;
+
+        #if defined(MC_NORMAL_MAP) && !defined(STAGE_BASIC)
+            vec4 normTex = texture(normals, vTexCoord, mipBias);
+            #ifdef TERRAIN_PARALLAX
+                if (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID && vIsFoliage < 0.5 && tex.a >= 0.999) {
+                    materialUV = traceBlockParallax(normals, vTexCoord, uvDx, uvDy,
+                                                    vParallaxViewPos, posDx, posDy, vParallaxBounds, reliefWallView);
+                    if (any(notEqual(materialUV, vTexCoord))) {
+                        float gradientScale = exp2(mipBias);
+                        tex.rgb = textureGrad(gtexture, materialUV, uvDx * gradientScale, uvDy * gradientScale).rgb;
+                        normTex = textureGrad(normals, materialUV, uvDx * gradientScale, uvDy * gradientScale);
+                    }
+                }
+            #endif
+        #endif
 
         vec3 albedoSrgb = tex.rgb * vColor;
         vec3 geoNormal = normalize(vGeoNormal);
@@ -92,8 +138,12 @@
         vec3 shadeNormal = geoNormal;
         float matAO = 1.0;
         #if defined(MC_NORMAL_MAP) && !defined(STAGE_BASIC)
-            vec4 normTex = texture(normals, vTexCoord, mipBias);
             shadeNormal = applyLabPBRNormal(geoNormal, vTangent, normTex.rg);
+            #ifdef TERRAIN_PARALLAX
+                if (dot(reliefWallView, reliefWallView) > 0.0) {
+                    shadeNormal = normalize(mat3(gbufferModelViewInverse) * reliefWallView);
+                }
+            #endif
             // LabPBR 1.3 normals.b encodes micro-surface AO (guard near-zero empty channels).
             if (normTex.b > 0.01) {
                 matAO = saturate(normTex.b);
@@ -106,7 +156,11 @@
         float sss = 0.0;
         float pbrEmit = 0.0;
         #if defined(MC_SPECULAR_MAP) && !defined(STAGE_BASIC)
-            vec4 specTex = sampleLabPBRSpec(specular, vTexCoord);
+            #ifdef TERRAIN_PARALLAX
+                vec4 specTex = sampleLabPBRSpec(specular, materialUV, uvDx, uvDy);
+            #else
+                vec4 specTex = sampleLabPBRSpec(specular, materialUV);
+            #endif
             decodeLabPBR(specTex, roughness, f0, porosity, sss, pbrEmit);
         #endif
 

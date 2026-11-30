@@ -41,6 +41,8 @@
 #define SPECULAR_REFLECTIONS
 #define ENTITY_REFLECTIONS
 #define TAA_ENABLED
+#define BLOCK_PARALLAX
+#define BLOCK_PARALLAX_DEPTH 0.25 // [0.05 0.10 0.15 0.20 0.25 0.30]
 
 // Camera exposure controls. EXPOSURE is saved as a multiplier and displayed in stops.
 #define AUTO_EXPOSURE
