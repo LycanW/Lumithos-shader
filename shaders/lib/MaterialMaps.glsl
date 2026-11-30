@@ -1,12 +1,22 @@
 #ifndef LIB_MATERIAL_MAPS_GLSL
 #define LIB_MATERIAL_MAPS_GLSL
 
-// Filter smoothness but preserve discrete metal IDs and emission codes.
-vec4 sampleLabPBRSpec(sampler2D atlas, vec2 uv) {
+vec4 fetchLabPBRSpec(sampler2D atlas, vec2 uv) {
     ivec2 size = textureSize(atlas, 0);
     ivec2 px = clamp(ivec2(fract(uv) * vec2(size)), ivec2(0), size - 1);
-    vec4 material = texelFetch(atlas, px, 0);
+    return texelFetch(atlas, px, 0);
+}
+
+// Filter smoothness but preserve discrete metal IDs and emission codes.
+vec4 sampleLabPBRSpec(sampler2D atlas, vec2 uv) {
+    vec4 material = fetchLabPBRSpec(atlas, uv);
     material.r = texture(atlas, uv).r;
+    return material;
+}
+
+vec4 sampleLabPBRSpec(sampler2D atlas, vec2 uv, vec2 uvDx, vec2 uvDy) {
+    vec4 material = fetchLabPBRSpec(atlas, uv);
+    material.r = textureGrad(atlas, uv, uvDx, uvDy).r;
     return material;
 }
 
