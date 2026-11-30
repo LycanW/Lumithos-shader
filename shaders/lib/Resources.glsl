@@ -144,7 +144,7 @@ uint voxelLinearIndex(ivec3 v) {
 struct ScenePrim {
     uvec4 geo;  // x: packSnorm2x16(p0.xy*0.5), y: packSnorm2x16(p0.z*0.5, e1.x*0.5), z: packSnorm2x16(e1.yz*0.5), w: packSnorm2x16(e2.xy*0.5)
     uvec4 uv;   // x: packSnorm2x16(e2.z*0.5, 0), y: packUnorm2x16(uv0), z: packUnorm2x16(uv1), w: packUnorm2x16(uv2)
-    uvec4 meta; // x: next, y: tintRgb8 | (emissive4 << 24) | (flags4 << 28), z: reflection link and high bound bits, w: packed quad bounds
+    uvec4 meta; // x: next, y: tintRgb8 | (emissive4 << 24) | (flags4 << 28), z: group skip link and high bound bits, w: packed group bounds
 };
 
 layout(std430, binding = 1) coherent buffer PrimPoolBuffer {
