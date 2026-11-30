@@ -11,6 +11,8 @@
 #define TOTAL_VOXELS 2457600u
 
 #define MAX_PRIMITIVES     1048576u
+#define TERRAIN_TRACE_GROUP_SIZE 4
+#define TERRAIN_TRACE_MAX_PRIMITIVES 256
 #define PRIM_END           0x001fffffu // 21 low bits, above every valid primitive index
 #define MAX_SCENE_LIGHTS   4096u
 #define LIGHT_CELL_XZ      5

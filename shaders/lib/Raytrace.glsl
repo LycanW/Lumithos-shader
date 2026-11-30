@@ -370,7 +370,7 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
                         uint bestEntityIdx = PRIM_END;
                     #endif
                     #ifdef TRACE_HIGH_PRIM_GUARD
-                        const int maxPrims = 256;
+                        const int maxPrims = TERRAIN_TRACE_MAX_PRIMITIVES;
                     #else
                         const int maxPrims = 48;
                     #endif
@@ -390,26 +390,25 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
                         uint nextIdx;
                         unpackScenePrimGeo(curIdx, p0, e1, e2, nextIdx);
                         primIdx = nextIdx;
-#ifdef TRACE_REFLECTION_QUADS
+#ifdef TRACE_TERRAIN_GROUPS
                         #ifdef ENTITY_REFLECTIONS_ENABLED
                             if (!entity)
                         #endif
                         {
                             uint link = primPool.prims[curIdx].meta.z;
-                            primIdx = link & PRIM_END;
-                            if ((link & 0x80000000u) != 0u && guard + 1 < maxPrims) {
+                            if ((link & 0x80000000u) != 0u && guard + TERRAIN_TRACE_GROUP_SIZE <= maxPrims) {
                                 uint bounds = primPool.prims[curIdx].meta.w;
                                 uvec3 lo = uvec3(bounds, bounds >> 7u, bounds >> 14u) & 127u;
                                 uvec3 hi = uvec3(bounds >> 21u, (bounds >> 28u) | ((link >> 21u) << 4u), link >> 24u) & 127u;
-                                // Test in grid space, expanding for quantization and barycentric edge tolerance.
+                                // Bounds include quantization and the triangle's barycentric edge tolerance.
                                 vec3 t0 = ((vec3(vCoord) + vec3(lo) * (1.0 / 31.0) - 2.002) - vOrigin) * invDir;
                                 vec3 t1 = ((vec3(vCoord) + vec3(hi) * (1.0 / 31.0) - 1.998) - vOrigin) * invDir;
                                 float enter = maxOf(min(t0, t1)), leave = minOf(max(t0, t1));
                                 if (leave < 0.0 || enter > bestT + 0.002 || enter > leave) {
-                                    ++guard; // The original list budget counts both triangles.
+                                    primIdx = link & PRIM_END;
+                                    guard += TERRAIN_TRACE_GROUP_SIZE - 1; // Preserve the original triangle budget.
                                     continue;
                                 }
-                                primIdx = nextIdx;
                             }
                         }
 #endif

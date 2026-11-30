@@ -2,7 +2,7 @@
 
 // Pass: Specular Reflection (one path sample, configurable bounce limit)
 #define TRACE_HIGH_PRIM_GUARD
-#define TRACE_REFLECTION_QUADS
+#define TRACE_TERRAIN_GROUPS
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/ScreenTrace.glsl"
 

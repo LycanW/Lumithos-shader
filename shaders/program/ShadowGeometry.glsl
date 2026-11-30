@@ -151,7 +151,7 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
     uint next = atomicExchange(entityPool.heads[slot], index);
     ScenePrim prim = packScenePrim(local0, e1, e2, uv[0], uv[1], uv[2], tint, sky, false, false, next);
     #ifdef ENTITY_REFLECTION_HISTORY
-        prim.meta.z = pose; // This field holds the quad traversal link on terrain.
+        prim.meta.z = pose; // This field holds the group traversal link on terrain.
     #endif
     prim.meta.w = texturePatch;
     primPool.prims[index] = prim;
