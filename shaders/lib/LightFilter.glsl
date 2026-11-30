@@ -61,11 +61,19 @@ FilterPlane filterPlane(ivec2 p, vec3 face) {
     return FilterPlane(dot(ndc + gbufferProjection[2].xy, slope) - n.z, 2.0 * slope * texelSize());
 }
 
-float surfaceWeight(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta) {
-    if (b.z <= 0.0 || dot(a.face, b.face) < 0.90) return 0.0;
+bool sameFilterPlane(float depth, vec3 receiverFace, vec3 sampleFace) {
+    return !(depth <= 0.0 || dot(receiverFace, sampleFace) < 0.90);
+}
+
+float weightOnFilterPlane(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta) {
     float gap = (b.z - a.z) * plane.incidence + b.z * dot(vec2(delta), plane.pixelSlope);
     float dz = max(0.008, a.z * texelSize().y * 2.0);
     return exp(-abs(gap) / dz) * pow(max(dot(a.normal, b.normal), 0.0), 8.0);
+}
+
+float surfaceWeight(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta) {
+    if (!sameFilterPlane(b.z,a.face,b.face)) return 0.0;
+    return weightOnFilterPlane(a,b,plane,delta);
 }
 
 float glossWeight(float a, float b, float cosine) {
