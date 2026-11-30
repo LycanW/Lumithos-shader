@@ -72,6 +72,26 @@ vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D work, 
 }
 #endif
 
+bool readWaveletNeighbor(ivec2 p, FilterSurface center, out FilterSurface neighbor) {
+    #if FILTER_STEP == 1
+        neighbor=filterSurface(p);
+    #else
+        vec4 guide=texelFetch(lightGuideTex,p,0);
+        vec3 face=unpackNormal16(uint(guide.x));
+        if (!sameFilterPlane(guide.w,center.face,face)) return false;
+        neighbor=FilterSurface(face,unpackNormal16(uint(guide.y)),guide.z,guide.w);
+    #endif
+    return true;
+}
+
+float waveletWeight(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta) {
+    #if FILTER_STEP == 1
+        return surfaceWeight(a,b,plane,delta);
+    #else
+        return weightOnFilterPlane(a,b,plane,delta);
+    #endif
+}
+
 struct WaveletSum { vec4 weighted; float weight, centerY, sensitivity; };
 WaveletSum startSum(vec4 center,float variance,float sensitivity) {
     float w=center.a>=0.0?4.0:0.0;
@@ -129,27 +149,33 @@ void main() {
             // and low-confidence moving pixels relax edge-stopping to reconstruct rough blur cleanly.
             float roughSpecSens=mix(1.0,0.45,smoothstep(0.15,0.50,s.rough));
             WaveletSum g=startSum(gloss,sv,max(confidence*roughSpecSens,0.12*roughSpecSens));
+            #if FILTER_STEP != GLOSS_FILTER_STEP
+                int glossStep=int(round(mix(float(GLOSS_FILTER_STEP),float(FILTER_STEP),smoothstep(0.25,0.55,s.rough))));
+                bool sameStep=glossStep==FILTER_STEP;
+            #endif
         #endif
         for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x) {
             if(x==0 && y==0) continue;
             ivec2 offset=ivec2(x,y);
             float kernel=float((2-abs(x))*(2-abs(y)));
             ivec2 delta=offset*FILTER_STEP,q=p+delta;
-            if(inFrame(q)) {
-                FilterSurface neighbor=filterSurface(q);
-                float w=kernel*surfaceWeight(s,neighbor,plane,delta);
+            FilterSurface neighbor;
+            if(inFrame(q) && readWaveletNeighbor(q,s,neighbor)) {
+                float w=kernel*waveletWeight(s,neighbor,plane,delta);
                 addTap(d,texelFetch(diffuseWorkTex,src+delta,0),w);
-                #if defined(SPECULAR_REFLECTIONS) && FILTER_STEP == GLOSS_FILTER_STEP
-                    if(s.rough>=0.0) addGlossTap(g,src+delta,s,neighbor,w,confidence);
+                #ifdef SPECULAR_REFLECTIONS
+                    #if FILTER_STEP == GLOSS_FILTER_STEP
+                        if(s.rough>=0.0) addGlossTap(g,src+delta,s,neighbor,w,confidence);
+                    #else
+                        if(s.rough>=0.0 && sameStep) addGlossTap(g,src+delta,s,neighbor,w,confidence);
+                    #endif
                 #endif
             }
             #if defined(SPECULAR_REFLECTIONS) && FILTER_STEP != GLOSS_FILTER_STEP
                 // Smooth glossy surfaces keep compact A-Trous steps; rough reflections expand smoothly to diffuse scale.
-                int glossStep=int(round(mix(float(GLOSS_FILTER_STEP),float(FILTER_STEP),smoothstep(0.25,0.55,s.rough))));
                 ivec2 glossDelta=offset*glossStep,glossPixel=p+glossDelta;
-                if(s.rough>=0.0 && inFrame(glossPixel)) {
-                    FilterSurface neighbor=filterSurface(glossPixel);
-                    float w=kernel*surfaceWeight(s,neighbor,plane,glossDelta);
+                if(s.rough>=0.0 && !sameStep && inFrame(glossPixel) && readWaveletNeighbor(glossPixel,s,neighbor)) {
+                    float w=kernel*waveletWeight(s,neighbor,plane,glossDelta);
                     addGlossTap(g,src+glossDelta,s,neighbor,w,confidence);
                 }
             #endif
