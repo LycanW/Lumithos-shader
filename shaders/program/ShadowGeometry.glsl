@@ -2,6 +2,7 @@
 // Irregular blocks and entities register their triangles in the cells they overlap.
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/SceneGeo.glsl"
+#include "/lib/TerrainTriangle.glsl"
 
 layout(triangles) in;
 layout(triangle_strip, max_vertices = 3) out;
@@ -142,6 +143,30 @@ void recordHeldLight(vec4 moment) {
 }
 #endif
 
+#ifdef IRIS_FEATURE_RAY_QUERY_ENTITIES
+#include "/lib/EntityRayInput.glsl"
+
+bool registerEntityRayTriangle(vec3 points[3], vec2 uv[3], vec3 tint, uint sky,
+                               uint texturePatch, uint pose) {
+    uint triangle = atomicAdd(entityRayInput.primitiveCount, 1u);
+    if (triangle >= MAX_ENTITY_PRIMITIVES) {
+        atomicMin(entityRayInput.primitiveCount, MAX_ENTITY_PRIMITIVES);
+        return false;
+    }
+    uint base = triangle * 9u;
+    for (uint corner = 0u; corner < 3u; ++corner) {
+        entityRayInput.positions[base + corner * 3u] = points[corner].x;
+        entityRayInput.positions[base + corner * 3u + 1u] = points[corner].y;
+        entityRayInput.positions[base + corner * 3u + 2u] = points[corner].z;
+    }
+    ScenePrim material = packScenePrim(vec3(0.0), vec3(0.0), vec3(0.0), uv[0], uv[1], uv[2], tint,
+                                       sky, false, false, PRIM_END);
+    material.meta.z = pose;
+    material.meta.w = texturePatch;
+    primPool.prims[MAX_PRIMITIVES + triangle] = material;
+    return true;
+}
+#else
 bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2,
                             vec2 uv[3], vec3 tint, uint sky, uint texturePatch, uint pose) {
     uint localIndex = atomicAdd(primPool.entityPrimCount, 1u);
@@ -166,6 +191,7 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
     }
     return true;
 }
+#endif
 #endif
 
 void voxelizeTriangle(bool isWater, bool isEntity) {
@@ -195,35 +221,10 @@ void voxelizeTriangle(bool isWater, bool isEntity) {
     bool isTinted = minOf(avgColor) < 0.99;
 
     // ---- Classify: Track 1 (Axis-Aligned Full-Cube Outer Face) vs Track 2 (Non-Cube Primitive) ----
-    vec3 centroidPos = (vp0 + vp1 + vp2) * (1.0 / 3.0);
-    ivec3 vCoord = ivec3(floor(centroidPos - faceNormal * 0.004));
-    bool isTrack1 = false;
-    uint faceIdx  = normalToFaceIndex(faceNormal);
-    vec3 localSum = vec3(0.0);
-
-    // Keep water on Track 2 even for flat faces so its material tag and biome tint are per triangle.
-    if (!isWater && !isEntity && inVoxelBounds(vCoord) && maxOf(abs(faceNormal)) > 0.999) {
-        vec3 local0 = vp0 - vec3(vCoord);
-        vec3 local1 = vp1 - vec3(vCoord);
-        vec3 local2 = vp2 - vec3(vCoord);
-
-        vec3 nAbs = abs(faceNormal);
-        float expectedBoundary = dot(faceNormal, vec3(1.0)) > 0.0 ? 1.0 : 0.0;
-        float d0 = abs(dot(local0, nAbs) - expectedBoundary);
-        float d1 = abs(dot(local1, nAbs) - expectedBoundary);
-        float d2 = abs(dot(local2, nAbs) - expectedBoundary);
-
-        vec3 bMin = min(local0, min(local1, local2));
-        vec3 bMax = max(local0, max(local1, local2));
-        vec3 span = bMax - bMin;
-
-        bool onPlane = max(d0, max(d1, d2)) < 0.005;
-        bool fullSpan = all(lessThan(abs((span + nAbs) - vec3(1.0)), vec3(0.006)))
-                     && all(greaterThanEqual(bMin, vec3(-0.005)))
-                     && all(lessThanEqual(bMax, vec3(1.005)));
-        isTrack1 = onPlane && fullSpan;
-        localSum = local0 + local1 + local2;
-    }
+    ivec3 vCoord;
+    vec3 localSum;
+    bool isTrack1 = !isEntity && classifyTerrainFace(vp0, vp1, vp2, faceNormal, isWater, vCoord, localSum);
+    uint faceIdx = normalToFaceIndex(faceNormal);
 
     if (isTrack1) {
         vec3 T, B;
@@ -277,17 +278,16 @@ void voxelizeTriangle(bool isWater, bool isEntity) {
     // in their true owning voxel instead of spilling into 4 neighbors (4x less primPool load!),
     // while genuinely cross-voxel geometry still registers in every voxel it overlaps.
     // Entity surfaces may lie exactly on a cell boundary and have no owning block.
-    vec3 triMin = isEntity ? rawMin - vec3(1e-4) : rawMin - faceNormal * 0.002 + vec3(1e-4);
-    vec3 triMax = isEntity ? rawMax + vec3(1e-4) : rawMax - faceNormal * 0.002 - vec3(1e-4);
-    triMax = max(triMax, triMin);
-    ivec3 gridMax = ivec3(VOXEL_RES_XZ - 1, VOXEL_RES_Y - 1, VOXEL_RES_XZ - 1);
-    ivec3 cellMin = max(ivec3(floor(triMin)), ivec3(0));
-    ivec3 cellMax = min(ivec3(floor(triMax)), gridMax);
+    ivec3 cellMin, cellMax;
+    triangleVoxelRange(rawMin, rawMax, faceNormal, isEntity, cellMin, cellMax);
     if (any(greaterThan(cellMin, cellMax))) return;
 
-    if (!isEntity) cellMax = min(cellMax, cellMin + ivec3(1));
-    float planeLimit = dot(abs(faceNormal), vec3(0.5)) + 0.01;
-    if (maxOf(abs(e1)) > 1.99 || maxOf(abs(e2)) > 1.99) return;
+    float planeLimit = triangleVoxelPlaneLimit(faceNormal);
+    #ifdef IRIS_FEATURE_RAY_QUERY_ENTITIES
+        if (!isEntity && (maxOf(abs(e1)) > 1.99 || maxOf(abs(e2)) > 1.99)) return;
+    #else
+        if (maxOf(abs(e1)) > 1.99 || maxOf(abs(e2)) > 1.99) return;
+    #endif
 
     #ifdef ENTITY_REFLECTIONS_ENABLED
         vec2 entityUV[3];
@@ -304,6 +304,18 @@ void voxelizeTriangle(bool isWater, bool isEntity) {
             #ifdef ENTITY_REFLECTION_HISTORY
                 entityPose = entityTrianglePose(vp0, vp1, vp2);
             #endif
+            #ifdef IRIS_FEATURE_RAY_QUERY_ENTITIES
+                vec3 points[3] = vec3[3](vp0, vp1, vp2);
+                if (registerEntityRayTriangle(points, entityUV, avgColor, entitySky, texturePatch, entityPose)) {
+                    #ifdef SHADOW_ENTITY_PROGRAM
+                        if (heldLightMoment.w > 0.0) recordHeldLight(heldLightMoment);
+                    #endif
+                    #ifdef ENTITY_REFLECTION_HISTORY
+                        atomicOr(entityPool.poseBits[entityPoseWord(entityPose, frameCounter)], 1u << (entityPose & 31u));
+                    #endif
+                }
+                return;
+            #endif
         }
     #endif
 
@@ -318,7 +330,7 @@ void voxelizeTriangle(bool isWater, bool isEntity) {
                 if (maxOf(abs(local0)) > 1.99) continue;
 
                 uint slot = voxelLinearIndex(c);
-                #ifdef ENTITY_REFLECTIONS_ENABLED
+                #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(IRIS_FEATURE_RAY_QUERY_ENTITIES)
                     if (isEntity) {
                         if (!registerEntityTriangle(c, slot, local0, e1, e2, entityUV, avgColor, entitySky, texturePatch, entityPose)) return;
                         #ifdef SHADOW_ENTITY_PROGRAM

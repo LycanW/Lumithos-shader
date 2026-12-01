@@ -1,4 +1,6 @@
-#version 430 compatibility
+#version 460 compatibility
+#define TRACE_CHUNK_TERRAIN_ONLY
+#include "/lib/ChunkRayHardware.glsl"
 
 // Pass: Zero-Queue In-Place World-Space Surface Hash Cache Updater
 // - Scans half of the 262,144-slot 4-way hash table per frame (L2-resident key+meta early-out!).

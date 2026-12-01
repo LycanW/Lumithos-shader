@@ -1,4 +1,6 @@
-#version 430 compatibility
+#version 460 compatibility
+#define TRACE_CHUNK_TERRAIN_ONLY
+#include "/lib/ChunkRayHardware.glsl"
 
 // Pass: Pure Indirect Diffuse GI (1 SPP + L1 SH vMF Path Guiding + Hybrid 64-Way Trace)
 // Direct block-light NEE runs in dedicated lightweight deferred1.csh to eliminate GRF register spilling!
