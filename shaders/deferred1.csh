@@ -1,4 +1,6 @@
-#version 430 compatibility
+#version 460 compatibility
+#define TRACE_CHUNK_TERRAIN_ONLY
+#include "/lib/ChunkRayHardware.glsl"
 
 // Pass: Dedicated Lightweight 1-SPP Direct Light NEE (RIS + Stained-Glass Visibility Ray)
 // Separated from deferred.csh to eliminate GRF register spilling on Xe-HPG; early-outs in ~0.00ms when no lights!

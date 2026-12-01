@@ -206,7 +206,52 @@ vec4 sampleEntityPatch(uint texturePatch, vec2 uv) {
 }
 #endif
 
+#ifdef TRACE_TERRAIN_HARDWARE
+#include "/lib/TerrainRayQuery.glsl"
+
+uniform accelerationStructureEXT iris_terrainScene;
+
+uint terrainQueryBit(uint cell) {
+    cell ^= cell >> 16u;
+    cell *= 0x7feb352du;
+    return (cell ^ (cell >> 15u)) & 127u;
+}
+
+uvec4 terrainQueryCandidates(vec3 origin, vec3 direction, vec3 invDir, ivec3 stepPos) {
+    if (!inVoxelBounds(ivec3(floor(origin))) || terrainQuery.count > TERRAIN_QUERY_CAPACITY) {
+        return uvec4(~0u);
+    }
+    vec3 farSide = vec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ) * vec3(stepPos);
+    float end = max(0.0, minOf((farSide - origin) * invDir)) + 0.005;
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, iris_terrainScene, gl_RayFlagsNoOpaqueEXT, 1u, origin, 0.0, direction, end);
+    uvec4 candidates = uvec4(0u);
+    for (int i = 0; i < 32; ++i) {
+        if (!rayQueryProceedEXT(query)) return candidates;
+        uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+        uint bit = terrainQueryBit(terrainQuery.cells[index]);
+        candidates[bit >> 5u] |= 1u << (bit & 31u);
+    }
+    return uvec4(~0u);
+}
+#endif
+
+#if defined(TRACE_CHUNK_DIRECT)
+#include "/lib/ChunkDirectRay.glsl"
+#elif defined(TRACE_CHUNK_WHOLE)
+#include "/lib/ChunkRayEvents.glsl"
+#elif defined(TRACE_TERRAIN_CHUNKS)
+#include "/lib/ChunkTerrainQuery.glsl"
+#endif
+
+#if defined(TRACE_CHUNK_DIRECT)
+TraceHit traceSceneGrid(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod, bool passTranslucent, bool includeEntities,
+                       bool entityOnly, float limit) {
+#else
 TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod, bool passTranslucent, bool includeEntities) {
+    const bool entityOnly = false;
+    const float limit = 1e20;
+#endif
     TraceHit result = makeMissHit();
     vec3 throughput = vec3(1.0);
 
@@ -222,6 +267,10 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
     ivec2 atlasTexSize = max(textureSize(colortex14, 0), ivec2(1));
     ivec2 specTexSize  = max(textureSize(colortex15, 0), ivec2(1));
     vec2  invAtlasSize = 1.0 / vec2(atlasTexSize);
+#if defined(TRACE_TERRAIN_CHUNKS) && !defined(TRACE_CHUNK_DIRECT)
+    vec3 chunkOffset = chunkTerrainQueryOffset();
+    vec2 chunkUvShrink = (1.0 / 32768.0) - invAtlasSize * irisChunkMaterialTable.subtexelStep;
+#endif
 
     // Entry face index for each axis when stepping into a voxel:
     // +X step enters -X face (1), -X step enters +X face (0), etc.
@@ -255,7 +304,7 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
             return result;
         }
         lastAxis = (tMinV.x >= tMinV.y && tMinV.x >= tMinV.z) ? 0 : (tMinV.y >= tMinV.z ? 1 : 2);
-    } else if (isOpaqueTrack1Voxel(vCoord)) {
+    } else if (!entityOnly && isOpaqueTrack1Voxel(vCoord)) {
         // Belt-and-suspenders structural guard: if numerical precision still places a ray origin
         // inside an opaque solid wall/ceiling cube at step 0, NEVER let it walk out the outer face
         // into outdoor sky — return an immediate blocked hit!
@@ -268,7 +317,19 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
         return result;
     }
 
-    for (int stepIdx = 0; stepIdx < maxSteps; ++stepIdx) {
+#ifdef TRACE_TERRAIN_HARDWARE
+    // Delay the query until the ray actually needs terrain triangles.
+    uvec4 terrainCandidates;
+    bool terrainQueried = false;
+#endif
+
+#ifdef TRACE_CHUNK_WHOLE
+    bool chunkQueried = false;
+    bool chunkUsable = false;
+    ChunkRayEvents chunkEvents;
+#endif
+
+    for (int stepIdx = 0; stepIdx < maxSteps && tCur < limit; ++stepIdx) {
         if (!inVoxelBounds(vCoord)) {
             result.exitedGrid = true;
             break;
@@ -276,7 +337,7 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
 
         // ---- Level 2: 16x16x16 Super-Brick Skip (1.1 KB, L1 resident) ----
         int shift = 0;
-        if (texelFetch(superOccTex, vCoord >> 4, 0).r == 0u
+        if ((entityOnly || texelFetch(superOccTex, vCoord >> 4, 0).r == 0u)
             #ifdef ENTITY_REFLECTIONS_ENABLED
                 && !(includeEntities && entitySuperOccupied(vCoord))
             #endif
@@ -284,7 +345,7 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
             shift = 4;
         }
         // ---- Level 1: 4x4x4 Brick Skip (73 KB, L2 resident) ----
-        else if (texelFetch(brickOccTex, vCoord >> 2, 0).r == 0u
+        else if ((entityOnly || texelFetch(brickOccTex, vCoord >> 2, 0).r == 0u)
             #ifdef ENTITY_REFLECTIONS_ENABLED
                 && !(includeEntities && entityBrickOccupied(vCoord))
             #endif
@@ -299,17 +360,18 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
             #else
                 const uint entityHead = PRIM_END;
             #endif
-            if (texelFetch(voxelGridTex, vCoord, 0).r != 0u || entityHead != PRIM_END) {
-                SurfaceVoxel sv = readSurface(slot);
+            if ((!entityOnly && texelFetch(voxelGridTex, vCoord, 0).r != 0u) || entityHead != PRIM_END) {
+                SurfaceVoxel sv;
+                if (!entityOnly) sv = readSurface(slot);
 
                 // Compute voxel exit distance to bound primitive tests cleanly.
                 vec3 voxelExitPlane = (vec3(vCoord + stepPos) - vOrigin) * invDir;
                 float tVoxelExit = minOf(voxelExitPlane);
-                float bestT = tVoxelExit + 1e-3;
+                float bestT = min(tVoxelExit + 1e-3, limit);
                 bool foundHit = false;
 
                 // --- Track 1: O(1) Full-Cube 6-Face Fast Path ---
-                if (lastAxis >= 0) {
+                if (!entityOnly && lastAxis >= 0) {
                     uint faceIdx = uint(enterFace[lastAxis]);
                     uint faceDesc = sv.face[faceIdx];
                     // If this pure full-cube voxel (primHead == PRIM_END) had its entered face
@@ -352,9 +414,38 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
                 }
 
                 // --- Track 2: Exact Non-Cube Primitives (Lazy 24B Geo Unpack + Post-Loop Shading) ---
-                uint primIdx = sv.primHead;
+                uint primIdx = entityOnly ? PRIM_END : sv.primHead;
+#ifdef TRACE_TERRAIN_HARDWARE
+                if (primIdx != PRIM_END) {
+                    if (!terrainQueried) {
+                        terrainCandidates = terrainQueryCandidates(vOrigin, safeDir, invDir, stepPos);
+                        terrainQueried = true;
+                    }
+                    uint bit = terrainQueryBit(voxelLinearIndex(vCoord));
+                    if ((terrainCandidates[bit >> 5u] & (1u << (bit & 31u))) == 0u) primIdx = PRIM_END;
+                }
+#endif
+#ifdef TRACE_CHUNK_WHOLE
+                if (!chunkQueried && primIdx != PRIM_END && bestT > max(1e-4, tCur - 7.0)
+                    && irisChunkMaterialTable.instanceCount != 0u) {
+                    chunkQueried = true;
+                    chunkEvents = queryChunkRay(vOrigin, safeDir, invDir, stepPos, tCur, chunkOffset, chunkUvShrink,
+                                               atlasLod, passTranslucent);
+                    chunkUsable = chunkEvents.overflowT >= chunkEvents.solidT;
+                }
+                bool hasChunkSolid = false;
+                bool hasChunkFilter = chunkUsable && any(equal(chunkEvents.filterCells, uvec4(slot)));
+                if (chunkUsable && primIdx != PRIM_END) {
+                    primIdx = PRIM_END;
+                    hasChunkSolid = chunkEvents.solidCell == slot && chunkEvents.solidT < bestT;
+                }
+#endif
                 uint nextEntity = foundHit ? PRIM_END : entityHead;
-                if (primIdx != PRIM_END || nextEntity != PRIM_END) {
+                if (primIdx != PRIM_END || nextEntity != PRIM_END
+#ifdef TRACE_CHUNK_WHOLE
+                    || hasChunkSolid || hasChunkFilter
+#endif
+                ) {
                     vec3 localOrig = vOrigin - vec3(vCoord);
                     bool hitTrans = false;
                     float bestTransT = bestT;
@@ -374,70 +465,121 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
                     #else
                         const int maxPrims = 48;
                     #endif
-                    // Each list has its own traversal budget.
-                    for (int guard = 0; ; ++guard) {
-                        if (guard >= maxPrims || primIdx == PRIM_END) {
-                            if (nextEntity == PRIM_END) break;
-                            primIdx = nextEntity;
-                            nextEntity = PRIM_END;
-                            guard = 0;
+#ifdef TRACE_CHUNK_WHOLE
+                    if (hasChunkSolid) {
+                        foundT2 = true;
+                        bestT = chunkEvents.solidT;
+                        bestE1 = chunkEvents.edge1;
+                        bestE2 = chunkEvents.edge2;
+                        bestHitUV = chunkEvents.uv;
+                        bestTex = chunkEvents.colorAndCoverage;
+                        bestPrimEmit = chunkEvents.emission;
+                    }
+                    if (hasChunkFilter) {
+                        for (int i = 0; i < CHUNK_FILTER_CAPACITY; ++i) {
+                            if (chunkEvents.filterCells[i] != slot || chunkEvents.filterT[i] >= bestTransT) continue;
+                            hitTrans = true;
+                            bestTransT = chunkEvents.filterT[i];
+                            transFilter = vec3(chunkEvents.filterR[i], chunkEvents.filterG[i], chunkEvents.filterB[i]);
                         }
-                        uint curIdx = primIdx;
-                        #ifdef ENTITY_REFLECTIONS_ENABLED
-                            bool entity = curIdx >= MAX_PRIMITIVES;
-                        #endif
-                        vec3 p0, e1, e2;
-                        uint nextIdx;
-                        unpackScenePrimGeo(curIdx, p0, e1, e2, nextIdx);
-                        primIdx = nextIdx;
-#ifdef TRACE_TERRAIN_GROUPS
-                        #ifdef ENTITY_REFLECTIONS_ENABLED
-                            if (!entity)
-                        #endif
-                        {
-                            uint link = primPool.prims[curIdx].meta.z;
-                            if ((link & 0x80000000u) != 0u && guard + TERRAIN_TRACE_GROUP_SIZE <= maxPrims) {
-                                uint bounds = primPool.prims[curIdx].meta.w;
-                                uvec3 lo = uvec3(bounds, bounds >> 7u, bounds >> 14u) & 127u;
-                                uvec3 hi = uvec3(bounds >> 21u, (bounds >> 28u) | ((link >> 21u) << 4u), link >> 24u) & 127u;
-                                // Bounds include quantization and the triangle's barycentric edge tolerance.
-                                vec3 t0 = ((vec3(vCoord) + vec3(lo) * (1.0 / 31.0) - 2.002) - vOrigin) * invDir;
-                                vec3 t1 = ((vec3(vCoord) + vec3(hi) * (1.0 / 31.0) - 1.998) - vOrigin) * invDir;
-                                float enter = maxOf(min(t0, t1)), leave = minOf(max(t0, t1));
-                                if (leave < 0.0 || enter > bestT + 0.002 || enter > leave) {
-                                    primIdx = link & PRIM_END;
-                                    guard += TERRAIN_TRACE_GROUP_SIZE - 1; // Preserve the original triangle budget.
-                                    continue;
-                                }
-                            }
-                        }
+                    }
+#elif defined(TRACE_TERRAIN_CHUNKS) && !defined(TRACE_CHUNK_DIRECT)
+                    rayQueryEXT chunkQuery;
+                    float chunkTMin = max(1e-4, tCur - 7.0);
+                    bool useChunkQuery = primIdx != PRIM_END && bestT > chunkTMin
+                                      && irisChunkMaterialTable.instanceCount != 0u;
+                    if (useChunkQuery) {
+                        rayQueryInitializeEXT(chunkQuery, iris_terrainScene, gl_RayFlagsNoOpaqueEXT, 1u,
+                            vOrigin + chunkOffset, chunkTMin, safeDir, bestT);
+                        primIdx = PRIM_END;
+                    }
 #endif
-
-                        vec3 pvec = cross(safeDir, e2);
-                        float det = dot(e1, pvec);
-                        if (abs(det) < 1e-7) continue;
-                        float invDet = 1.0 / det;
-
-                        vec3 tvec = localOrig - p0;
-                        float u = dot(tvec, pvec) * invDet;
-                        if (u < -1e-4 || u > 1.0001) continue;
-
-                        vec3 qvec = cross(tvec, e1);
-                        float v = dot(safeDir, qvec) * invDet;
-                        if (v < -1e-4 || u + v > 1.0001) continue;
-
-                        float t = dot(e2, qvec) * invDet;
-                        if (t <= 1e-4 || t >= bestT) continue;
-                        #ifdef ENTITY_REFLECTIONS_ENABLED
-                            if (entity && t < tCur - 1e-3) continue;
-                        #endif
-
-                        // Defer UV/tint/material decode until ray actually intersects this triangle!
+                    // The chunk query and the software lists feed the same material and transmission rules.
+                    for (int guard = 0; ; ++guard) {
+                        uint curIdx = PRIM_END;
+                        bool entity = false;
+                        vec3 e1, e2;
+                        float u, v, t;
                         vec2 uv0, uv1, uv2;
                         vec3 tintSrgb;
                         float primEmit;
                         bool primTrans, primWater;
-                        unpackScenePrimShade(curIdx, uv0, uv1, uv2, tintSrgb, primEmit, primTrans, primWater);
+#if defined(TRACE_TERRAIN_CHUNKS) && !defined(TRACE_CHUNK_WHOLE) && !defined(TRACE_CHUNK_DIRECT)
+                        if (useChunkQuery) {
+                            if (!rayQueryProceedEXT(chunkQuery)) {
+                                useChunkQuery = false;
+                                guard = -1;
+                                continue;
+                            }
+                            t = rayQueryGetIntersectionTEXT(chunkQuery, false);
+                            if (t <= 1e-4 || t >= bestT) continue;
+                            if (!readChunkTerrainCandidate(chunkQuery, vCoord, chunkOffset, chunkUvShrink,
+                                     e1, e2, uv0, uv1, uv2, tintSrgb, primEmit, primTrans, primWater)) continue;
+                            vec2 bary = rayQueryGetIntersectionBarycentricsEXT(chunkQuery, false);
+                            u = bary.x;
+                            v = bary.y;
+                        } else
+#endif
+                        {
+                            if (guard >= maxPrims || primIdx == PRIM_END) {
+                                if (nextEntity == PRIM_END) break;
+                                primIdx = nextEntity;
+                                nextEntity = PRIM_END;
+                                guard = 0;
+                            }
+                            curIdx = primIdx;
+                            #ifdef ENTITY_REFLECTIONS_ENABLED
+                                entity = curIdx >= MAX_PRIMITIVES;
+                            #endif
+                            vec3 p0;
+                            uint nextIdx;
+                            unpackScenePrimGeo(curIdx, p0, e1, e2, nextIdx);
+                            primIdx = nextIdx;
+#ifdef TRACE_TERRAIN_GROUPS
+                            #ifdef ENTITY_REFLECTIONS_ENABLED
+                                if (!entity)
+                            #endif
+                            {
+                                uint link = primPool.prims[curIdx].meta.z;
+                                if ((link & 0x80000000u) != 0u && guard + TERRAIN_TRACE_GROUP_SIZE <= maxPrims) {
+                                    uint bounds = primPool.prims[curIdx].meta.w;
+                                    uvec3 lo = uvec3(bounds, bounds >> 7u, bounds >> 14u) & 127u;
+                                    uvec3 hi = uvec3(bounds >> 21u, (bounds >> 28u) | ((link >> 21u) << 4u), link >> 24u) & 127u;
+                                    // Bounds include quantization and the triangle's barycentric edge tolerance.
+                                    vec3 t0 = ((vec3(vCoord) + vec3(lo) * (1.0 / 31.0) - 2.002) - vOrigin) * invDir;
+                                    vec3 t1 = ((vec3(vCoord) + vec3(hi) * (1.0 / 31.0) - 1.998) - vOrigin) * invDir;
+                                    float enter = maxOf(min(t0, t1)), leave = minOf(max(t0, t1));
+                                    if (leave < 0.0 || enter > bestT + 0.002 || enter > leave) {
+                                        primIdx = link & PRIM_END;
+                                        guard += TERRAIN_TRACE_GROUP_SIZE - 1; // Preserve the original triangle budget.
+                                        continue;
+                                    }
+                                }
+                            }
+#endif
+
+                            vec3 pvec = cross(safeDir, e2);
+                            float det = dot(e1, pvec);
+                            if (abs(det) < 1e-7) continue;
+                            float invDet = 1.0 / det;
+
+                            vec3 tvec = localOrig - p0;
+                            u = dot(tvec, pvec) * invDet;
+                            if (u < -1e-4 || u > 1.0001) continue;
+
+                            vec3 qvec = cross(tvec, e1);
+                            v = dot(safeDir, qvec) * invDet;
+                            if (v < -1e-4 || u + v > 1.0001) continue;
+
+                            t = dot(e2, qvec) * invDet;
+                            if (t <= 1e-4 || t >= bestT) continue;
+                            #ifdef ENTITY_REFLECTIONS_ENABLED
+                                if (entity && t < tCur - 1e-3) continue;
+                            #endif
+
+                            // Defer UV/tint/material decode until ray actually intersects this triangle!
+                            unpackScenePrimShade(curIdx, uv0, uv1, uv2, tintSrgb, primEmit, primTrans, primWater);
+                        }
 
                         vec2 hitUV = uv0 * (1.0 - u - v) + uv1 * u + uv2 * v;
                         vec4 tex;
@@ -557,6 +699,39 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
     return result;
 }
 
+#ifdef TRACE_CHUNK_DIRECT
+TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod, bool passTranslucent, bool includeEntities) {
+    vec3 direction = chunkSafeDirection(rayDir);
+    vec3 voxelOrigin = worldToVoxelPos(worldOrigin);
+    vec3 invDirection = 1.0 / direction;
+    vec3 low = -voxelOrigin * invDirection;
+    vec3 high = (vec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ) - voxelOrigin) * invDirection;
+    float nearT = max(1e-4, maxOf(min(low, high)));
+    float gridExit = minOf(max(low, high));
+    float distanceLimit = float(maxSteps);
+    float farT = min(gridExit, distanceLimit);
+    TraceHit endHit = makeMissHit();
+    if (gridExit <= nearT) {
+        endHit.exitedGrid = true;
+        return endHit;
+    }
+    endHit.exitedGrid = gridExit <= distanceLimit && irisChunkMaterialTable.instanceCount != 0u;
+    endHit.dist = max(farT, 0.0);
+    endHit.worldPos = voxelToWorldPos(voxelOrigin + direction * endHit.dist);
+#if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(TRACE_CHUNK_TERRAIN_ONLY)
+    if (includeEntities && farT > nearT) {
+        TraceHit entity = traceChunkEntity(voxelOrigin, direction, nearT, farT);
+        if (entity.hit) {
+            endHit = entity;
+            farT = entity.dist;
+        }
+    }
+#endif
+    if (farT < nearT || irisChunkMaterialTable.instanceCount == 0u) return endHit;
+    return traceChunkTriangles(voxelOrigin, direction, nearT, farT, atlasLod, passTranslucent, endHit);
+}
+#endif
+
 TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod, bool passTranslucent) {
     return traceScene(worldOrigin, rayDir, maxSteps, atlasLod, passTranslucent, false);
 }
@@ -567,6 +742,22 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod)
 
 // Fast 6-connected hierarchical shadow/visibility ray with stained-glass colored transmission.
 // Trace the open segment to the sampled emitter surface, including blockers inside its voxel.
+#ifdef TRACE_CHUNK_DIRECT
+vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
+    float targetDist = distanceToLight - max(2e-5, distanceToLight * 1.2e-6);
+    if (targetDist <= 1e-4) return vec3(1.0);
+    if (!inVoxelBounds(ivec3(floor(vOrigin))) || irisChunkMaterialTable.instanceCount == 0u) return vec3(0.0);
+    vec3 direction = chunkSafeDirection(rayDir);
+    vec3 farSide = mix(vec3(0.0), vec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ), greaterThan(direction, vec3(0.0)));
+    float leave = minOf((farSide - vOrigin) / direction);
+    if (targetDist > leave) return vec3(0.0);
+    TraceHit clearSegment = makeMissHit();
+    clearSegment.dist = targetDist;
+    TraceHit visibility = traceChunkTriangles(vOrigin, direction, 1e-4, targetDist, 0.0, true, clearSegment);
+    if (visibility.hit || visibility.dist < targetDist) return vec3(0.0);
+    return visibility.throughput;
+}
+#else
 vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
     ivec3 vCoord = ivec3(floor(vOrigin));
     // Exclude the sampled surface itself from the intersection tests at the ray endpoint.
@@ -722,5 +913,6 @@ vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
 
     return vec3(0.0);
 }
+#endif
 
 #endif

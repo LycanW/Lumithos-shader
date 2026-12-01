@@ -2,6 +2,9 @@
 #define LIB_SPECULAR_TRACE_GLSL
 
 #include "/lib/Raytrace.glsl"
+#if defined(CHUNK_TRACE_RECORD) || defined(CHUNK_TRACE_REUSE)
+#include "/lib/ChunkTracePayload.glsl"
+#endif
 #include "/lib/SkyShadow.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/GlossLobe.glsl"
@@ -21,7 +24,11 @@ bool hasReflectionVoxel(ivec3 voxel) {
 }
 
 vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx, int smoothSteps,
-                          bool includeSkyDisc, out float hitDist, out uint entityPose) {
+                          bool includeSkyDisc, out float hitDist, out uint entityPose
+#if defined(CHUNK_TRACE_RECORD) || defined(CHUNK_TRACE_REUSE)
+                          , ivec2 outputPx
+#endif
+                          ) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
     hitDist = 0.0; // No measured geometry distance for a cache fallback.
@@ -30,7 +37,15 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
     for (int bounce = 0; bounce < SPECULAR_BOUNCES; ++bounce) {
         float specLod = roughness < 0.25 ? 0.0 : 1.0;
         int maxSpecSteps = roughness < 0.22 ? smoothSteps : 48;
+#if defined(CHUNK_TRACE_REUSE)
+        TraceHit hit = loadChunkTrace(outputPx, rayOrig, rayDir);
+#else
         TraceHit hit = traceScene(rayOrig, rayDir, maxSpecSteps, specLod, true, true);
+#endif
+#ifdef CHUNK_TRACE_RECORD
+        storeChunkTrace(outputPx, hit);
+        return vec3(0.0);
+#endif
         #ifdef ENTITY_REFLECTION_HISTORY
             if (hit.entityPose != 0u) entityPose = hit.entityPose;
         #endif

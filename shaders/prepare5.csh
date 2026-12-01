@@ -1,4 +1,6 @@
-#version 430 compatibility
+#version 460 compatibility
+#define TRACE_CHUNK_TERRAIN_ONLY
+#include "/lib/ChunkRayHardware.glsl"
 
 #include "/lib/Atmosphere.glsl"
 #include "/lib/Raytrace.glsl"
