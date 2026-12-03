@@ -6,7 +6,7 @@ const ivec3 workGroups = ivec3(20, 24, 20); // 160 x 96 x 160 voxels
 
 void main() {
     ivec3 voxel = ivec3(gl_GlobalInvocationID);
-    if (texelFetch(voxelGridTex, voxel, 0).r == 0u) return;
+    if (!cellHasTerrain(texelFetch(voxelGridTex, voxel, 0).r)) return;
 
     uint next = surfacePool.surfaces[voxelLinearIndex(voxel)].primHead & PRIM_END;
     for (int rank = 0; rank < TERRAIN_TRACE_MAX_PRIMITIVES && next != PRIM_END; rank += TERRAIN_TRACE_GROUP_SIZE) {

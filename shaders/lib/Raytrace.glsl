@@ -156,16 +156,7 @@ vec3 indirectHitEmission(TraceHit hit, vec3 receiver, vec3 normal) {
 }
 
 // Structural helper: returns true iff voxel `vCoord` is an opaque Track-1 full cube.
-bool isOpaqueTrack1Voxel(ivec3 vCoord) {
-    if (!inVoxelBounds(vCoord)) return false;
-    if (texelFetch(voxelGridTex, vCoord, 0).r == 0u) return false;
-    SurfaceVoxel sv = readSurface(voxelLinearIndex(vCoord));
-    if (sv.primHead != PRIM_END) return false;
-    for (int f = 0; f < 6; ++f) {
-        if (sv.face[f] != 0u && ((sv.face[f] >> 26u) & 1u) == 0u) return true;
-    }
-    return false;
-}
+bool isOpaqueTrack1Voxel(ivec3 voxel) { return cellIsOpaqueCube(voxel); }
 
 // Structural corner-safe ray origin:
 // At high resolutions (1080p/2K/4K), depth quantization + TAA subpixel jitter near a 3-way concave
@@ -275,31 +266,16 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
         }
 
         // ---- Level 2: 16x16x16 Super-Brick Skip (1.1 KB, L1 resident) ----
-        int shift = 0;
-        if (texelFetch(superOccTex, vCoord >> 4, 0).r == 0u
-            #ifdef ENTITY_REFLECTIONS_ENABLED
-                && !(includeEntities && entitySuperOccupied(vCoord))
-            #endif
-        ) {
-            shift = 4;
-        }
-        // ---- Level 1: 4x4x4 Brick Skip (73 KB, L2 resident) ----
-        else if (texelFetch(brickOccTex, vCoord >> 2, 0).r == 0u
-            #ifdef ENTITY_REFLECTIONS_ENABLED
-                && !(includeEntities && entityBrickOccupied(vCoord))
-            #endif
-        ) {
-            shift = 2;
-        }
-        // ---- Level 0: Exact Voxel Cell ----
-        else {
+        uint cell = texelFetch(voxelGridTex, vCoord, 0).r;
+        int shift = int((cell >> (includeEntities ? 5u : 2u)) & 6u);
+        if (shift == 0) {
             uint slot = voxelLinearIndex(vCoord);
-            #ifdef ENTITY_REFLECTIONS_ENABLED
-                uint entityHead = includeEntities ? entityPool.heads[slot] : PRIM_END;
-            #else
-                const uint entityHead = PRIM_END;
-            #endif
-            if (texelFetch(voxelGridTex, vCoord, 0).r != 0u || entityHead != PRIM_END) {
+#ifdef ENTITY_REFLECTIONS_ENABLED
+            uint entityHead = includeEntities && (cell & CELL_ENTITY) != 0u ? entityPool.heads[slot] : PRIM_END;
+#else
+            const uint entityHead = PRIM_END;
+#endif
+            if (cellHasTerrain(cell) || entityHead != PRIM_END) {
                 SurfaceVoxel sv = readSurface(slot);
 
                 // Compute voxel exit distance to bound primitive tests cleanly.
@@ -604,7 +580,7 @@ vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
             shift = 4;
         } else if (texelFetch(brickOccTex, vCoord >> 2, 0).r == 0u) {
             shift = 2;
-        } else if (texelFetch(voxelGridTex, vCoord, 0).r != 0u) {
+        } else if (cellHasTerrain(texelFetch(voxelGridTex, vCoord, 0).r)) {
             uint slot = voxelLinearIndex(vCoord);
             SurfaceVoxel sv = readSurface(slot);
 

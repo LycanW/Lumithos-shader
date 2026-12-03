@@ -545,4 +545,28 @@ vec3 evalLabPBRF0(float f0Raw, vec3 albedoLinear) {
     return metalF0 * detail;
 }
 
+// Flags are derived from completed shadow geometry, before any scene query.
+const uint CELL_TERRAIN = 1u;
+const uint CELL_OPAQUE_CUBE = 2u;
+const uint CELL_ENTITY = 4u;
+
+bool cellHasTerrain(uint descriptor) {
+    return (descriptor & CELL_TERRAIN) != 0u;
+}
+
+bool hasOpaqueCubeFaces(SurfaceVoxel surface) {
+    if (surface.primHead != PRIM_END) return false;
+    for (int face = 0; face < 6; ++face) {
+        uint desc = surface.face[face];
+        if (desc != 0u && (desc & (1u << 26u)) == 0u) return true;
+    }
+    return false;
+}
+
+#ifndef STAGE_VOXEL_GRID_WRITE
+bool cellIsOpaqueCube(ivec3 voxel) {
+    return inVoxelBounds(voxel) && (texelFetch(voxelGridTex, voxel, 0).r & CELL_OPAQUE_CUBE) != 0u;
+}
+#endif
+
 #endif

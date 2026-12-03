@@ -469,7 +469,7 @@ void main() {
         ivec3 vCoord = ivec3(floor(worldToVoxelPos(worldPos - mat.geoNormal * 0.05)));
         vec3 dbg = vec3(0.05, 0.05, 0.15);
         if (inVoxelBounds(vCoord)) {
-            if (texelFetch(voxelGridTex, vCoord, 0).r != 0u) {
+            if (cellHasTerrain(texelFetch(voxelGridTex, vCoord, 0).r)) {
                 SurfaceVoxel sv = readSurface(voxelLinearIndex(vCoord));
                 bool hasT1 = (sv.face[0] | sv.face[1] | sv.face[2] | sv.face[3] | sv.face[4] | sv.face[5]) != 0u;
                 bool hasT2 = (sv.primHead != PRIM_END);
