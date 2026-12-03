@@ -1,10 +1,8 @@
 #version 430 compatibility
 
 #include "/lib/Clouds.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-WORKGROUPS_RENDER_FULL
 layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
 

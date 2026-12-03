@@ -7,10 +7,8 @@
 // - Computes scale-invariant MinDividedByMax LumaInstabilityFactor -> diffuseWorkImg tile (0, 1).
 // - Clears ReconstructedPrevDepth SSBO to 0u (far plane = 1.0) for the next frame.
 #include "/lib/FSR3.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-WORKGROUPS_RENDER_FULL
 
 uniform sampler2D scratchTex;
 uniform sampler2D lightGuideTex;

@@ -48,21 +48,6 @@
 #define RCAS_ENABLED
 #define RCAS_SHARPNESS 0.35 // [0.0 0.10 0.20 0.35 0.50 0.70 0.85 1.0]
 
-#if defined(TAA_ENABLED) && RENDER_SCALE == 1
-    #define RENDER_SCALE_FACTOR 0.76923077
-    #define RENDER_SCALE_ACTIVE
-#elif defined(TAA_ENABLED) && RENDER_SCALE == 2
-    #define RENDER_SCALE_FACTOR 0.66666667
-    #define RENDER_SCALE_ACTIVE
-#elif defined(TAA_ENABLED) && RENDER_SCALE == 3
-    #define RENDER_SCALE_FACTOR 0.58823529
-    #define RENDER_SCALE_ACTIVE
-#elif defined(TAA_ENABLED) && RENDER_SCALE == 4
-    #define RENDER_SCALE_FACTOR 0.5
-    #define RENDER_SCALE_ACTIVE
-#else
-    #define RENDER_SCALE_FACTOR 1.0
-#endif
 
 #ifdef TAA_ENABLED
     #ifdef RCAS_ENABLED

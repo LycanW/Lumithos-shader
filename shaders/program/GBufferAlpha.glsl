@@ -36,9 +36,7 @@ layout(location = 0) out vec4 radianceOut;
 layout(location = 1) out vec4 transmitOut;
 
 void main() {
-    #ifdef RENDER_SCALE_ACTIVE
-        if (any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
-    #endif
+    if (renderScaleFactor < 1.0 && any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
     vec4 tex = texture(gtexture, vTexCoord) * vColor;
     float coverage = saturate(tex.a);
     if (coverage <= 1.0 / 255.0) discard;

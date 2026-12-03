@@ -88,11 +88,9 @@
     layout(location = 1) out uint  gbuf1Out;
 
     void main() {
-        #ifdef RENDER_SCALE_ACTIVE
-            if (any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
-        #endif
+        if (renderScaleFactor < 1.0 && any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
         // Keep -0.75 sharpening on front faces + render-scale mip compensation while fading at grazing angles.
-        float scaleBias = log2(float(RENDER_SCALE_FACTOR));
+        float scaleBias = log2(renderScaleFactor);
         float frontMask = smoothstep(0.10, 0.45, vNdotV);
         float mipBias = (-0.75 + scaleBias) * frontMask + (scaleBias * 0.5) * (1.0 - frontMask);
         vec2 materialUV = vTexCoord;

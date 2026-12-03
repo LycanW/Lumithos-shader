@@ -189,7 +189,7 @@ void UpdateLockStatus(AccumulationPassCommonParams params, inout AccumulationPas
     float fNewLockIntensity = newLockRaw * (1.0 - params.fReactiveMask);
     data.fLock = max(0.0, min(data.fLock + fNewLockIntensity, FSR3_LOCK_MAX));
 
-    float fLifetimeDecrease = (0.1 / float(taaJitterPhaseCount())) * (1.0 - fLifetimeDecreaseFactor);
+    float fLifetimeDecrease = (0.1 / float(fsrJitterPhaseCount)) * (1.0 - fLifetimeDecreaseFactor);
     data.fLock = max(0.0, data.fLock - fLifetimeDecrease);
 
     vec2 fEstimatedUvNextFrame = params.fHrUv - params.fMotionVector;

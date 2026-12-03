@@ -235,9 +235,7 @@ vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
 }
 
 void main() {
-    #ifdef RENDER_SCALE_ACTIVE
-        if (any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
-    #endif
+    if (renderScaleFactor < 1.0 && any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
     // Keep the atlas footprint for visible fragments at coverage and depth edges.
     vec2 uvDx = dFdx(vTexCoord);
     vec2 uvDy = dFdy(vTexCoord);

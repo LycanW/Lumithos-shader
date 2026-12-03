@@ -5,10 +5,8 @@
 // Runs at render resolution (16x16 workgroups -> 1 pixel/thread, zero dynamic array indexing)
 // and reduces in shared memory into Mip 0 (rRes/2) + FarthestDepthMip1, Mip 1 (rRes/4), Mip 2 (rRes/8).
 #include "/lib/FSR3.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 16, local_size_y = 16) in;
-WORKGROUPS_RENDER_FULL
 
 uniform sampler2D scratchTex;
 uniform sampler2D lightGuideTex;

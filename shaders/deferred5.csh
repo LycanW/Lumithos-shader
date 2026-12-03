@@ -1,6 +1,5 @@
 #version 430 compatibility
 #include "/lib/LightFilter.glsl"
-#include "/lib/RenderScale.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
     #include "/lib/GlossLobe.glsl"
 #endif
@@ -9,7 +8,6 @@ uniform float diffuseHistoryFrameTime;
 #endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
-WORKGROUPS_RENDER_FULL
 uniform sampler2D prevGuideTex, exposureTex;
 layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
 #ifdef SPECULAR_REFLECTIONS

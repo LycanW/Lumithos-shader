@@ -1,10 +1,8 @@
 #version 430 compatibility
 
 #include "/lib/Clouds.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-WORKGROUPS_RENDER_FULL
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 uniform sampler2D scratchTex;

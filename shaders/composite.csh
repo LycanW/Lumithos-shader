@@ -11,10 +11,8 @@
 #include "/lib/FSR3.glsl"
 #include "/lib/SkyShadow.glsl"
 #include "/lib/Water.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-WORKGROUPS_RENDER_FULL
 
 uniform sampler2D colortex6;
 uniform sampler2D colortex7;
