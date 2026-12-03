@@ -154,6 +154,10 @@ layout(std430, binding = 1) coherent buffer PrimPoolBuffer {
     ScenePrim prims[];
 } primPool;
 
+uint primitiveCapacity() {
+    return min(uint(primPool.prims.length()), PRIM_END);
+}
+
 // Iris discovers boolean shader options through #ifdef and #ifndef.
 #ifdef ENTITY_REFLECTIONS
 #ifdef SPECULAR_REFLECTIONS
@@ -195,6 +199,16 @@ uint entityNodeIndex(ivec3 node, int width) {
 #endif
 #endif
 #endif
+
+// Entities occupy the tail of the shared buffer when their reflections are enabled.
+uint terrainPrimitiveCapacity() {
+    uint capacity = primitiveCapacity();
+#ifdef ENTITY_REFLECTIONS_ENABLED
+    return capacity - min(capacity, MAX_ENTITY_PRIMITIVES);
+#else
+    return capacity;
+#endif
+}
 
 // ---- World-Space 4-Way Set-Associative Surface Hash Cache (16 bytes/entry, 64B cache-line buckets!) ----
 // key:  cell.x(9b) | cell.y(9b) | cell.z(9b) | (faceIdx+1)(3b: 1..6, 0=empty) | lod(2b: 0..3)

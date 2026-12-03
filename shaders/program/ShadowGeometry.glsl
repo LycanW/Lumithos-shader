@@ -145,9 +145,10 @@ void recordHeldLight(vec4 moment) {
 bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2,
                             vec2 uv[3], vec3 tint, uint sky, uint texturePatch, uint pose) {
     uint localIndex = atomicAdd(primPool.entityPrimCount, 1u);
-    if (localIndex >= MAX_ENTITY_PRIMITIVES) return false;
+    uint entityBase = terrainPrimitiveCapacity();
+    if (localIndex >= primitiveCapacity() - entityBase) return false;
 
-    uint index = MAX_PRIMITIVES + localIndex;
+    uint index = entityBase + localIndex;
     uint next = atomicExchange(entityPool.heads[slot], index);
     ScenePrim prim = packScenePrim(local0, e1, e2, uv[0], uv[1], uv[2], tint, sky, false, false, next);
     #ifdef ENTITY_REFLECTION_HISTORY
@@ -343,7 +344,7 @@ void voxelizeTriangle(bool isWater, bool isEntity) {
                 }
 
                 uint pIdx = atomicAdd(primPool.primCount, 1u);
-                if (pIdx >= MAX_PRIMITIVES) return;
+                if (pIdx >= terrainPrimitiveCapacity()) return;
 
                 uint prevHead = atomicExchange(surfacePool.surfaces[slot].primHead, pIdx);
                 primPool.prims[pIdx] = packScenePrim(

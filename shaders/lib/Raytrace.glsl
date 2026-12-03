@@ -360,7 +360,7 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
                         }
                         uint curIdx = primIdx;
                         #ifdef ENTITY_REFLECTIONS_ENABLED
-                            bool entity = curIdx >= MAX_PRIMITIVES;
+                            bool entity = curIdx >= terrainPrimitiveCapacity();
                         #endif
                         vec3 p0, e1, e2;
                         uint nextIdx;

@@ -10,7 +10,6 @@
 #define SUPER_RES_Y  6
 #define TOTAL_VOXELS 2457600u
 
-#define MAX_PRIMITIVES     1048576u
 #define TERRAIN_TRACE_GROUP_SIZE 4
 #define TERRAIN_TRACE_MAX_PRIMITIVES 256
 #define PRIM_END           0x001fffffu // 21 low bits, above every valid primitive index
