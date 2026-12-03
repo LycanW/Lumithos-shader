@@ -176,17 +176,26 @@ const uint ENTITY_SUPER_WORDS = (SUPER_RES_XZ * SUPER_RES_XZ * SUPER_RES_Y + 31)
 #endif
 
 layout(std430, binding = 5) coherent buffer EntityPoolBuffer {
-    uint texelCount;
-    uint heads[TOTAL_VOXELS];
-    uint occupiedSlots[MAX_ENTITY_PRIMITIVES]; // Cell of each list's first primitive, TOTAL_VOXELS otherwise.
-    uint brickBits[ENTITY_BRICK_WORDS];
-    uint superBits[ENTITY_SUPER_WORDS];
-    uint texels[ENTITY_TEXEL_CAPACITY];
     ivec4 heldLightMoments[2]; // View-space first moment and emitting weight, in fixed point.
-    #ifdef ENTITY_REFLECTION_HISTORY
-        uint poseBits[2u * ENTITY_POSE_WORDS];
-    #endif
+    uint texelCount;
+    uint words[];
 } entityPool;
+
+const uint ENTITY_OCCUPIED_BASE = TOTAL_VOXELS;
+const uint ENTITY_BRICK_BASE = ENTITY_OCCUPIED_BASE + MAX_ENTITY_PRIMITIVES;
+const uint ENTITY_SUPER_BASE = ENTITY_BRICK_BASE + ENTITY_BRICK_WORDS;
+const uint ENTITY_TEXEL_BASE = ENTITY_SUPER_BASE + ENTITY_SUPER_WORDS;
+
+// Each region is an lvalue so capture can use SSBO atomics at the same address as tracing.
+#define ENTITY_HEAD(i)          entityPool.words[(i)]
+#define ENTITY_OCCUPIED_SLOT(i) entityPool.words[ENTITY_OCCUPIED_BASE + (i)]
+#define ENTITY_BRICK_BITS(i)    entityPool.words[ENTITY_BRICK_BASE + (i)]
+#define ENTITY_SUPER_BITS(i)    entityPool.words[ENTITY_SUPER_BASE + (i)]
+#define ENTITY_TEXEL(i)         entityPool.words[ENTITY_TEXEL_BASE + (i)]
+#ifdef ENTITY_REFLECTION_HISTORY
+    const uint ENTITY_POSE_BASE = ENTITY_TEXEL_BASE + ENTITY_TEXEL_CAPACITY;
+    #define ENTITY_POSE_BITS_AT(i) entityPool.words[ENTITY_POSE_BASE + (i)]
+#endif
 
 uint entityNodeIndex(ivec3 node, int width) {
     return uint(node.x + width * (node.z + width * node.y));

@@ -181,19 +181,19 @@ vec3 makeCornerSafeRayOrigin(vec3 worldPos, vec3 geoNormal, vec3 toCam, float ca
 #ifdef ENTITY_REFLECTIONS_ENABLED
 bool entitySuperOccupied(ivec3 voxel) {
     uint node = entityNodeIndex(voxel >> 4, SUPER_RES_XZ);
-    return (entityPool.superBits[node >> 5u] & (1u << (node & 31u))) != 0u;
+    return (ENTITY_SUPER_BITS(node >> 5u) & (1u << (node & 31u))) != 0u;
 }
 
 bool entityBrickOccupied(ivec3 voxel) {
     uint node = entityNodeIndex(voxel >> 2, BRICK_RES_XZ);
-    return (entityPool.brickBits[node >> 5u] & (1u << (node & 31u))) != 0u;
+    return (ENTITY_BRICK_BITS(node >> 5u) & (1u << (node & 31u))) != 0u;
 }
 
 vec4 sampleEntityPatch(uint texturePatch, vec2 uv) {
     ivec2 size = ivec2(uvec2(texturePatch >> 20u, texturePatch >> 26u) & 63u) + 1;
     ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     uint offset = texturePatch & 0xfffffu;
-    return unpackUnorm4x8(entityPool.texels[offset + uint(texel.x + texel.y * size.x)]);
+    return unpackUnorm4x8(ENTITY_TEXEL(offset + uint(texel.x + texel.y * size.x)));
 }
 #endif
 
@@ -271,7 +271,7 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
         if (shift == 0) {
             uint slot = voxelLinearIndex(vCoord);
 #ifdef ENTITY_REFLECTIONS_ENABLED
-            uint entityHead = includeEntities && (cell & CELL_ENTITY) != 0u ? entityPool.heads[slot] : PRIM_END;
+            uint entityHead = includeEntities && (cell & CELL_ENTITY) != 0u ? ENTITY_HEAD(slot) : PRIM_END;
 #else
             const uint entityHead = PRIM_END;
 #endif

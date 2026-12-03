@@ -178,7 +178,7 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                         #endif
                         #ifdef ENTITY_REFLECTION_HISTORY
                             if (!recordedPose) {
-                                atomicOr(entityPool.poseBits[entityPoseWord(entityPose, frameCounter)], 1u << (entityPose & 31u));
+                                atomicOr(ENTITY_POSE_BITS_AT(entityPoseWord(entityPose, frameCounter)), 1u << (entityPose & 31u));
                                 recordedPose = true;
                             }
                         #endif

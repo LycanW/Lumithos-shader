@@ -9,7 +9,7 @@ const float EMITTER_CELL_EPSILON = 1e-4;
 
 layout(std430, binding = 4) buffer EmitterGeometry {
     uvec2 shapes[MAX_SCENE_LIGHTS]; // Cube face mask, or triangle count and total area.
-    uvec2 triangles[MAX_SCENE_LIGHTS * EMITTER_TRIANGLE_LIMIT]; // Primitive index and cumulative area.
+    uvec2 triangles[]; // EMITTER_TRIANGLE_LIMIT entries per light: primitive index and cumulative area.
 } emitterGeometry;
 
 bool beyondEmitterRange(float distance) {

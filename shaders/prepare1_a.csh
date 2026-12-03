@@ -21,10 +21,10 @@ void main() {
 #ifdef ENTITY_REFLECTIONS_ENABLED
     uint superIndex = entityNodeIndex(v >> 4, SUPER_RES_XZ);
     uint brickIndex = entityNodeIndex(v >> 2, BRICK_RES_XZ);
-    bool superEntity = (entityPool.superBits[superIndex >> 5u] & (1u << (superIndex & 31u))) != 0u;
-    bool brickEntity = (entityPool.brickBits[brickIndex >> 5u] & (1u << (brickIndex & 31u))) != 0u;
+    bool superEntity = (ENTITY_SUPER_BITS(superIndex >> 5u) & (1u << (superIndex & 31u))) != 0u;
+    bool brickEntity = (ENTITY_BRICK_BITS(brickIndex >> 5u) & (1u << (brickIndex & 31u))) != 0u;
     sceneShift = emptyCellShift(superFilled || superEntity, brickFilled || brickEntity);
-    entity = brickEntity && entityPool.heads[slot] != PRIM_END;
+    entity = brickEntity && ENTITY_HEAD(slot) != PRIM_END;
 #endif
     bool solid = terrain != 0u && hasOpaqueCubeFaces(readSurface(slot));
     uint cell = terrain | (solid ? CELL_OPAQUE_CUBE : 0u) | (entity ? CELL_ENTITY : 0u);

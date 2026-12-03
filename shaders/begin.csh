@@ -26,17 +26,17 @@ void main() {
     }
     #ifdef ENTITY_REFLECTIONS_ENABLED
         if (slot < MAX_ENTITY_PRIMITIVES) {
-            uint occupied = entityPool.occupiedSlots[slot];
+            uint occupied = ENTITY_OCCUPIED_SLOT(slot);
             if (occupied != TOTAL_VOXELS) {
-                entityPool.heads[occupied] = PRIM_END;
-                entityPool.occupiedSlots[slot] = TOTAL_VOXELS;
+                ENTITY_HEAD(occupied) = PRIM_END;
+                ENTITY_OCCUPIED_SLOT(slot) = TOTAL_VOXELS;
             }
         }
-        if (slot < ENTITY_BRICK_WORDS) entityPool.brickBits[slot] = 0u;
-        if (slot < ENTITY_SUPER_WORDS) entityPool.superBits[slot] = 0u;
+        if (slot < ENTITY_BRICK_WORDS) ENTITY_BRICK_BITS(slot) = 0u;
+        if (slot < ENTITY_SUPER_WORDS) ENTITY_SUPER_BITS(slot) = 0u;
         #ifdef ENTITY_REFLECTION_HISTORY
             if (slot < ENTITY_POSE_WORDS)
-                entityPool.poseBits[uint(frameCounter & 1) * ENTITY_POSE_WORDS + slot] = 0u;
+                ENTITY_POSE_BITS_AT(uint(frameCounter & 1) * ENTITY_POSE_WORDS + slot) = 0u;
         #endif
     #endif
     if (v.y == 0 && v.z == 0 && v.x < int(LIGHT_CELL_TOTAL)) {
