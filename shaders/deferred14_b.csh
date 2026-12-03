@@ -20,7 +20,8 @@ void main() {
     uint tile = cloudTiles.data[3u * index];
     uint rowWidth = (uint(renderRes().x) + uint(2 * CLOUD_TILE_SIZE - 1)) / uint(2 * CLOUD_TILE_SIZE);
     ivec2 px = ivec2(tile % rowWidth, tile / rowWidth) * CLOUD_TILE_SIZE + ivec2(gl_LocalInvocationID.xy);
-    vec2 center = min(vec2(px * 2 + 1), screenSize() - 0.5);
+    // The composite interpolates on a uniform two-pixel grid, including the last partial tile.
+    vec2 center = vec2(px * 2 + 1);
     vec3 ray = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(center * texelSize(), 1.0)));
     vec3 origin = nubisCamera();
     vec2 first, second;

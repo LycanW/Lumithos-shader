@@ -27,6 +27,7 @@ const vec3 ATMO_MOON_IRRADIANCE = vec3(0.62, 0.78, 1.00) * 0.11;
 
 const ivec2 ATMO_TRANS_RES = ivec2(256, 64);
 const ivec2 ATMO_MULTI_RES = ivec2(32, 32);
+const vec2 ATMO_MULTI_RADII = vec2(ATMO_BOTTOM_R + 0.05, ATMO_TOP_R - 0.05);
 const ivec2 ATMO_SKY_RES   = ivec2(192, 108);
 
 const float ATMO_SEA_LEVEL_Y = 62.0;
@@ -128,8 +129,8 @@ void atmoTransUVToParams(vec2 uv, out float r, out float mu) {
 }
 
 vec2 atmoClampTexelUV(vec2 uv, ivec2 res) {
-    vec2 fRes = vec2(res);
-    return (clamp(uv, vec2(0.0), vec2(1.0)) * (fRes - 1.0) + 0.5) / fRes;
+    vec2 halfTexel = 0.5 / vec2(res);
+    return clamp(uv, halfTexel, 1.0 - halfTexel);
 }
 
 #ifndef STAGE_ATMO_TRANS_WRITE
@@ -141,8 +142,8 @@ vec3 sampleAtmoTransmittance(float r, float mu) {
 
 #ifndef STAGE_ATMO_MULTI_WRITE
 vec3 sampleAtmoMultiScatter(float r, float sunMu) {
-    vec2 uv = vec2(0.5 + 0.5 * clamp(sunMu, -1.0, 1.0),
-                   saturate((r - ATMO_BOTTOM_R) / (ATMO_TOP_R - ATMO_BOTTOM_R)));
+    vec2 uv = vec2(0.5 + 0.5 * sunMu,
+                   (r - ATMO_MULTI_RADII.x) / (ATMO_MULTI_RADII.y - ATMO_MULTI_RADII.x));
     uv = atmoClampTexelUV(uv, ATMO_MULTI_RES);
     return max(textureLod(atmoMultiTex, uv, 0.0).rgb, vec3(0.0));
 }

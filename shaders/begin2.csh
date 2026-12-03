@@ -17,7 +17,7 @@ void main() {
 
     vec2 uv = (vec2(px) + 0.5) / vec2(ATMO_MULTI_RES);
     float sunMu = clamp(uv.x * 2.0 - 1.0, -1.0, 1.0);
-    float r = mix(ATMO_BOTTOM_R + 0.05, ATMO_TOP_R - 0.05, uv.y);
+    float r = mix(ATMO_MULTI_RADII.x, ATMO_MULTI_RADII.y, uv.y);
 
     vec3 pos = vec3(0.0, r, 0.0);
     vec3 sunDir = vec3(sqrt(max(1.0 - sunMu * sunMu, 0.0)), sunMu, 0.0);
