@@ -18,8 +18,46 @@ layout(rgba16f) uniform writeonly image2D glossWorkImg;
 #endif
 
 #if FILTER_STEP == 1
-vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D work, bool glossy, float age, vec4 center, out float localVariance) {
-    ivec2 src=workPixel(p,FILTER_SOURCE);
+// An 8x8 spatial workgroup needs a two-pixel halo for all step-one taps.
+shared vec4 tileGuide[144];
+shared vec4 tileDiffuse[144];
+#ifdef SPECULAR_REFLECTIONS
+shared vec4 tileGloss[144];
+#endif
+
+void preloadFirstSpatialTile() {
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 8 - 2;
+    ivec2 lastPixel = ivec2(screenSize()) - 1;
+    for (int i=int(gl_LocalInvocationIndex); i<144; i+=64) {
+        ivec2 q=clamp(origin+ivec2(i%12,i/12),ivec2(0),lastPixel);
+        ivec2 qWork=workPixel(q,FILTER_SOURCE);
+        tileGuide[i]=texelFetch(lightGuideTex,q,0);
+        tileDiffuse[i]=texelFetch(diffuseWorkTex,qWork,0);
+        #ifdef SPECULAR_REFLECTIONS
+            tileGloss[i]=texelFetch(glossWorkTex,qWork,0);
+        #endif
+    }
+    barrier();
+}
+
+int spatialTileIndex(ivec2 p) {
+    ivec2 q=p-ivec2(gl_WorkGroupID.xy)*8+2;
+    return q.y*12+q.x;
+}
+
+FilterSurface firstSpatialSurface(ivec2 p) {
+    return decodeFilterSurface(tileGuide[spatialTileIndex(p)]);
+}
+
+vec4 firstSpatialSignal(ivec2 p, bool glossy) {
+    int i=spatialTileIndex(p);
+    #ifdef SPECULAR_REFLECTIONS
+        if (glossy) return tileGloss[i];
+    #endif
+    return tileDiffuse[i];
+}
+
+vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, bool glossy, float age, vec4 center, out float localVariance) {
     localVariance=max(center.a,0.0);
         if (age < 3.0) {
             vec3 sum = vec3(0.0);
@@ -27,9 +65,9 @@ vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D work, 
             for (int y=-2;y<=2;++y) for (int x=-2;x<=2;++x) {
                 ivec2 delta=ivec2(x,y),q=p+delta;
                 if (!inFrame(q)) continue;
-                vec4 v=texelFetch(work,src+delta,0);
+                vec4 v=firstSpatialSignal(q,glossy);
                 if(v.a<0.0) continue;
-                FilterSurface n=filterSurface(q);
+                FilterSurface n=firstSpatialSurface(q);
                 float w=surfaceWeight(s,n,plane,delta);
                 if(glossy && n.rough<0.0) continue;
                 sum+=w*v.rgb;second+=w*(v.a+pow(luma(v.rgb),2.0));total+=w;
@@ -40,16 +78,16 @@ vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D work, 
         }
         float sumVar=0.0, weightVar=0.0;
         float nbrMax1=0.0, nbrMax2=0.0, nbrValid=0.0;
-        float centerFace=texelFetch(lightGuideTex,p,0).x;
+        float centerFace=tileGuide[spatialTileIndex(p)].x;
         float dzMax=max(0.05, s.z*0.05);
         for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
             ivec2 q=clamp(p+ivec2(x,y),ivec2(0),ivec2(screenSize())-1);
-            vec4 tap=texelFetch(work,workPixel(q,FILTER_SOURCE),0);
+            vec4 tap=firstSpatialSignal(q,glossy);
             if(tap.a<0.0) continue;
             float w=float((2-abs(x))*(2-abs(y)));
             sumVar+=w*tap.a;weightVar+=w;
             if (x!=0 || y!=0) {
-                vec4 gq=texelFetch(lightGuideTex,q,0);
+                vec4 gq=tileGuide[spatialTileIndex(q)];
                 if (gq.w>0.0 && gq.x==centerFace && abs(gq.w-s.z)<dzMax && (!glossy || gq.z>=0.0)) {
                     float ty=luma(tap.rgb);
                     if (ty > nbrMax1) { nbrMax2 = nbrMax1; nbrMax1 = ty; }
@@ -75,7 +113,7 @@ vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D work, 
 
 bool readWaveletNeighbor(ivec2 p, FilterSurface center, out FilterSurface neighbor) {
     #if FILTER_STEP == 1
-        neighbor=filterSurface(p);
+        neighbor=firstSpatialSurface(p);
     #else
         vec4 guide=texelFetch(lightGuideTex,p,0);
         vec3 face=unpackNormal16(uint(guide.x));
@@ -112,7 +150,12 @@ void addGlossTap(inout WaveletSum result,ivec2 tap,FilterSurface s,FilterSurface
     float gw=glossWeight(s.rough,neighbor.rough,cosine);
     // Broad rough lobes share nearly identical incident radiance across mild per-texel roughness variation.
     float roughW=mix(gw,max(gw,exp(-abs(s.rough-neighbor.rough)/max(s.rough,0.20))),roughRelax);
-    addTap(result,texelFetch(glossWorkTex,tap,0),weight*roughW);
+    #if FILTER_STEP == 1
+        vec4 signal=firstSpatialSignal(tap,true);
+    #else
+        vec4 signal=texelFetch(glossWorkTex,workPixel(tap,FILTER_SOURCE),0);
+    #endif
+    addTap(result,signal,weight*roughW);
 }
 #endif
 vec4 resolveSum(WaveletSum result,vec4 fallback) {
@@ -121,8 +164,15 @@ vec4 resolveSum(WaveletSum result,vec4 fallback) {
 }
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    #if FILTER_STEP == 1
+        preloadFirstSpatialTile();
+    #endif
     if (!inFrame(p)) return;
-    FilterSurface s=filterSurface(p);
+    #if FILTER_STEP == 1
+        FilterSurface s=firstSpatialSurface(p);
+    #else
+        FilterSurface s=filterSurface(p);
+    #endif
     FilterPlane plane=filterPlane(p,s.face);
     ivec2 src=workPixel(p,FILTER_SOURCE);
     vec4 diffuse=texelFetch(diffuseWorkTex,src,0);
@@ -135,9 +185,9 @@ void main() {
     #if FILTER_STEP == 1
         float age=texelFetch(diffuseHistoryTex,p,0).a;
         if (filterNeighbors) {
-            diffuse=firstVariance(p,s,plane,diffuseWorkTex,false,age,diffuse,dv);
+            diffuse=firstVariance(p,s,plane,false,age,diffuse,dv);
             #ifdef SPECULAR_REFLECTIONS
-                if(s.rough>=0.0) gloss=firstVariance(p,s,plane,glossWorkTex,true,age,gloss,sv);
+                if(s.rough>=0.0) gloss=firstVariance(p,s,plane,true,age,gloss,sv);
             #endif
         }
         filterNeighbors=filterNeighbors && age>=3.0;
@@ -163,12 +213,16 @@ void main() {
             FilterSurface neighbor;
             if(inFrame(q) && readWaveletNeighbor(q,s,neighbor)) {
                 float w=kernel*waveletWeight(s,neighbor,plane,delta);
-                addTap(d,texelFetch(diffuseWorkTex,src+delta,0),w);
+                #if FILTER_STEP == 1
+                    addTap(d,firstSpatialSignal(q,false),w);
+                #else
+                    addTap(d,texelFetch(diffuseWorkTex,src+delta,0),w);
+                #endif
                 #ifdef SPECULAR_REFLECTIONS
                     #if FILTER_STEP == GLOSS_FILTER_STEP
-                        if(s.rough>=0.0) addGlossTap(g,src+delta,s,neighbor,w,confidence);
+                        if(s.rough>=0.0) addGlossTap(g,q,s,neighbor,w,confidence);
                     #else
-                        if(s.rough>=0.0 && sameStep) addGlossTap(g,src+delta,s,neighbor,w,confidence);
+                        if(s.rough>=0.0 && sameStep) addGlossTap(g,q,s,neighbor,w,confidence);
                     #endif
                 #endif
             }
@@ -177,7 +231,7 @@ void main() {
                 ivec2 glossDelta=offset*glossStep,glossPixel=p+glossDelta;
                 if(s.rough>=0.0 && !sameStep && inFrame(glossPixel) && readWaveletNeighbor(glossPixel,s,neighbor)) {
                     float w=kernel*waveletWeight(s,neighbor,plane,glossDelta);
-                    addGlossTap(g,src+glossDelta,s,neighbor,w,confidence);
+                    addGlossTap(g,glossPixel,s,neighbor,w,confidence);
                 }
             #endif
         }

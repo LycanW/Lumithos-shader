@@ -20,9 +20,12 @@ bool inFrame(ivec2 p) {
     return all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, ivec2(screenSize())));
 }
 
+FilterSurface decodeFilterSurface(vec4 guide) {
+    return FilterSurface(unpackNormal16(uint(guide.x)), unpackNormal16(uint(guide.y)), guide.z, guide.w);
+}
+
 FilterSurface filterSurface(ivec2 p) {
-    vec4 g = texelFetch(lightGuideTex, p, 0);
-    return FilterSurface(unpackNormal16(uint(g.x)), unpackNormal16(uint(g.y)), g.z, g.w);
+    return decodeFilterSurface(texelFetch(lightGuideTex, p, 0));
 }
 
 // Four full-resolution tiles: slow/intermediate, fast, prepared sample, spatial result.
