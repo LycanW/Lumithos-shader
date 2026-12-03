@@ -10,7 +10,7 @@ bool reflectionPoseChanged(ivec2 trackingPixel, int otherFrame) {
     vec3 tracking = texelFetch(glossHistoryTex, trackingPixel, 0).xyz;
     if (tracking.z >= 0.0) return false;
     uint pose = uint(tracking.x) | (uint(tracking.y) << 11u);
-    uint bits = entityPool.poseBits[entityPoseWord(pose, otherFrame)];
+    uint bits = ENTITY_POSE_BITS_AT(entityPoseWord(pose, otherFrame));
     return (bits & (1u << (pose & 31u))) == 0u;
 }
 #endif

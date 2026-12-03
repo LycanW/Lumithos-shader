@@ -27,12 +27,12 @@ void main() {
     surfacePool.surfaces[slot].primHead   = PRIM_END;
 
     #ifdef ENTITY_REFLECTIONS_ENABLED
-        entityPool.heads[slot] = PRIM_END;
-        if (slot < MAX_ENTITY_PRIMITIVES) entityPool.occupiedSlots[slot] = TOTAL_VOXELS;
-        if (slot < ENTITY_BRICK_WORDS) entityPool.brickBits[slot] = 0u;
-        if (slot < ENTITY_SUPER_WORDS) entityPool.superBits[slot] = 0u;
+        ENTITY_HEAD(slot) = PRIM_END;
+        if (slot < MAX_ENTITY_PRIMITIVES) ENTITY_OCCUPIED_SLOT(slot) = TOTAL_VOXELS;
+        if (slot < ENTITY_BRICK_WORDS) ENTITY_BRICK_BITS(slot) = 0u;
+        if (slot < ENTITY_SUPER_WORDS) ENTITY_SUPER_BITS(slot) = 0u;
         #ifdef ENTITY_REFLECTION_HISTORY
-            if (slot < 2u * ENTITY_POSE_WORDS) entityPool.poseBits[slot] = 0u;
+            if (slot < 2u * ENTITY_POSE_WORDS) ENTITY_POSE_BITS_AT(slot) = 0u;
         #endif
     #endif
 

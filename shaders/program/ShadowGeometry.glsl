@@ -92,7 +92,7 @@ bool captureEntityTexture(float area2, out vec2 uv[3], out uint texturePatch, ou
             #endif
             // The entity tracer uses binary alpha coverage. Store emission in the remaining codes.
             rgba.a = covered ? (1.0 + round(emission * 254.0)) / 255.0 : 0.0;
-            entityPool.texels[offset + uint(x + y * size.x)] = packUnorm4x8(rgba);
+            ENTITY_TEXEL(offset + uint(x + y * size.x)) = packUnorm4x8(rgba);
         }
     }
     for (int i = 0; i < 3; ++i) uv[i] = (vTexCoord[i] * vec2(sourceSize) - vec2(lo)) / vec2(span);
@@ -124,7 +124,7 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
     if (localIndex >= primitiveCapacity() - entityBase) return false;
 
     uint index = entityBase + localIndex;
-    uint next = atomicExchange(entityPool.heads[slot], index);
+    uint next = atomicExchange(ENTITY_HEAD(slot), index);
     ScenePrim prim = packScenePrim(local0, e1, e2, uv[0], uv[1], uv[2], tint, sky, false, false, next);
     #ifdef ENTITY_REFLECTION_HISTORY
         prim.meta.z = pose; // This field holds the group traversal link on terrain.
@@ -134,11 +134,11 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
 
     // Record each occupied cell once for both traversal and next frame's clear.
     if (next == PRIM_END) {
-        entityPool.occupiedSlots[localIndex] = slot;
+        ENTITY_OCCUPIED_SLOT(localIndex) = slot;
         uint brick = entityNodeIndex(cell >> 2, BRICK_RES_XZ);
         uint super = entityNodeIndex(cell >> 4, SUPER_RES_XZ);
-        atomicOr(entityPool.brickBits[brick >> 5u], 1u << (brick & 31u));
-        atomicOr(entityPool.superBits[super >> 5u], 1u << (super & 31u));
+        atomicOr(ENTITY_BRICK_BITS(brick >> 5u), 1u << (brick & 31u));
+        atomicOr(ENTITY_SUPER_BITS(super >> 5u), 1u << (super & 31u));
     }
     return true;
 }
