@@ -21,10 +21,7 @@ flat out int vMatId;
 void main() {
     vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
     vec4 clipPos = gl_ProjectionMatrix * viewPos;
-    #ifdef TAA_ENABLED
-        clipPos.xy += clipPos.w * taaJitter;
-    #endif
-    gl_Position = clipPos;
+    gl_Position = applyRenderScaleClip(clipPos, true);
 
     vWorldPos  = (gbufferModelViewInverse * viewPos).xyz;
     vGeoNormal = normalize(mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * gl_Normal));
@@ -166,7 +163,7 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, float dither, out vec3 hitCo
                         float d = length(toHit);
                         if (d > 0.08 && dot(toHit / max(d, 1e-5), viewR) > 0.985) {
                             // The opaque resolve has already published the reflection class in this frame's guide.
-                            vec4 guide = texelFetch(prevGuideTex, bpx, 0);
+                            vec4 guide = texelFetch(prevGuideTex, bpx + prevGuideOffset(frameCounter), 0);
                             #if SPECULAR_BOUNCES > 1
                                 bool needsDirectionalTrace = guide.z < SPECULAR_ROUGH_CUTOFF || (uint(guide.x) & 65536u) != 0u;
                             #else
@@ -239,6 +236,9 @@ vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
 }
 
 void main() {
+    #ifdef RENDER_SCALE_ACTIVE
+        if (any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
+    #endif
     bool isWater = (vMatId == 1);
     // Water uses biome tint and procedural waves; its animated base sprite supplies no coverage or color.
     vec4 tex = isWater ? vec4(vColor.rgb, 1.0) : texture(gtexture, vTexCoord) * vColor;

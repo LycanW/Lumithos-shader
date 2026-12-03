@@ -7,8 +7,10 @@ out vec4 vColor;
 
 void main() {
     vec4 clipPos = ftransform();
-    #if defined(TAA_ENABLED) && !defined(TRANSLUCENT_HAND)
-        clipPos.xy += clipPos.w * taaJitter;
+    #ifdef TRANSLUCENT_HAND
+        clipPos = applyRenderScaleClip(clipPos, false);
+    #else
+        clipPos = applyRenderScaleClip(clipPos, true);
     #endif
     gl_Position = clipPos;
     vTexCoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
@@ -34,6 +36,9 @@ layout(location = 0) out vec4 radianceOut;
 layout(location = 1) out vec4 transmitOut;
 
 void main() {
+    #ifdef RENDER_SCALE_ACTIVE
+        if (any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
+    #endif
     vec4 tex = texture(gtexture, vTexCoord) * vColor;
     float coverage = saturate(tex.a);
     if (coverage <= 1.0 / 255.0) discard;

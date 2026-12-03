@@ -27,7 +27,7 @@ bool screenSpaceTrace(vec3 viewOrigin, vec3 worldDir, int steps, float dither, f
     vec3 ndc = clipOrigin.xyz / clipOrigin.w;
     vec3 rayDelta = clipDir.xyz - ndc * clipDir.w;
     #ifdef TAA_ENABLED
-        ndc.xy += taaJitter;
+        ndc.xy += currentTaaJitterNdc();
     #endif
     vec3 rayStart = ndc * 0.5 + 0.5;
 
@@ -107,7 +107,7 @@ bool screenSpaceTrace(vec3 viewOrigin, vec3 worldDir, int steps, float dither, f
                             vec2 puv = reprojectScreenUV(b.xy, hitWorld);
                             if (all(greaterThanEqual(puv, vec2(0.002))) && all(lessThan(puv, vec2(0.998)))) {
                                 ivec2 prevPx = clamp(ivec2(puv * res), ivec2(0), maxPx);
-                                vec4 pg = texelFetch(prevGuideTex, prevPx, 0);
+                                vec4 pg = texelFetch(prevGuideTex, prevPx + prevGuideOffset(frameCounter - 1), 0);
                                 float expectedPrevZ = -(gbufferPreviousModelView * vec4(hitWorld + cameraVelocity, 1.0)).z;
                                 if (pg.w > 0.0 && abs(expectedPrevZ - pg.w) < max(0.15, 0.08 * max(expectedPrevZ, 0.1))) {
                                     vec3 pGeoN = unpackNormal16(uint(round(pg.x)));

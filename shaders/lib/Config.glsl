@@ -43,6 +43,35 @@
 #define SPECULAR_REFLECTIONS
 #define ENTITY_REFLECTIONS
 #define TAA_ENABLED
+// FSR 3.1 TAAU render resolution scale (requires TAA_ENABLED):
+// 0 = 100% (Native AA), 1 = 77% (Ultra Quality), 2 = 67% (Quality), 3 = 59% (Balanced), 4 = 50% (Performance)
+#define RENDER_SCALE 0 // [0 1 2 3 4]
+#define RCAS_ENABLED
+#define RCAS_SHARPNESS 0.35 // [0.0 0.10 0.20 0.35 0.50 0.70 0.85 1.0]
+
+#if defined(TAA_ENABLED) && RENDER_SCALE == 1
+    #define RENDER_SCALE_FACTOR 0.76923077
+    #define RENDER_SCALE_ACTIVE
+#elif defined(TAA_ENABLED) && RENDER_SCALE == 2
+    #define RENDER_SCALE_FACTOR 0.66666667
+    #define RENDER_SCALE_ACTIVE
+#elif defined(TAA_ENABLED) && RENDER_SCALE == 3
+    #define RENDER_SCALE_FACTOR 0.58823529
+    #define RENDER_SCALE_ACTIVE
+#elif defined(TAA_ENABLED) && RENDER_SCALE == 4
+    #define RENDER_SCALE_FACTOR 0.5
+    #define RENDER_SCALE_ACTIVE
+#else
+    #define RENDER_SCALE_FACTOR 1.0
+#endif
+
+#ifdef TAA_ENABLED
+    #ifdef RCAS_ENABLED
+        #if DEBUG_VIEW == 0
+            #define RCAS_ACTIVE
+        #endif
+    #endif
+#endif
 #define BLOCK_PARALLAX
 #define BLOCK_PARALLAX_DEPTH 0.25 // [0.05 0.10 0.15 0.20 0.25 0.30]
 

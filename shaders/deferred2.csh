@@ -5,12 +5,13 @@
 #define TRACE_TERRAIN_GROUPS
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/ScreenTrace.glsl"
+#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 #ifdef SPECULAR_CHECKERBOARD
-const vec2 workGroupsRender = vec2(0.5, 1.0);
+WORKGROUPS_RENDER_HALF_X
 #else
-const vec2 workGroupsRender = vec2(1.0, 1.0);
+WORKGROUPS_RENDER_FULL
 #endif
 
 layout(rgba16f) uniform writeonly image2D colorimg4;

@@ -1,5 +1,6 @@
 #version 430 compatibility
 #include "/lib/LightFilter.glsl"
+#include "/lib/RenderScale.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
     #include "/lib/GlossLobe.glsl"
 #endif
@@ -8,7 +9,7 @@ uniform float diffuseHistoryFrameTime;
 #endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
-const vec2 workGroupsRender = vec2(1.0, 1.0);
+WORKGROUPS_RENDER_FULL
 uniform sampler2D prevGuideTex, exposureTex;
 layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
 #ifdef SPECULAR_REFLECTIONS
@@ -30,7 +31,7 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
     for(int i=0;i<4;++i) {
         ivec2 k=ivec2(i&1,i>>1), q=b.origin+k;
         if(!inFrame(q)) continue;
-        vec4 prev=texelFetch(prevGuideTex,q,0);
+        vec4 prev=texelFetch(prevGuideTex,q+prevGuideOffset(frameCounter-1),0);
         if(prev.w<=0.0 || dot(s.face,unpackNormal16(uint(prev.x)))<0.9) continue;
         #ifdef SPECULAR_REFLECTIONS
             if ((uint(prev.x) >= 65536u) != (s.rough >= 0.0)) continue;
@@ -101,10 +102,11 @@ void main() {
     vec3 view=screenToView(vec3((vec2(p)+0.5)*texelSize(),texelFetch(depthtex1,p,0).r));
     vec3 worldRay=mat3(gbufferModelViewInverse)*view;
     vec3 receiver=(gbufferPreviousModelView*vec4(viewToWorld(view)+cameraVelocity,1)).xyz;
-    vec2 jitter=vec2(0);float jitterDelta=0.0;
+    vec2 curJitter=vec2(0), jitter=vec2(0);float jitterDelta=0.0;
     #ifdef TAA_ENABLED
-        jitter=(fract(float(max(frameCounter-1,0))/vec2(1.3247179572,1.7548776662)+0.5)*2.0-1.0)*texelSize();
-        vec2 shift=abs(taaJitter-jitter)*screenSize()*0.5;
+        curJitter=currentTaaJitterNdc();
+        jitter=prevTaaJitterNdc();
+        vec2 shift=abs(curJitter-jitter)*screenSize()*0.5;
         jitterDelta=max(shift.x,shift.y);
     #endif
     bool valid=s.z>0.0 && frameCounter>0 && all(equal(texelFetch(exposureTex,ivec2(1,0),0).xyz,vec3(float(frameCounter),screenSize())));
@@ -112,7 +114,7 @@ void main() {
     // Subtract inter-frame TAA jitter delta so static camera pixels truly measure camMotion == 0.
     vec2 motionPx=surfacePixel-vec2(p);
     #ifdef TAA_ENABLED
-        motionPx-=0.5*(jitter-taaJitter)*screenSize();
+        motionPx-=0.5*(jitter-curJitter)*screenSize();
     #endif
     float camMotion=smoothstep(0.005,0.05,length(motionPx));
     Footprint surface=Footprint(ivec2(0),vec4(0),vec4(0));

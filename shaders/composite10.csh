@@ -17,7 +17,7 @@ void main() {
     barrier();
 
     // Uniform full-frame sampling of the final image before the viewfinder overlay.
-    ivec2 res = ivec2(screenSize());
+    ivec2 res = displayRes();
     ivec2 grid = min(res, ivec2(64, 36));
     uint stride = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
     float exposure = cameraExposure(exposureTex);

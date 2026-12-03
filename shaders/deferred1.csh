@@ -3,17 +3,18 @@
 // Pass: Dedicated Lightweight 1-SPP Direct Light NEE (RIS + Stained-Glass Visibility Ray)
 // Separated from deferred.csh to eliminate GRF register spilling on Xe-HPG; early-outs in ~0.00ms when no lights!
 #include "/lib/EmitterSampling.glsl"
+#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 #if DEBUG_VIEW == 1 || DIFFUSE_TRACE_RES == 2
     #define DIFFUSE_MODE 2
-    const vec2 workGroupsRender = vec2(1.0, 1.0);
+    WORKGROUPS_RENDER_FULL
 #elif DIFFUSE_TRACE_RES == 1
     #define DIFFUSE_MODE 1
-    const vec2 workGroupsRender = vec2(0.5, 1.0);
+    WORKGROUPS_RENDER_HALF_X
 #else
     #define DIFFUSE_MODE 0
-    const vec2 workGroupsRender = vec2(0.5, 0.5);
+    WORKGROUPS_RENDER_HALF
 #endif
 
 layout(rgba16f) uniform image2D colorimg3;

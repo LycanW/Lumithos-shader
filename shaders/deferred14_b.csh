@@ -2,9 +2,10 @@
 
 #include "/lib/Clouds.glsl"
 #include "/lib/ScreenCloudTiles.glsl"
+#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = CLOUD_TILE_SIZE, local_size_y = CLOUD_TILE_SIZE) in;
-const vec2 workGroupsRender = vec2(0.5, 0.5);
+WORKGROUPS_RENDER_HALF
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 layout(rgba16f) uniform writeonly image2D scratchImg;
@@ -19,7 +20,7 @@ void main() {
     if ((mask & (1u << (lane % 32u))) == 0u) return;
 
     uint tile = cloudTiles.data[3u * index];
-    uint rowWidth = (uint(viewWidth) + uint(2 * CLOUD_TILE_SIZE - 1)) / uint(2 * CLOUD_TILE_SIZE);
+    uint rowWidth = (uint(renderRes().x) + uint(2 * CLOUD_TILE_SIZE - 1)) / uint(2 * CLOUD_TILE_SIZE);
     ivec2 px = ivec2(tile % rowWidth, tile / rowWidth) * CLOUD_TILE_SIZE + ivec2(gl_LocalInvocationID.xy);
     vec2 center = min(vec2(px * 2 + 1), screenSize() - 0.5);
     vec3 ray = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(center * texelSize(), 1.0)));

@@ -28,10 +28,11 @@ const uint WHITE_BALANCE_SAMPLE_COUNT = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
 shared vec4 whiteBalanceSamples[WHITE_BALANCE_SAMPLE_COUNT];
 
 vec4 whiteBalanceSample(ivec2 px, ivec2 currOff) {
-    float depth = texelFetch(depthtex1, px, 0).r;
-    if (depth >= 0.999999 || texelFetch(depthtex0, px, 0).r < depth - 1e-7) return vec4(0.0);
+    ivec2 gpx = clamp(ivec2((vec2(px) + 0.5) * renderScaleRatio()), ivec2(0), renderRes() - 1);
+    float depth = texelFetch(depthtex1, gpx, 0).r;
+    if (depth >= 0.999999 || texelFetch(depthtex0, gpx, 0).r < depth - 1e-7) return vec4(0.0);
 
-    GBufferMat material = readGBuffer(px);
+    GBufferMat material = readGBuffer(gpx);
     if (material.isHand || material.emission > 0.0 || isLabPBRMetal(material.f0) || material.roughness < 0.50) {
         return vec4(0.0);
     }
@@ -122,12 +123,12 @@ float meterMultiZoneLogLuminance() {
 #endif
 
 void main() {
-    ivec2 res = ivec2(screenSize());
+    ivec2 res = displayRes();
     ivec2 lid = ivec2(gl_LocalInvocationID.xy);
     uint tid = gl_LocalInvocationIndex;
 
     #if (defined(AUTO_EXPOSURE) && CAMERA_METERING_MODE != 0) || defined(COMPUTE_AUTO_WHITE_BALANCE)
-        ivec2 currOff = ivec2((frameCounter & 1) * res.x, 0);
+        ivec2 currOff = cameraHdrTileOffset(res);
     #endif
 
     #if defined(BLOOM_ENABLED) || (defined(AUTO_EXPOSURE) && CAMERA_METERING_MODE == 0)
@@ -159,14 +160,15 @@ void main() {
                     ivec2 zone = cell / CAMERA_METER_ZONE_SAMPLES_PER_AXIS;
                     uint firstBin = uint(zone.x + zone.y * CAMERA_METER_ZONES_PER_AXIS) * CAMERA_METER_BINS;
                     ivec2 px = ivec2((vec2(cell) + 0.5) * vec2(res) / float(gridSize));
-                    float depth = texelFetch(depthtex0, px, 0).r;
+                    ivec2 gpx = clamp(ivec2((vec2(px) + 0.5) * renderScaleRatio()), ivec2(0), renderRes() - 1);
+                    float depth = texelFetch(depthtex0, gpx, 0).r;
                     bool sky = depth >= 0.999999;
                     vec3 hdr = texelFetch(taaHistTex, px + currOff, 0).rgb;
                     float meterScale = 1.0;
                     if (!sky) {
-                        float opaqueDepth = texelFetch(depthtex1, px, 0).r;
+                        float opaqueDepth = texelFetch(depthtex1, gpx, 0).r;
                         if (opaqueDepth < 0.999999) {
-                            GBufferMat material = readGBuffer(px);
+                            GBufferMat material = readGBuffer(gpx);
                             if (material.isHand) continue;
                             if (depth >= opaqueDepth - 1e-7 && material.emission == 0.0
                                     && !isLabPBRMetal(material.f0) && material.roughness >= 0.5) {
