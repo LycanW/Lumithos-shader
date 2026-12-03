@@ -10,10 +10,8 @@
 // - ComputeThinFeatureConfidence -> writes NewLocks to taaHistImg tile (2, 1).
 // - Writes DilatedReactiveMasks (REACTIVE, DISOCCLUSION, SHADING_CHANGE, ACCUMULATION) -> diffuseWorkImg tile (0, 0).
 #include "/lib/FSR3.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-WORKGROUPS_RENDER_FULL
 
 uniform sampler2D scratchTex;
 uniform sampler2D lightGuideTex;

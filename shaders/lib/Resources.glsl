@@ -254,12 +254,11 @@ ivec2 displayRes()       { return ivec2(viewWidth, viewHeight); }
 vec2  displaySize()      { return vec2(viewWidth, viewHeight); }
 vec2  displayTexelSize() { return vec2(1.0 / viewWidth, 1.0 / viewHeight); }
 
+uniform float renderScaleFactor;
+uniform int fsrJitterPhaseCount;
+
 ivec2 renderRes() {
-    #ifdef RENDER_SCALE_ACTIVE
-        return max(ivec2(floor(vec2(viewWidth, viewHeight) * float(RENDER_SCALE_FACTOR) + 0.5)), ivec2(1));
-    #else
-        return ivec2(viewWidth, viewHeight);
-    #endif
+    return max(ivec2(floor(displaySize() * renderScaleFactor + 0.5)), ivec2(1));
 }
 
 // Render-resolution dimensions (active bottom-left sub-rectangle of G-Buffer / deferred targets).
@@ -294,27 +293,11 @@ float haltonSeq(int index, int base) {
     return r;
 }
 
-// Official AMD FSR 3.1 ffxFsr3UpscalerGetJitterPhaseCount: int(8.0 * (display / render)^2).
-int taaJitterPhaseCount() {
-    #if !defined(TAA_ENABLED)
-        return 1;
-    #elif RENDER_SCALE == 1
-        return 13;
-    #elif RENDER_SCALE == 2
-        return 18;
-    #elif RENDER_SCALE == 3
-        return 23;
-    #elif RENDER_SCALE == 4
-        return 32;
-    #else
-        return 8;
-    #endif
-}
 
 // Subpixel jitter in [-0.5, +0.5] render pixels.
 vec2 getTaaJitterPx(int frame) {
     #ifdef TAA_ENABLED
-        int n = taaJitterPhaseCount();
+        int n = fsrJitterPhaseCount;
         int phase = ((frame % n + n) % n) + 1;
         return vec2(haltonSeq(phase, 2), haltonSeq(phase, 3)) - 0.5;
     #else

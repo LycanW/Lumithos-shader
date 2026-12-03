@@ -3,14 +3,8 @@
 // Pass: Specular Reflection (one path sample, configurable bounce limit)
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/ScreenTrace.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#ifdef SPECULAR_CHECKERBOARD
-WORKGROUPS_RENDER_HALF_X
-#else
-WORKGROUPS_RENDER_FULL
-#endif
 
 layout(rgba16f) uniform writeonly image2D colorimg4;
 #if (defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0) || defined(ENTITY_REFLECTION_HISTORY)

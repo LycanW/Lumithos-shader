@@ -1,9 +1,7 @@
 #version 430 compatibility
 #include "/lib/LightFilter.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-WORKGROUPS_RENDER_FULL
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
 
 layout(rgba16f) uniform writeonly image2D diffuseWorkImg;

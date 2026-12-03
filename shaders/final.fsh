@@ -52,15 +52,17 @@ void main() {
     #elif DEBUG_VIEW != 0
         vec3 display = linearToSrgb(applyTonemap(hdr * float(EXPOSURE)));
     #else
-        #ifdef RENDER_SCALE_ACTIVE
+        vec4 hand;
+        vec3 handTransmission;
+        if (renderScaleFactor < 1.0) {
             ivec2 rRes = renderRes();
             vec2 rPos = (vec2(px) + 0.5) * renderScaleRatio();
-            vec4 hand = sampleRenderBilinear(colortex9, rPos, rRes);
-            vec3 handTransmission = hand.a > 0.0 ? sampleRenderBilinear(colortex13, rPos, rRes).rgb : vec3(1.0);
-        #else
-            vec4 hand = texelFetch(colortex9, px, 0);
-            vec3 handTransmission = hand.a > 0.0 ? texelFetch(colortex13, px, 0).rgb : vec3(1.0);
-        #endif
+            hand = sampleRenderBilinear(colortex9, rPos, rRes);
+            handTransmission = hand.a > 0.0 ? sampleRenderBilinear(colortex13, rPos, rRes).rgb : vec3(1.0);
+        } else {
+            hand = texelFetch(colortex9, px, 0);
+            handTransmission = hand.a > 0.0 ? texelFetch(colortex13, px, 0).rgb : vec3(1.0);
+        }
         vec3 display = cameraDisplayColor(hdr, scratchTex, px, res,
                                          cameraExposure(exposureTex), cameraWhiteBalanceScale(exposureTex),
                                          handTransmission, hand.rgb);

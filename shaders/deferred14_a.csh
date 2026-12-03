@@ -2,10 +2,8 @@
 
 #include "/lib/Clouds.glsl"
 #include "/lib/ScreenCloudTiles.glsl"
-#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = CLOUD_TILE_SIZE, local_size_y = CLOUD_TILE_SIZE) in;
-WORKGROUPS_RENDER_HALF
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 uniform sampler2D scratchTex;
