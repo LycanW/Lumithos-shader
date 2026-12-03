@@ -19,7 +19,7 @@ float specularBounceShare(float roughness, float f0) {
 }
 
 bool hasReflectionVoxel(ivec3 voxel) {
-    return inVoxelBounds(voxel) && texelFetch(voxelGridTex, voxel, 0).r != 0u;
+    return inVoxelBounds(voxel) && cellHasTerrain(texelFetch(voxelGridTex, voxel, 0).r);
 }
 
 vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx, int smoothSteps,

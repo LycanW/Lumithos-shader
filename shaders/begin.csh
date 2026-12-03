@@ -48,7 +48,7 @@ void main() {
     // 4x4x4 brick early-out before any uncached voxelGridImg load.
     if (texelFetch(brickOccTex, v >> 2, 0).r == 0u) return;
 
-    if (imageLoad(voxelGridImg, v).r != 0u) {
+    if (cellHasTerrain(imageLoad(voxelGridImg, v).r)) {
         imageStore(voxelGridImg, v, uvec4(0u));
         for (int f = 0; f < 6; ++f) surfacePool.surfaces[slot].face[f] = 0u;
         surfacePool.surfaces[slot].tintAndSky = 0u;

@@ -114,16 +114,7 @@ bool scIsSolidCubeBlock(ivec3 worldBlock) {
         return false;
     #else
         ivec3 vPos = (worldBlock - cameraPositionInt) + ivec3(VOXEL_RES_XZ / 2, VOXEL_RES_Y / 2, VOXEL_RES_XZ / 2);
-        if (!inVoxelBounds(vPos)) return false;
-        if (texelFetch(voxelGridTex, vPos, 0).r == 0u) return false;
-        SurfaceVoxel sv = readSurface(voxelLinearIndex(vPos));
-        if (sv.primHead != PRIM_END) return false;
-        uint anyFace = sv.face[0] | sv.face[1] | sv.face[2] | sv.face[3] | sv.face[4] | sv.face[5];
-        if (anyFace == 0u) return false;
-        for (int f = 0; f < 6; ++f) {
-            if (sv.face[f] != 0u && ((sv.face[f] >> 26u) & 1u) == 0u) return true;
-        }
-        return false;
+        return cellIsOpaqueCube(vPos);
     #endif
 }
 

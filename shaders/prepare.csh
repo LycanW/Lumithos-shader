@@ -16,7 +16,7 @@ void main() {
     for (int z = 0; z < 4 && occ == 0u; ++z) {
         for (int y = 0; y < 4 && occ == 0u; ++y) {
             for (int x = 0; x < 4; ++x) {
-                if (texelFetch(voxelGridTex, base + ivec3(x, y, z), 0).r != 0u) {
+                if (cellHasTerrain(texelFetch(voxelGridTex, base + ivec3(x, y, z), 0).r)) {
                     occ = 1u;
                     break;
                 }

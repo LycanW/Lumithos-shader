@@ -88,10 +88,10 @@ void main() {
     float jitRadius = min(0.22 * cSize, 0.28);
     vec3 rayOrig = patchWorld + T * ((uJit3.x - 0.5) * 2.0 * jitRadius) + B * ((uJit3.y - 0.5) * 2.0 * jitRadius);
     ivec3 origVox = ivec3(floor(worldToVoxelPos(rayOrig)));
-    if (inVoxelBounds(origVox) && texelFetch(voxelGridTex, origVox, 0).r != 0u) {
+    if (inVoxelBounds(origVox) && cellHasTerrain(texelFetch(voxelGridTex, origVox, 0).r)) {
         rayOrig = patchWorld + faceNormal * min(0.35 * cSize, 0.45);
         origVox = ivec3(floor(worldToVoxelPos(rayOrig)));
-        if (inVoxelBounds(origVox) && texelFetch(voxelGridTex, origVox, 0).r != 0u) {
+        if (inVoxelBounds(origVox) && cellHasTerrain(texelFetch(voxelGridTex, origVox, 0).r)) {
             rayOrig = patchWorld + faceNormal * 0.55;
         }
     }
