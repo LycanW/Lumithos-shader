@@ -1,0 +1,67 @@
+#version 450 compatibility
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_vote : require
+
+#define STAGE_VOXEL_GRID_WRITE
+#include "/lib/SceneGeo.glsl"
+#include "/lib/ShadowVertex.glsl"
+
+uniform sampler2D gtexture;
+uniform int renderStage;
+in vec4 at_midBlock;
+in vec2 mc_Entity;
+
+out vec2 gTexCoord;
+out vec4 gColor;
+flat out int gNeedTex;
+flat out int gIsWater;
+
+vec3 vVoxelPos[3];
+vec2 vTexCoord[3];
+vec4 vColor[3];
+float vSkyLight[3];
+
+#include "/lib/SceneVoxelization.glsl"
+
+void main() {
+    vec3 p0;
+    float sky;
+    readShadowVertex(p0, gTexCoord, sky);
+    gColor = gl_Color;
+    int material = int(mc_Entity.x + 0.5);
+    gNeedTex = int(renderStage != MC_RENDER_STAGE_TERRAIN_SOLID || material == 10002);
+    gIsWater = int(renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && material == 10001);
+
+    // Iris also uses shadow_cutout and shadow_water for non-terrain block draws.
+    if (renderStage != MC_RENDER_STAGE_TERRAIN_SOLID && renderStage != MC_RENDER_STAGE_TERRAIN_CUTOUT &&
+        renderStage != MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT) return;
+
+    // Sodium terrain on the tested driver presents each indexed quad in four consecutive lanes.
+    // Lanes 0 and 2 register triangles (0,1,2) and (2,3,0), with the original winding.
+    uint lane = gl_SubgroupInvocationID;
+    uint quad = lane & ~3u;
+    uint next = quad | ((lane + 1u) & 3u);
+    uint last = quad | ((lane + 2u) & 3u);
+    vec3 p1 = subgroupShuffle(p0, next);
+    vec3 p2 = subgroupShuffle(p0, last);
+    vec3 lo, hi;
+    bool owner = (lane & 1u) == 0u;
+    bool overlaps = triangleOverlapsVoxelGrid(p0, p1, p2, lo, hi);
+    if (!subgroupAny(owner && overlaps)) return;
+
+    float emission = material == 10001 ? 0.0 : clamp(at_midBlock.w, 0.0, 15.0);
+    vec4 attr = vec4(gTexCoord, sky, emission);
+    vec4 attr1 = subgroupShuffle(attr, next);
+    vec4 attr2 = subgroupShuffle(attr, last);
+    vec4 color1 = subgroupShuffle(gColor, next);
+    vec4 color2 = subgroupShuffle(gColor, last);
+    if (!owner || !overlaps) return;
+
+    vVoxelPos = vec3[3](p0, p1, p2);
+    vTexCoord = vec2[3](gTexCoord, attr1.xy, attr2.xy);
+    vSkyLight = float[3](sky, attr1.z, attr2.z);
+    vColor = vec4[3](gColor, color1, color2);
+    uint emissive4 = uint(round(max(emission, max(attr1.w, attr2.w))));
+    voxelizeTriangle(lo, hi, gIsWater != 0, false, emissive4);
+}
