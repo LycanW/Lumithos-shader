@@ -28,12 +28,12 @@ layout(rgba16f) uniform writeonly image2D scratchImg;
 
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 res = ivec2(screenSize());
+    ivec2 res = displayRes();
 
     #if BLOOM_STAGE == 0
         BloomRect dst = getBloomRect(0, false, res);
         if (any(greaterThanEqual(px, dst.size))) return;
-        ivec2 taaOff = ivec2((frameCounter & 1) * res.x, 0);
+        ivec2 taaOff = cameraHdrTileOffset(res);
         // Karis-weighted 4x4 B-spline prefilter eliminates single-pixel specular bloom fireflies!
         vec3 col = bloomDownsample4x4(taaHistTex, px, taaOff, res, true);
         imageStore(scratchImg, dst.origin + px, roundHalf(vec4(col, 1.0)));

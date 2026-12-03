@@ -54,7 +54,7 @@ struct FilterPlane { float incidence; vec2 pixelSlope; };
 FilterPlane filterPlane(ivec2 p, vec3 face) {
     vec2 ndc = (vec2(p) + 0.5) * (2.0 * texelSize()) - 1.0;
     #ifdef TAA_ENABLED
-        ndc -= taaJitter;
+        ndc -= currentTaaJitterNdc();
     #endif
     vec3 n = mat3(gbufferModelView) * face;
     vec2 slope = n.xy / vec2(gbufferProjection[0][0], gbufferProjection[1][1]);

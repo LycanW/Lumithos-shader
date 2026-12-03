@@ -6,9 +6,10 @@
 #include "/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/Water.glsl"
+#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-const vec2 workGroupsRender = vec2(1.0, 1.0);
+WORKGROUPS_RENDER_FULL
 
 layout(rgba16f) uniform writeonly image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
@@ -70,7 +71,7 @@ float traceHeldLightShadow(vec3 viewPos, vec3 viewGeoN, vec3 lightViewPos, vec3 
 
         vec2 sampleUV = (sampleClip.xy / sampleClip.z) * 0.5 + 0.5;
         #ifdef TAA_ENABLED
-            sampleUV += taaJitter * 0.5;
+            sampleUV += currentTaaJitterNdc() * 0.5;
         #endif
         if (any(lessThan(sampleUV, vec2(0.001))) || any(greaterThanEqual(sampleUV, vec2(0.999)))) break;
 
@@ -231,7 +232,7 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
 
         vec2 sampleUV = (sampleClip.xy / sampleClip.z) * 0.5 + 0.5;
         #ifdef TAA_ENABLED
-            sampleUV += taaJitter * 0.5;
+            sampleUV += currentTaaJitterNdc() * 0.5;
         #endif
         if (any(lessThan(sampleUV, vec2(0.001))) || any(greaterThanEqual(sampleUV, vec2(0.999)))) break;
 
@@ -280,7 +281,7 @@ void main() {
         #endif
         imageStore(colorimg0, px, vec4(sky, 1.0));
         imageStore(colorimg5, px, vec4(sky, 1.0));
-        imageStore(prevGuideImg, px, vec4(0.0));
+        imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), vec4(0.0));
         return;
     }
 
@@ -311,12 +312,18 @@ void main() {
         if (hasSpecularTrace(mat.roughness, mat.f0, mat.isHand) && !usesMirrorDirection(mat.roughness))
             surfaceGuide |= 65536u;
     #endif
-    imageStore(prevGuideImg, px, vec4(
-        float(surfaceGuide),
-        float(packNormal16(mat.shadeNormal)),
-        mat.roughness,
-        -viewPos.z
-    ));
+    ivec2 guidePx = px + prevGuideOffset(frameCounter);
+    if (mat.isHand) {
+        // Negative linear depth marks first-person hand so denoiser/SSR skip it and TAAU detects hand disocclusion.
+        imageStore(prevGuideImg, guidePx, vec4(0.0, 0.0, 0.0, -1.0));
+    } else {
+        imageStore(prevGuideImg, guidePx, vec4(
+            float(surfaceGuide),
+            float(packNormal16(mat.shadeNormal)),
+            mat.roughness,
+            -viewPos.z
+        ));
+    }
 
     // Direct Sunlight / Moonlight:
     // - Inside shadowDistance: Contact-Hardening Blue-Noise PCSS + tight screen-space contact shadow.

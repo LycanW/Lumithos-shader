@@ -1,9 +1,10 @@
 #version 430 compatibility
 
 #include "/lib/Clouds.glsl"
+#include "/lib/RenderScale.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-const vec2 workGroupsRender = vec2(1.0, 1.0);
+WORKGROUPS_RENDER_FULL
 layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
 
@@ -44,14 +45,15 @@ void main() {
         return;
     #elif CLOUD_MODE == 1
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(px, ivec2(screenSize())))) return;
+    ivec2 res = ivec2(screenSize());
+    if (any(greaterThanEqual(px, res))) return;
     if (all(equal(px, ivec2(0)))) {
         cloudTiles.groupsX = 0u;
         cloudTiles.groupsY = 0u;
         cloudTiles.groupsZ = 1u;
         cloudTiles.count = 0u;
     }
-    imageStore(scratchImg, px + ivec2(int(viewWidth), 0), vec4(float(classifyScreenCloud(px))));
+    imageStore(scratchImg, px + ivec2(res.x, 0), vec4(float(classifyScreenCloud(px))));
     #else
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());

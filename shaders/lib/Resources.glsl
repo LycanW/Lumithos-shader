@@ -30,7 +30,6 @@ uniform vec3  cameraPosition;
 uniform vec3  cameraPositionFract;
 uniform vec3  previousCameraPositionFract;
 uniform vec3  cameraVelocity;
-uniform vec2  taaJitter;
 uniform vec3  sunPosition;
 uniform vec3  moonPosition;
 uniform vec3  shadowLightPosition;
@@ -227,14 +226,99 @@ layout(std430, binding = 3) coherent buffer LightListBuffer {
     SceneLight lights[];                                // 4096 * 32B
 } lightList;
 
-// ---- Coordinate Space Helpers ----
-vec2 screenSize() { return vec2(viewWidth, viewHeight); }
-vec2 texelSize()  { return vec2(1.0 / viewWidth, 1.0 / viewHeight); }
+// ---- Coordinate Space & Render-Scale Helpers ----
+ivec2 displayRes()       { return ivec2(viewWidth, viewHeight); }
+vec2  displaySize()      { return vec2(viewWidth, viewHeight); }
+vec2  displayTexelSize() { return vec2(1.0 / viewWidth, 1.0 / viewHeight); }
+
+ivec2 renderRes() {
+    #ifdef RENDER_SCALE_ACTIVE
+        return max(ivec2(floor(vec2(viewWidth, viewHeight) * float(RENDER_SCALE_FACTOR) + 0.5)), ivec2(1));
+    #else
+        return ivec2(viewWidth, viewHeight);
+    #endif
+}
+
+// Render-resolution dimensions (active bottom-left sub-rectangle of G-Buffer / deferred targets).
+vec2 screenSize()       { return vec2(renderRes()); }
+vec2 texelSize()        { return 1.0 / screenSize(); }
+vec2 renderScaleRatio() { return screenSize() / displaySize(); }
+
+// Ping-pong tile offset for prevGuideImg (2x1 tiles at renderRes).
+ivec2 prevGuideOffset(int frame) {
+    return ivec2((frame & 1) * renderRes().x, 0);
+}
+
+// Tile offset in taaHistTex (3x3 display tiles) for the final resolved HDR color.
+ivec2 cameraHdrTileOffset(ivec2 res) {
+    #ifdef RCAS_ACTIVE
+        return ivec2(2 * res.x, 0);
+    #else
+        return ivec2((frameCounter & 1) * res.x, 0);
+    #endif
+}
+
+// FSR 3.1 Halton(2, 3) subpixel jitter (1-based phase, exact across vertex/deferred/TAAU).
+float haltonSeq(int index, int base) {
+    float f = 1.0;
+    float r = 0.0;
+    int i = index;
+    while (i > 0) {
+        f /= float(base);
+        r += f * float(i % base);
+        i /= base;
+    }
+    return r;
+}
+
+// Official AMD FSR 3.1 ffxFsr3UpscalerGetJitterPhaseCount: int(8.0 * (display / render)^2).
+int taaJitterPhaseCount() {
+    #if !defined(TAA_ENABLED)
+        return 1;
+    #elif RENDER_SCALE == 1
+        return 13;
+    #elif RENDER_SCALE == 2
+        return 18;
+    #elif RENDER_SCALE == 3
+        return 23;
+    #elif RENDER_SCALE == 4
+        return 32;
+    #else
+        return 8;
+    #endif
+}
+
+// Subpixel jitter in [-0.5, +0.5] render pixels.
+vec2 getTaaJitterPx(int frame) {
+    #ifdef TAA_ENABLED
+        int n = taaJitterPhaseCount();
+        int phase = ((frame % n + n) % n) + 1;
+        return vec2(haltonSeq(phase, 2), haltonSeq(phase, 3)) - 0.5;
+    #else
+        return vec2(0.0);
+    #endif
+}
+
+// Subpixel jitter in render-space NDC ([-1/rw, +1/rw]).
+vec2 getTaaJitterNdc(int frame) {
+    return getTaaJitterPx(frame) * (2.0 * texelSize());
+}
+
+vec2 currentTaaJitterNdc() { return getTaaJitterNdc(frameCounter); }
+vec2 prevTaaJitterNdc()    { return getTaaJitterNdc(max(frameCounter - 1, 0)); }
+
+// Clip-safe render sub-rectangle + subpixel jitter transform (never divides by clipPos.w).
+vec4 applyRenderScaleClip(vec4 clipPos, bool applyJitter) {
+    vec2 scale = renderScaleRatio();
+    vec2 jitNdc = applyJitter ? currentTaaJitterNdc() : vec2(0.0);
+    clipPos.xy = clipPos.xy * scale + clipPos.w * (jitNdc * scale + scale - 1.0);
+    return clipPos;
+}
 
 vec3 screenToView(vec3 screenPos) {
     vec3 ndc = screenPos * 2.0 - 1.0;
     #ifdef TAA_ENABLED
-        ndc.xy -= taaJitter;
+        ndc.xy -= currentTaaJitterNdc();
     #endif
     vec4 vp = gbufferProjectionInverse * vec4(ndc, 1.0);
     return vp.xyz / vp.w;
@@ -256,7 +340,7 @@ vec3 viewToScreen(vec3 viewPos) {
     vec4 cp = gbufferProjection * vec4(viewPos, 1.0);
     vec3 ndc = cp.xyz / cp.w;
     #ifdef TAA_ENABLED
-        ndc.xy += taaJitter;
+        ndc.xy += currentTaaJitterNdc();
     #endif
     return ndc * 0.5 + 0.5;
 }
@@ -323,21 +407,23 @@ struct GBufferMat {
     bool  isFoliage;
     float ao;
     bool  isHand;
+    bool  isEntity;
 };
 
 // colortex1.r: albedoRGB8 | skyLight8
-// colortex1.g: rough8 | f0_8 | emit8 | isHand(1b) | sss+foliage(3b: 0=none, 1..3=solid SSS, 4..7=foliage SSS) | ao(4b)
-uvec2 packGBuffer0(vec3 albedoSrgb, float roughness, float f0, float emission, float skyLight, float sss, bool isFoliage, float ao, bool isHand) {
+// colortex1.g: rough8 | f0_8 | emit7 | isEntity(1b) | isHand(1b) | sss+foliage(3b: 0=none, 1..3=solid SSS, 4..7=foliage SSS) | ao(4b)
+uvec2 packGBuffer0(vec3 albedoSrgb, float roughness, float f0, float emission, float skyLight, float sss, bool isFoliage, float ao, bool isHand, bool isEntity) {
     uint w0 = packUnorm4x8(vec4(saturate(albedoSrgb), saturate(skyLight)));
     uint r8 = uint(round(saturate(roughness) * 255.0));
     uint f8 = uint(round(saturate(f0) * 255.0));
-    uint e8 = uint(round(saturate(emission) * 255.0));
+    uint e7 = uint(round(saturate(emission) * 127.0));
+    uint en = isEntity ? 1u : 0u;
     uint fl = isHand ? 1u : 0u;
     uint s3 = isFoliage
         ? (4u + uint(clamp(round(saturate(sss) * 3.0), 0.0, 3.0)))
         : uint(clamp(round(saturate(sss) * 3.0), 0.0, 3.0));
     uint a4 = uint(round(saturate(ao) * 15.0)) & 15u;
-    uint w1 = r8 | (f8 << 8u) | (e8 << 16u) | (fl << 24u) | ((s3 & 7u) << 25u) | (a4 << 28u);
+    uint w1 = r8 | (f8 << 8u) | (e7 << 16u) | (en << 23u) | (fl << 24u) | ((s3 & 7u) << 25u) | (a4 << 28u);
     return uvec2(w0, w1);
 }
 
@@ -355,7 +441,8 @@ GBufferMat readGBuffer(ivec2 pixel) {
     m.skyLight    = c0.a;
     m.roughness   = float(g0.y & 255u) * (1.0 / 255.0);
     m.f0          = float((g0.y >> 8u) & 255u) * (1.0 / 255.0);
-    m.emission    = float((g0.y >> 16u) & 255u) * (1.0 / 255.0);
+    m.emission    = float((g0.y >> 16u) & 127u) * (1.0 / 127.0);
+    m.isEntity    = ((g0.y >> 23u) & 1u) != 0u;
     m.isHand      = ((g0.y >> 24u) & 1u) != 0u;
     uint s3       = (g0.y >> 25u) & 7u;
     m.isFoliage   = (s3 >= 4u);
@@ -384,6 +471,12 @@ void readGBufferSpecMask(ivec2 pixel, out float roughness, out float f0, out boo
     roughness = float(w1 & 255u) * (1.0 / 255.0);
     f0        = float((w1 >> 8u) & 255u) * (1.0 / 255.0);
     isHand    = ((w1 >> 24u) & 1u) != 0u;
+}
+
+void readGBufferFlags(ivec2 pixel, out bool isHand, out bool isEntity) {
+    uint w1 = texelFetch(colortex1, pixel, 0).g;
+    isEntity = ((w1 >> 23u) & 1u) != 0u;
+    isHand   = ((w1 >> 24u) & 1u) != 0u;
 }
 
 // ---- Full LabPBR 1.3 Specular Decode ----

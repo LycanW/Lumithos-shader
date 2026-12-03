@@ -10,8 +10,7 @@ const uint CAMERA_VIEWFINDER_BINS = 64u;
 const int CAMERA_VIEWFINDER_HISTOGRAM_ROW = 1;
 
 vec3 sampleCameraHdr(sampler2D sceneTex, ivec2 px, ivec2 res) {
-    ivec2 currOff = ivec2((frameCounter & 1) * res.x, 0);
-    vec3 hdr = max(texelFetch(sceneTex, px + currOff, 0).rgb, vec3(0.0));
+    vec3 hdr = max(texelFetch(sceneTex, px + cameraHdrTileOffset(res), 0).rgb, vec3(0.0));
     return any(isnan(hdr)) || any(isinf(hdr)) ? vec3(0.0) : hdr;
 }
 

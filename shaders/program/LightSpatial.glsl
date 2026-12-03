@@ -1,6 +1,7 @@
 #include "/lib/LightFilter.glsl"
+#include "/lib/RenderScale.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
-const vec2 workGroupsRender = vec2(1.0, 1.0);
+WORKGROUPS_RENDER_FULL
 
 #ifndef GLOSS_FILTER_STEP
     #define GLOSS_FILTER_STEP FILTER_STEP

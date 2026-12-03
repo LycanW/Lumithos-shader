@@ -29,10 +29,10 @@
 
     void main() {
         vec4 clipPos = ftransform();
-        #ifdef TAA_ENABLED
-            #ifndef STAGE_HAND
-                clipPos.xy += clipPos.w * taaJitter;
-            #endif
+        #ifdef STAGE_HAND
+            clipPos = applyRenderScaleClip(clipPos, false);
+        #else
+            clipPos = applyRenderScaleClip(clipPos, true);
         #endif
         gl_Position = clipPos;
 
@@ -88,8 +88,13 @@
     layout(location = 1) out uint  gbuf1Out;
 
     void main() {
-        // Keep -0.75 sharpening on front faces while fading back to 0.0 at grazing angles to prevent TAA aliasing.
-        float mipBias = -0.75 * smoothstep(0.10, 0.45, vNdotV);
+        #ifdef RENDER_SCALE_ACTIVE
+            if (any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
+        #endif
+        // Keep -0.75 sharpening on front faces + render-scale mip compensation while fading at grazing angles.
+        float scaleBias = log2(float(RENDER_SCALE_FACTOR));
+        float frontMask = smoothstep(0.10, 0.45, vNdotV);
+        float mipBias = (-0.75 + scaleBias) * frontMask + (scaleBias * 0.5) * (1.0 - frontMask);
         vec2 materialUV = vTexCoord;
         #ifdef TERRAIN_PARALLAX
             vec3 reliefWallView = vec3(0.0);
@@ -173,6 +178,10 @@
         #ifdef STAGE_HAND
             isHand = true;
         #endif
+        bool isEntity = false;
+        #ifdef STAGE_ENTITY
+            isEntity = true;
+        #endif
 
         // LabPBR 1.3 rain wetness & porosity: porous sky-exposed blocks darken albedo and smooth roughness.
         if (!isHand && wetness > 1e-3 && !isLabPBRMetal(f0)) {
@@ -187,7 +196,7 @@
 
         float emission = surfaceEmission(pbrEmit, vBlockEmit, f0, srgbToLinear(albedoSrgb));
 
-        gbuf0Out = packGBuffer0(albedoSrgb, roughness, f0, emission, vSkyLight, sss, vIsFoliage > 0.5, matAO, isHand);
+        gbuf0Out = packGBuffer0(albedoSrgb, roughness, f0, emission, vSkyLight, sss, vIsFoliage > 0.5, matAO, isHand, isEntity);
         gbuf1Out = packGBuffer1(geoNormal, shadeNormal);
     }
 #endif
