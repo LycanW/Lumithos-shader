@@ -1,8 +1,6 @@
 #version 430 compatibility
 
 // Pass: Specular Reflection (one path sample, configurable bounce limit)
-#define TRACE_HIGH_PRIM_GUARD
-#define TRACE_TERRAIN_GROUPS
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/ScreenTrace.glsl"
 #include "/lib/RenderScale.glsl"

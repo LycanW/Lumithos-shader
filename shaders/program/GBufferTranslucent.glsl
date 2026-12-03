@@ -51,7 +51,6 @@ void main() {
 //   sparkling GGX sun glint, and screen-space refraction.
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
 // - Reflections: current-frame SSR when enabled, with voxel PT for off-screen geometry.
-#define TRACE_HIGH_PRIM_GUARD
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/Clouds.glsl"
 #include "/lib/MaterialMaps.glsl"
@@ -239,16 +238,24 @@ void main() {
     #ifdef RENDER_SCALE_ACTIVE
         if (any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
     #endif
+    // Keep the atlas footprint for visible fragments at coverage and depth edges.
+    vec2 uvDx = dFdx(vTexCoord);
+    vec2 uvDy = dFdy(vTexCoord);
+    ivec2 fragPx = ivec2(gl_FragCoord.xy);
+    float opaqueDepth = texelFetch(depthtex1, fragPx, 0).r;
+    #ifndef TRANSLUCENT_ENTITY
+        // depthtex1 is the opaque depth captured before translucent terrain starts.
+        if (gl_FragCoord.z > opaqueDepth) discard;
+    #endif
     bool isWater = (vMatId == 1);
     // Water uses biome tint and procedural waves; its animated base sprite supplies no coverage or color.
-    vec4 tex = isWater ? vec4(vColor.rgb, 1.0) : texture(gtexture, vTexCoord) * vColor;
+    vec4 tex = isWater ? vec4(vColor.rgb, 1.0) : textureGrad(gtexture, vTexCoord, uvDx, uvDy) * vColor;
     #ifdef TRANSLUCENT_ENTITY
         if (tex.a <= 1.0 / 255.0) discard;
     #else
         if (vMatId == 0 && tex.a < 0.01) discard;
     #endif
 
-    ivec2 fragPx = ivec2(gl_FragCoord.xy);
     vec2 res = screenSize();
     vec2 uv = gl_FragCoord.xy / res;
 
@@ -261,7 +268,6 @@ void main() {
     float camDist = length(viewPos);
 
     // ---- Opaque background thickness along the view ray ----
-    float opaqueDepth = texelFetch(depthtex1, fragPx, 0).r;
     float thickness = 64.0;
     if (opaqueDepth < 0.999999) {
         vec3 opaqueView = screenToView(vec3(uv, opaqueDepth));
@@ -289,10 +295,10 @@ void main() {
         vec3 waveN = evalWaterNormal(wavePos, geoN, camDist);
         N = stabilizeWaterNormal(waveN, geoN, V);
     } else {
-        vec4 normTex = texture(normals, vTexCoord);
+        vec4 normTex = textureGrad(normals, vTexCoord, uvDx, uvDy);
         N = applyLabPBRNormal(geoN, vTangent, normTex.rg);
         ao = normTex.b > 0.01 ? normTex.b : 1.0;
-        vec4 specTex = sampleLabPBRSpec(specular, vTexCoord);
+        vec4 specTex = sampleLabPBRSpec(specular, vTexCoord, uvDx, uvDy);
         if (maxOf(specTex.rgb) > 0.0 || (specTex.a > 0.0 && specTex.a < 1.0)) {
             float porosity;
             decodeLabPBR(specTex, roughness, f0Raw, porosity, sss, pbrEmission);
