@@ -75,11 +75,10 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
         vec3 cached = vec3(0.0);
         // The diffuse cache can close a broad lobe. A mirror needs directional incident radiance.
         if (!metal || (share <= 0.0 && !usesMirrorDirection(hit.roughness))) {
-            vec2 noise = stbn2D(bnPx, frameCounter, 6u);
             if (roughness < 0.25) {
-                vec3 skyAmb = evalSky(hit.normal, false) * (0.15 + 0.85 * hit.skyLight);
-                cached = queryRadianceCacheSmooth(hit.worldPos, hit.normal, skyAmb, 0u, noise);
+                cached = queryRadianceCacheSmooth(hit.worldPos, hit.normal);
             } else {
+                vec2 noise = stbn2D(bnPx, frameCounter, 6u);
                 cached = queryRadianceCacheStochastic(hit.worldPos, hit.normal, 0u, noise);
             }
         }

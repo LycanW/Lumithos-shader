@@ -12,12 +12,15 @@
 //   and automatic LRU eviction — zero global worklist SSBO, zero atomicOr bitmasks!
 // ============================================================================
 
+const vec3 scLodBoundary = vec3(14.0, 36.0, 80.0);
+const vec3 scLodBoundarySq = scLodBoundary * scLodBoundary;
+
 uint scSelectLod(vec3 worldPos) {
     float d2 = dot(worldPos, worldPos);
-    if (d2 < 196.0)  return 0u; // < 14m: 0.5m half-block precision
-    if (d2 < 1296.0) return 1u; // < 36m: 1.0m block precision
-    if (d2 < 6400.0) return 2u; // < 80m: 2.0m voxel-grid extent
-    return 3u;                  // >= 80m: 4.0m far-field horizon
+    if (d2 < scLodBoundarySq.x) return 0u;
+    if (d2 < scLodBoundarySq.y) return 1u;
+    if (d2 < scLodBoundarySq.z) return 2u;
+    return 3u;
 }
 
 float scCellSize(uint lod) {
@@ -264,10 +267,8 @@ vec3 queryRadianceCacheStochastic(vec3 worldPos, vec3 normal, uint rank, vec2 ra
     return rad;
 }
 
-// Smooth 4-tap tangent-plane bilinear lookup on the exact same face (for razor-sharp mirrors & first-person hand!).
-vec3 queryRadianceCacheSmooth(vec3 worldPos, vec3 normal, vec3 skyFallback, uint rank, vec2 rand) {
-    uint lod = scSelectLod(worldPos);
-    uint faceIdx = scNormalToFace(normal);
+// Interpolate measured irradiance from coplanar surface patches.
+vec4 scSampleSurfaceLod(vec3 worldPos, vec3 normal, uint faceIdx, uint lod) {
     float cSize = scCellSize(lod);
 
     vec3 N, T, B;
@@ -319,24 +320,43 @@ vec3 queryRadianceCacheSmooth(vec3 worldPos, vec3 normal, vec3 skyFallback, uint
             float gRho;
             bool tapHit = scLookupSlot(scPackKey(c, faceIdx, lod), doInsert, doInsert, r, accum, gUV, gRho);
             if (tapHit) {
-                float conf = smoothstep(0.0, 6.0, float(accum));
-                sumRad += mix(skyFallback, r, conf) * bw;
-                sumW   += bw;
+                float w = bw * smoothstep(0.0, 6.0, float(accum));
+                sumRad += r * w;
+                sumW   += w;
             } else if (lod < 3u && isCenter) {
                 ivec3 pc = scWorldCell(worldPos, normal, lod + 1u);
                 vec3 pr;
                 uint pAccum, pGUV;
                 float pGRho;
                 if (scLookupSlot(scPackKey(pc, faceIdx, lod + 1u), false, false, pr, pAccum, pGUV, pGRho)) {
-                    float conf = smoothstep(0.0, 6.0, float(pAccum));
-                    sumRad += mix(skyFallback, pr, conf) * (bw * 0.6);
-                    sumW   += bw * 0.6;
+                    float w = bw * 0.6 * smoothstep(0.0, 6.0, float(pAccum));
+                    sumRad += pr * w;
+                    sumW   += w;
                 }
             }
         }
     }
 
-    return (sumW > 1e-4) ? (sumRad / sumW) : skyFallback;
+    return vec4(sumRad, sumW);
+}
+
+vec3 queryRadianceCacheSmooth(vec3 worldPos, vec3 normal) {
+    uint lod = scSelectLod(worldPos);
+    uint face = scNormalToFace(normal);
+    vec4 fine = scSampleSurfaceLod(worldPos, normal, face, lod);
+    vec3 radiance = fine.w > 0.0 ? fine.rgb / fine.w : vec3(0.0);
+    if (lod == 3u) return radiance;
+
+    // Warm the next level over two of its cell widths before the handoff.
+    float start = scLodBoundary[lod] - 2.0 * scCellSize(lod + 1u);
+    float d2 = dot(worldPos, worldPos);
+    if (d2 <= start * start) return radiance;
+
+    vec4 coarse = scSampleSurfaceLod(worldPos, normal, face, lod + 1u);
+    if (coarse.w == 0.0) return radiance;
+    vec3 parent = coarse.rgb / coarse.w;
+    if (fine.w == 0.0) return parent;
+    return mix(radiance, parent, smoothstep(start * start, scLodBoundarySq[lod], d2));
 }
 
 // Native Surface-Hemisphere vMF Path Guiding lookup (reads 8-bit tangent-plane dominant direction + concentration).
