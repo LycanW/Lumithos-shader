@@ -1,7 +1,20 @@
 #ifndef LIB_SCREEN_CLOUD_GLSL
 #define LIB_SCREEN_CLOUD_GLSL
 
-// Per-pixel source for the half-resolution cloud composite. Clipped clouds are
+#include "/lib/ScreenCloudTiles.glsl"
+
+vec3 screenCloudRay(ivec2 px) {
+    vec2 uv = (vec2(px) + 0.5) * texelSize();
+    return normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
+}
+
+// X wraps in azimuth. Texel centers at both ends in Y represent the horizon/poles.
+vec2 cloudChartPoint(vec3 ray) {
+    vec2 uv = cloudDomeDirToUV(ray, cloudDomeIncludesLowerHemisphere());
+    return vec2(fract(uv.x) * float(cloudChartSize.x) - 0.5, uv.y * float(cloudChartSize.y - 1));
+}
+
+// Per-pixel source for the screen cloud composite. Clipped clouds are
 // integrated and composited during classification, so those pixels request no samples.
 const uint cloudNoSample = 0u;
 const uint cloudOverGeometry = 1u;

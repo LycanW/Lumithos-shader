@@ -123,7 +123,17 @@ const bool  shadowcolor0Nearest = true;
     const int colortex8Format = RGBA16F;  // World translucent refraction offset and depth
     const int colortex9Format = RGBA16F;  // First-person translucent radiance and coverage
     const int colortex10Format = RGBA16F; // 128x64 cloud reflection dome
-    const int colortex11Format = RGBA8;   // Periodic cloud atlas for the active mode
+*/
+#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
+/*
+    const int colortex11Format = RG16F;
+*/
+#else
+/*
+    const int colortex11Format = RGBA8;
+*/
+#endif
+/*
     const int colortex12Format = RGBA16F; // Volumetric cloud shadow transmittance
     const int colortex13Format = RGBA8;   // First-person translucent transmittance
 

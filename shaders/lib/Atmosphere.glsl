@@ -34,6 +34,21 @@ const float ATMO_SEA_LEVEL_Y = 62.0;
 const float ATMO_SEA_LEVEL_KM = 0.25;
 const float ATMO_KM_PER_BLOCK = 0.001;
 
+#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
+#include "/lib/NubisLowPreset.glsl"
+const float nubisPlanetGroundY = ATMO_SEA_LEVEL_Y - ATMO_SEA_LEVEL_KM / ATMO_KM_PER_BLOCK;
+const float nubisRadiusAtWorldZero = ATMO_BOTTOM_R / ATMO_KM_PER_BLOCK - nubisPlanetGroundY;
+const float nubisTraceDistance = 80000.0;
+
+bool nubisFullDome(float cameraY) {
+    // At the range limit, even a horizontal ray gains altitude above the curved surface.
+    // If it can reach the cloud base, downward rays can also see part of the layer.
+    float baseDifference = nubisBaseHeight - cameraY;
+    return baseDifference * (2.0 * nubisRadiusAtWorldZero + nubisBaseHeight + cameraY)
+        <= nubisTraceDistance * nubisTraceDistance;
+}
+#endif
+
 float atmoRadiusAtWorldHeight(float worldY) {
     float altitudeKm = max(0.15, ATMO_SEA_LEVEL_KM + (worldY - ATMO_SEA_LEVEL_Y) * ATMO_KM_PER_BLOCK);
     return min(ATMO_BOTTOM_R + altitudeKm, ATMO_TOP_R - 0.5);
@@ -344,15 +359,10 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
 }
 
 #ifdef VOLUMETRIC_CLOUDS
-const ivec2 CLOUD_SKY_RES = ivec2(128, 64);
-
-#if CLOUD_MODE == 1
-#include "/lib/NubisLowPreset.glsl"
-#endif
 
 bool cloudDomeIncludesLowerHemisphere() {
     #if CLOUD_MODE == 1
-        return cameraPosition.y >= nubisBaseHeight;
+        return nubisFullDome(cameraPosition.y);
     #else
         return false;
     #endif

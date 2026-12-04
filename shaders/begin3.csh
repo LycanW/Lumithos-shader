@@ -5,12 +5,46 @@
 #define STAGE_ATMO_SKY_WRITE
 #include "/lib/Atmosphere.glsl"
 
+#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
+#define NUBIS_WRITE_DOMAIN
+#include "/lib/NubisDomain.glsl"
+#endif
+
 layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(24, 14, 1); // covers 192 x 112 >= 192 x 108
 
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(px, ATMO_SKY_RES))) return;
+
+    #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
+    if (all(equal(px, ivec2(0)))) {
+        int slot = frameCounter % cloudFrames;
+        NubisViewFrame prev = nubisFrames[(slot + cloudFrames - 1) % cloudFrames];
+        bool consecutive = frameCounter != 0 && prev.viewport.z == frameCounter - 1;
+        int elapsed = nubisElapsedTicks(prev);
+        bool clockJump = abs(elapsed) > 20;
+        vec2 angles = vec2(sunAngle, shadowAngle);
+        // Iris interpolates celestial angles between ticks. Track every new lighting
+        // sample throughout the discontinuous tick, including the first tick after it.
+        bool tracking = consecutive && prev.clockTransition != 0;
+        bool relit = tracking && any(notEqual(angles, prev.skyAngles));
+        bool trackNext = !consecutive || clockJump || (tracking && elapsed == 0);
+        bool lightSwitch = isNight() != (prev.skyAngles.x > 0.5) ||
+            cos(TWO_PI * (shadowAngle - prev.skyAngles.y)) < 0.0;
+        float previousHeight = float(prev.cameraDay.y) + prev.fractionTime.y;
+        vec3 move = vec3(cameraPositionInt - previousCameraPositionInt) + cameraPositionFract - previousCameraPositionFract;
+        nubisDomeRefresh = int(!consecutive || clockJump || relit || lightSwitch ||
+            any(notEqual(prev.viewport.xy, renderRes())) || nubisFullDome(previousHeight) != nubisFullDome(cameraPosition.y) ||
+            dot(move, move) > 4096.0);
+        ivec2 domeGrid = nubisDomeRefresh != 0 ? CLOUD_SKY_RES : CLOUD_SKY_RES / nubisDomeInterleave;
+        nubisDomeDispatch = uvec4(domeGrid, 1, 0);
+        nubisFrames[slot] = NubisViewFrame(angles, int(trackNext),
+            ivec4(cameraPositionInt, worldDay), vec4(cameraPositionFract, float(worldTime)),
+            ivec4(renderRes(), frameCounter, nubisDomeRefresh != 0 ? frameCounter : prev.viewport.w));
+    }
+    if (px.y == 0 && px.x < nubisBasis.length()) nubisWriteOrigin(px.x);
+    #endif
 
     vec2 uv = (vec2(px) + 0.5) / vec2(ATMO_SKY_RES);
     vec3 sunDir = getSunDir();

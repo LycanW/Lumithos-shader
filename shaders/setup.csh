@@ -7,6 +7,12 @@
 #define STAGE_SUPER_WRITE
 #include "/lib/Resources.glsl"
 
+#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
+#define NUBIS_WRITE_DOMAIN
+#include "/lib/NubisDomain.glsl"
+#include "/lib/ScreenCloudTiles.glsl"
+#endif
+
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 threads
 
@@ -39,7 +45,14 @@ void main() {
     if (slot < SC_TOTAL_SLOTS) {
         scTable.entries[slot] = SurfaceCacheEntry(0u, 0u, uvec2(0u));
     }
+    #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
+    if (slot < 2u * uint(cloudPageCount)) cloudTiles.words[slot] = 0u;
+    #endif
     if (slot == 0u) {
+        #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
+        for (int i = 0; i < cloudFrames; ++i) nubisFrames[i].viewport = ivec4(-1);
+        nubisWeatherValid = 0;
+        #endif
         primPool.primCount = 0u;
         lightList.lightCount = 0u;
         #ifdef ENTITY_REFLECTIONS_ENABLED

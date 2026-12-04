@@ -8,10 +8,42 @@ layout(rgba16f) uniform writeonly image2D colorimg5;
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 #include "/lib/ScreenCloud.glsl"
-#include "/lib/ScreenCloudTiles.glsl"
 layout(rgba16f) uniform writeonly image2D scratchImg;
+shared uvec2 requests[64];
 
-uint classifyScreenCloud(ivec2 px) {
+bool cloudHistoryOffset(uint page, vec2 local, vec2 chart, vec3 ray, int last, out vec2 offset) {
+    offset = vec2(0.0);
+    NubisViewFrame source = nubisFrames[last % cloudFrames];
+    vec3 move = vec3(cameraPositionInt - source.cameraDay.xyz) + cameraPositionFract - source.fractionTime.xyz;
+    move.xz -= nubisWindVelocity * (0.05 * float(nubisElapsedTicks(source)));
+    if (all(equal(move, vec3(0.0)))) return true;
+    ivec2 p = ivec2(floor(local));
+    // Opacity-weighted depth follows the visible surface across an empty/opaque edge.
+    vec2 f = fract(local);
+    vec2 moments = mix(mix(cloudOpacityDepth(page, p), cloudOpacityDepth(page, p + ivec2(1, 0)), f.x),
+                       mix(cloudOpacityDepth(page, p + ivec2(0, 1)), cloudOpacityDepth(page, p + 1), f.x), f.y);
+    float distance;
+    if (moments.x > 0.0) distance = moments.y / moments.x;
+    else {
+        vec2 first, second;
+        nubisViewSpans(nubisCamera(), ray, nubisTraceDistance, first, second);
+        vec2 span = first.y > first.x ? first : second;
+        if (span.y <= span.x) return true;
+        distance = 0.5 * (span.x + span.y);
+    }
+    // The recorded sample lies on a sphere at the measured distance about the old eye.
+    float along = dot(move, ray);
+    float disc = distance * distance - dot(move - ray * along, move - ray * along);
+    if (disc <= 0.0) return false;
+    float t = sqrt(disc) - along;
+    if (t <= 0.0) return false;
+    offset = cloudChartPoint(normalize(t * ray + move)) - chart;
+    offset.x -= round(offset.x / float(cloudChartSize.x)) * float(cloudChartSize.x);
+    vec2 projected = local + offset;
+    return all(greaterThanEqual(projected, vec2(0.0))) && all(lessThan(projected, vec2(cloudStoredSide - 1)));
+}
+
+uint classifyScreenCloud(ivec2 px, vec3 ray) {
     float depth = texelFetch(depthtex1, px, 0).r;
     if (depth >= 0.999999) return cloudOverSky;
     uint flags = texelFetch(colortex1, px, 0).g;
@@ -20,7 +52,6 @@ uint classifyScreenCloud(ivec2 px) {
     vec2 uv = (vec2(px) + 0.5) * texelSize();
     vec3 view = screenToView(vec3(uv, depth));
     float distance = length(view);
-    vec3 ray = mat3(gbufferModelViewInverse) * (view / max(distance, 1e-5));
     vec3 origin = nubisCamera();
     if (max(nubisAltitude(origin), nubisAltitude(origin + ray * distance)) <= nubisBaseHeight) {
         return cloudNoSample;
@@ -44,14 +75,32 @@ void main() {
     #elif CLOUD_MODE == 1
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());
-    if (any(greaterThanEqual(px, res))) return;
-    if (all(equal(px, ivec2(0)))) {
-        cloudTiles.groupsX = 0u;
-        cloudTiles.groupsY = 0u;
-        cloudTiles.groupsZ = 1u;
-        cloudTiles.count = 0u;
+    if (any(greaterThanEqual(ivec2(gl_WorkGroupID.xy) * 8, res))) return;
+    uint lane = gl_LocalInvocationIndex;
+    if (all(equal(px, ivec2(0)))) cloudTiles.command = uvec4(cloudStoredSide * cloudStoredSide, 0, 1, 0);
+    uvec2 request = uvec2(0u);
+    if (all(lessThan(px, res))) {
+        vec3 ray = screenCloudRay(px);
+        uint route = classifyScreenCloud(px, ray);
+        vec2 offset = vec2(0.0);
+        if (route != cloudNoSample) {
+            if (ray.y > 0.0 || cloudDomeIncludesLowerHemisphere()) {
+                vec2 local, chart = cloudChartPoint(ray);
+                uint page = cloudPage(chart, local);
+                int last = int(cloudTiles.words[cloudCaptureSlot(page)]) - 1;
+                bool valid = last >= nubisFrames[frameCounter % cloudFrames].viewport.w && last < frameCounter && frameCounter - last <= cloudUpdatePeriod;
+                if (valid) valid = cloudHistoryOffset(page, local, chart, ray, last, offset);
+                request = uvec2(page, valid ? 1u : 2u);
+            } else route = cloudNoSample;
+        }
+        imageStore(scratchImg, px + ivec2(res.x, 0), vec4(float(route), offset, 0.0));
     }
-    imageStore(scratchImg, px + ivec2(res.x, 0), vec4(float(classifyScreenCloud(px))));
+    requests[lane] = request;
+    barrier();
+    if (request.y == 0u) return;
+    if (gl_LocalInvocationID.x > 0u && all(equal(request, requests[lane - 1u]))) return;
+    if (gl_LocalInvocationID.y > 0u && all(equal(request, requests[lane - 8u]))) return;
+    atomicMax(cloudTiles.words[request.x], request.y);
     #else
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());
