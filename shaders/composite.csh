@@ -8,11 +8,12 @@
 // - DilateMotionVector (official FSR 3.1 sign: mv = prevUV - currUV) -> lightGuideImg (rgba32f).
 // - ReconstructPrevDepth via atomicMax into binding 7 SSBO.
 // - Writes raw reactive / transparency-composition masks + farthestDepthInMeters -> scratchImg tile (1, 0).
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "/lib/SurfaceCachePublish.glsl"
 #include "/lib/FSR3.glsl"
 #include "/lib/SkyShadow.glsl"
 #include "/lib/Water.glsl"
 
-layout(local_size_x = 8, local_size_y = 8) in;
 
 uniform sampler2D colortex6;
 uniform sampler2D colortex7;
@@ -119,6 +120,8 @@ void reconstructPrevDepth(ivec2 px, ivec2 rRes, float nearestDepth, vec2 mv) {
 }
 
 void main() {
+    uint lanes = gl_NumWorkGroups.x * gl_NumWorkGroups.y * gl_WorkGroupSize.x * gl_WorkGroupSize.y;
+    for (uint slot = scInvocationIndex(); slot < SC_TOTAL_SLOTS; slot += lanes) scResolveRequest(slot);
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 rRes = renderRes();
     if (any(greaterThanEqual(px, rRes))) return;

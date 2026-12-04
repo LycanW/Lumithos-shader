@@ -1,10 +1,7 @@
 #version 430 compatibility
 
-// Pass: Zero-Queue In-Place World-Space Surface Hash Cache Updater
-// - Scans half of the 262,144-slot 4-way hash table per frame (L2-resident key+meta early-out!).
-// - Auto-GCs stale slots (> SC_STALE_FRAMES) to keep bucket load factor < 15% everywhere.
-// - Traces strictly 1 SPP cosine-weighted hemisphere + exact face-normal Local-Grid RIS NEE
-//   (2x higher sample efficiency than omni-directional air probes, zero wall-backside leaks!).
+// Trace against the published table, including recursive bounces and neighbor reads.
+// prepare4 publishes the completed lighting updates before shading.
 #include "/lib/EmitterSampling.glsl"
 #include "/lib/SkyShadow.glsl"
 #include "/lib/RadianceCache.glsl"
@@ -24,11 +21,6 @@ void main() {
     uint lastF = (meta >> 10u) & 16383u;
     uint frameAge = (currF - lastF) & 16383u;
 
-    // Automatic garbage collection of unseen surface patches keeps 4-slot buckets permanently sparse.
-    if (frameAge > SC_STALE_FRAMES) {
-        scTable.entries[slot] = SurfaceCacheEntry(0u, 0u, uvec2(0u));
-        return;
-    }
     if (frameAge > SC_ACTIVE_WINDOW) return;
 
     ivec3 modCell;
@@ -161,7 +153,7 @@ void main() {
         vec3 nr;
         uint nAcc, nGUV;
         float nRho;
-        if (scLookupSlot(scPackKey(nc, faceIdx, lod), false, false, nr, nAcc, nGUV, nRho) && nAcc >= 4u) {
+        if (scLookupSlot(scPackKey(nc, faceIdx, lod), false, nr, nAcc, nGUV, nRho) && nAcc >= 4u) {
             float nw = min(float(nAcc), 16.0) * (1.0 / 16.0);
             nbrRad += nr * nw;
             nbrW   += nw;
@@ -209,8 +201,8 @@ void main() {
     float nextRho = saturate(vecLen / nextLuma);
     uint nextGuideUV = scPackGuideUV(nextGuideDir, faceIdx);
 
-    // Preserve any fresher lastUsedFrame written by deferred queries while updating accum & guideUV.
-    uint freshF = (scTable.entries[slot].meta >> 10u) & 16383u;
-    scTable.entries[slot].meta = scPackMeta(uint(round(nextAccum)), freshF, nextGuideUV);
-    scTable.entries[slot].rad  = uvec2(packHalf2x16(nextRad.rg), packHalf2x16(vec2(nextRad.b, nextRho)));
+    uint pair = gl_GlobalInvocationID.x;
+    scWork.words[2u * pair] = scPackMeta(uint(round(nextAccum)), lastF, nextGuideUV);
+    scWork.words[2u * pair + 1u] = packHalf2x16(nextRad.rg);
+    scWork.words[SC_TOTAL_SLOTS + pair] = packHalf2x16(vec2(nextRad.b, nextRho));
 }

@@ -5,6 +5,7 @@
 #define STAGE_VOXEL_GRID_WRITE
 #define STAGE_BRICK_WRITE
 #define STAGE_SUPER_WRITE
+#define STAGE_CACHE_PUBLISH
 #include "/lib/Resources.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
@@ -44,6 +45,7 @@ void main() {
 
     if (slot < SC_TOTAL_SLOTS) {
         scTable.entries[slot] = SurfaceCacheEntry(0u, 0u, uvec2(0u));
+        scWork.words[slot] = 0u;
     }
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
     if (slot < 2u * uint(cloudPageCount)) cloudTiles.words[slot] = 0u;
