@@ -232,9 +232,26 @@ struct SurfaceCacheEntry {
     uvec2 rad;
 };
 
-layout(std430, binding = 2) coherent buffer SurfaceCacheTable {
+#ifndef STAGE_CACHE_PUBLISH
+readonly
+#endif
+layout(std430, binding = 2) buffer SurfaceCacheTable {
     SurfaceCacheEntry entries[];
 } scTable;
+
+// During shading words[slot] is a requested key. Before shading, prepare3 uses
+// those same two words per slot pair for meta/RG and the tail for blue/rho.
+layout(std430, binding = 10) buffer SurfaceCacheWork {
+    uint words[];
+} scWork;
+
+uint scCurrFrame14() {
+    return uint(frameCounter) & 16383u;
+}
+
+uint scPackMeta(uint accum, uint frame14, uint guideUV8) {
+    return min(accum, 1023u) | ((frame14 & 16383u) << 10u) | ((guideUV8 & 255u) << 24u);
+}
 
 // ---- Compact Emissive Voxel LightList + 5x3x5 Local 32^3 Macro-Cell Grid (203 KB, L2-resident!) ----
 struct SceneLight {

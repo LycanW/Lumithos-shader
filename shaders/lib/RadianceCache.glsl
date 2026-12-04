@@ -8,8 +8,7 @@
 // - Stores directed surface patches keyed by (worldCell, faceIdx, distanceLOD):
 //   0.5m near-field, 1.0m mid-field, 2.0m far-field, 4.0m horizon!
 // - Full linear FP16 RGB irradiance per face (zero L1 SH chroma collapse, zero wall bleed!).
-// - Cache-line-aligned 4-slot buckets (64 bytes/bucket) with inline frame-stamp activity
-//   and automatic LRU eviction — zero global worklist SSBO, zero atomicOr bitmasks!
+// - Shading reads published 64-byte buckets. Requests are resolved after shading.
 // ============================================================================
 
 const vec3 scLodBoundary = vec3(14.0, 36.0, 80.0);
@@ -76,10 +75,6 @@ uint scHashBucket(uint key) {
     return h & (SC_NUM_BUCKETS - 1u);
 }
 
-uint scCurrFrame14() {
-    return uint(frameCounter) & 16383u;
-}
-
 uint scPackGuideUV(vec3 dir, uint faceIdx) {
     vec3 N, T, B;
     scFaceBasis(faceIdx, N, T, B);
@@ -107,10 +102,6 @@ vec3 scUnpackGuideDir(uint uv8, uint faceIdx) {
     return normalize(T * tx + B * ty + N * tz);
 }
 
-uint scPackMeta(uint accum, uint frame14, uint guideUV8) {
-    return min(accum, 1023u) | ((frame14 & 16383u) << 10u) | ((guideUV8 & 255u) << 24u);
-}
-
 // Helper: true iff world-space block coordinate is an opaque Track-1 solid full cube.
 bool scIsSolidCubeBlock(ivec3 worldBlock) {
     #ifdef STAGE_VOXEL_GRID_WRITE
@@ -134,34 +125,24 @@ bool scCellVisibleFromBase(ivec3 baseWorldBlock, ivec3 candWorldBlock, uint lod)
     return true;
 }
 
-// Single cache-line (4-slot bucket) lookup with idempotent frame-stamp touch and lock-free insert.
-bool scLookupSlot(uint key, bool allowTouch, bool allowInsert,
+bool scLookupSlot(uint key, bool requestSurface,
                   out vec3 outRad, out uint outAccum, out uint outGuideUV, out float outGuideRho) {
     outRad      = vec3(0.0);
     outAccum    = 0u;
     outGuideUV  = 0x77u;
     outGuideRho = 0.0;
 
-    uint base = scHashBucket(key) << 2u;
-    uint currF = scCurrFrame14();
+    uint base = scHashBucket(key) * SC_BUCKET_SIZE;
+    uint emptyMask = 0u;
 
-    int emptyIdx = -1;
-    int evictIdx = -1;
-    uint evictKey = 0u;
-    uint oldestAge = SC_STALE_FRAMES;
-
-    for (int i = 0; i < 4; ++i) {
-        uint slot = base + uint(i);
+    for (uint i = 0u; i < SC_BUCKET_SIZE; ++i) {
+        uint slot = base + i;
         uint k = scTable.entries[slot].key;
         if (k == key) {
             uint meta = scTable.entries[slot].meta;
             uvec2 r   = scTable.entries[slot].rad;
-            if (allowTouch) {
-                uint oldF = (meta >> 10u) & 16383u;
-                if (oldF != currF) {
-                    // Idempotent non-atomic stamp update during deferred passes (prepare3 never runs concurrently!).
-                    scTable.entries[slot].meta = (meta & 0xFF0003FFu) | (currF << 10u);
-                }
+            if (requestSurface) {
+                atomicExchange(scWork.words[slot], key);
             }
             outAccum    = meta & 1023u;
             outGuideUV  = (meta >> 24u) & 255u;
@@ -171,31 +152,16 @@ bool scLookupSlot(uint key, bool allowTouch, bool allowInsert,
             outGuideRho = saturate(bg.y);
             return outAccum > 0u;
         }
-        if (allowInsert) {
-            if (k == 0u) {
-                if (emptyIdx < 0) emptyIdx = i;
-            } else {
-                uint meta = scTable.entries[slot].meta;
-                uint age = (currF - ((meta >> 10u) & 16383u)) & 16383u;
-                if (age > oldestAge) {
-                    oldestAge = age;
-                    evictIdx  = i;
-                    evictKey  = k;
-                }
-            }
-        }
+        if (requestSurface && k == 0u) emptyMask |= 1u << i;
     }
 
-    if (allowInsert) {
-        int target = (emptyIdx >= 0) ? emptyIdx : evictIdx;
-        if (target >= 0) {
-            uint slot = base + uint(target);
-            uint expected = (emptyIdx >= 0) ? 0u : evictKey;
-            if (atomicCompSwap(scTable.entries[slot].key, expected, key) == expected) {
-                scTable.entries[slot].meta = (currF << 10u) | (0x77u << 24u);
-                scTable.entries[slot].rad  = uvec2(0u);
-            }
-        }
+    if (!requestSurface) return false;
+    // Every registering miss probes the same immutable set of empty slots in the same order.
+    while (emptyMask != 0u) {
+        uint slot = base + uint(findLSB(emptyMask));
+        uint claimed = atomicCompSwap(scWork.words[slot], 0u, key);
+        if (claimed == 0u || claimed == key) break;
+        emptyMask &= emptyMask - 1u;
     }
     return false;
 }
@@ -210,7 +176,7 @@ vec3 queryRadianceCache(vec3 worldPos, vec3 normal, uint rank, bool allowInsert)
     vec3 rad;
     uint accum, gUV;
     float gRho;
-    bool hit = scLookupSlot(key, allowInsert, allowInsert, rad, accum, gUV, gRho);
+    bool hit = scLookupSlot(key, allowInsert, rad, accum, gUV, gRho);
     if (hit && accum >= 3u) return rad;
 
     // Coarser LOD read-only fallback avoids black pop-in on newly seen 0.5m patches!
@@ -220,7 +186,7 @@ vec3 queryRadianceCache(vec3 worldPos, vec3 normal, uint rank, bool allowInsert)
         vec3 pRad;
         uint pAccum, pGUV;
         float pGRho;
-        if (scLookupSlot(scPackKey(pCell, faceIdx, pLod), false, false, pRad, pAccum, pGUV, pGRho) && pAccum >= 2u) {
+        if (scLookupSlot(scPackKey(pCell, faceIdx, pLod), false, pRad, pAccum, pGUV, pGRho) && pAccum >= 2u) {
             return hit ? mix(pRad, rad, float(accum) * (1.0 / 3.0)) : pRad;
         }
     }
@@ -251,7 +217,7 @@ vec3 queryRadianceCacheStochastic(vec3 worldPos, vec3 normal, uint rank, vec2 ra
     vec3 rad;
     uint accum, gUV;
     float gRho;
-    bool hit = scLookupSlot(key, true, true, rad, accum, gUV, gRho);
+    bool hit = scLookupSlot(key, true, rad, accum, gUV, gRho);
     if (hit && accum >= 3u) return rad;
 
     if (lod < 3u) {
@@ -260,7 +226,7 @@ vec3 queryRadianceCacheStochastic(vec3 worldPos, vec3 normal, uint rank, vec2 ra
         vec3 pRad;
         uint pAccum, pGUV;
         float pGRho;
-        if (scLookupSlot(scPackKey(pCell, faceIdx, pLod), true, true, pRad, pAccum, pGUV, pGRho) && pAccum >= 2u) {
+        if (scLookupSlot(scPackKey(pCell, faceIdx, pLod), true, pRad, pAccum, pGUV, pGRho) && pAccum >= 2u) {
             return hit ? mix(pRad, rad, float(accum) * (1.0 / 3.0)) : pRad;
         }
     }
@@ -318,7 +284,7 @@ vec4 scSampleSurfaceLod(vec3 worldPos, vec3 normal, uint faceIdx, uint lod) {
             vec3 r;
             uint accum, gUV;
             float gRho;
-            bool tapHit = scLookupSlot(scPackKey(c, faceIdx, lod), doInsert, doInsert, r, accum, gUV, gRho);
+            bool tapHit = scLookupSlot(scPackKey(c, faceIdx, lod), doInsert, r, accum, gUV, gRho);
             if (tapHit) {
                 float w = bw * smoothstep(0.0, 6.0, float(accum));
                 sumRad += r * w;
@@ -328,7 +294,7 @@ vec4 scSampleSurfaceLod(vec3 worldPos, vec3 normal, uint faceIdx, uint lod) {
                 vec3 pr;
                 uint pAccum, pGUV;
                 float pGRho;
-                if (scLookupSlot(scPackKey(pc, faceIdx, lod + 1u), false, false, pr, pAccum, pGUV, pGRho)) {
+                if (scLookupSlot(scPackKey(pc, faceIdx, lod + 1u), false, pr, pAccum, pGUV, pGRho)) {
                     float w = bw * 0.6 * smoothstep(0.0, 6.0, float(pAccum));
                     sumRad += pr * w;
                     sumW   += w;
@@ -393,7 +359,7 @@ bool queryRCPathGuide(vec3 worldPos, vec3 normal, bool registerSurface, vec2 jit
     vec3 rad;
     uint accum, gUV;
     float gRho;
-    bool hit = scLookupSlot(key, registerSurface, registerSurface, rad, accum, gUV, gRho);
+    bool hit = scLookupSlot(key, registerSurface, rad, accum, gUV, gRho);
     if (hit && accum >= 10u && gRho > 0.14) {
         float conf = saturate((float(accum) - 6.0) / 24.0);
         float rho  = clamp(gRho * conf, 0.0, 0.85);
