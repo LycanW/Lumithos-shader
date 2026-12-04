@@ -97,9 +97,12 @@ uniform sampler2D  colortex15; // blocks_s specular atlas
     uniform sampler2D atmoSkyTex;
 #endif
 
-// ---- Volumetric Cloud Resources (uses free colortex10..11 slots; zero extra custom images) ----
+// ---- Volumetric cloud resources ----
 #ifdef VOLUMETRIC_CLOUDS
-#ifdef STAGE_CLOUD_NOISE_WRITE
+const ivec2 CLOUD_SKY_RES = ivec2(128, 64);
+#ifdef STAGE_NUBIS_WEATHER_WRITE
+    layout(rg16f) uniform writeonly image2D colorimg11;
+#elif defined(STAGE_CLOUD_NOISE_WRITE)
     layout(rgba8) uniform writeonly image2D colorimg11;
 #else
     uniform sampler2D colortex11; // Periodic cloud atlas

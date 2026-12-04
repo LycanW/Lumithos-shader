@@ -1,13 +1,10 @@
 #ifndef LIB_NUBIS_LOW_CLOUDS_GLSL
 #define LIB_NUBIS_LOW_CLOUDS_GLSL
 
-#include "/lib/NubisLowPreset.glsl"
+#include "/lib/NubisDomain.glsl"
 
 uniform sampler2D nubisVerticalLut;
 
-const float nubisPlanetGroundY = ATMO_SEA_LEVEL_Y - ATMO_SEA_LEVEL_KM / ATMO_KM_PER_BLOCK;
-const float nubisRadiusAtWorldZero = ATMO_BOTTOM_R / ATMO_KM_PER_BLOCK - nubisPlanetGroundY;
-const float nubisTraceDistance = 80000.0;
 const float nubisShadowExtent = 4096.0;
 // Beer–Lambert extinction per meter at unit cloud density.
 const float nubisExtinction = 0.012;
@@ -15,7 +12,7 @@ const float nubisScatterMinT = 0.009;
 const float nubisTraceMinT = 1e-5;
 const vec2 nubisAltitudes = vec2(nubisBaseHeight, nubisBaseHeight + nubisMaxThickness);
 const vec4 nubisClear = vec4(0.0, 0.0, 0.0, 1.0);
-const int nubisViewSteps = 80;
+const int nubisViewSteps = 112;
 
 vec3 nubisCamera() {
     return vec3(0.0, cameraPosition.y, 0.0);
@@ -128,10 +125,10 @@ float nubisLattice(ivec3 cell, uint seed) {
     return float(nubisHash(cell, seed)) * (1.0 / 4294967295.0);
 }
 
-float nubisNoise2(vec2 p, float scale, uint seed) {
-    vec2 latticePosition = p / scale;
-    ivec2 cell = ivec2(floor(latticePosition));
-    vec2 f = fract(latticePosition);
+float nubisNoise2(int layer, vec2 position, uint seed) {
+    vec2 p = nubisLocalGrid(layer, position);
+    ivec2 cell = nubisOrigin[layer].cell + ivec2(floor(p));
+    vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
     float a = mix(nubisLattice(ivec3(cell.x, 0, cell.y), seed),
                   nubisLattice(ivec3(cell.x + 1, 0, cell.y), seed), u.x);
@@ -140,10 +137,12 @@ float nubisNoise2(vec2 p, float scale, uint seed) {
     return mix(a, b, u.y);
 }
 
-float nubisNoise3(vec3 p, float scale, uint seed) {
-    vec3 latticePosition = p / scale;
-    ivec3 cell = ivec3(floor(latticePosition));
-    vec3 f = fract(latticePosition);
+float nubisNoise3(int layer, vec2 position, float latticeY, uint seed) {
+    vec2 xz = nubisLocalGrid(layer, position);
+    vec3 p = vec3(xz.x, latticeY, xz.y);
+    ivec3 cell = ivec3(floor(p));
+    cell.xz += nubisOrigin[layer].cell;
+    vec3 f = fract(p);
     vec3 u = f * f * (3.0 - 2.0 * f);
     float a = mix(nubisLattice(cell, seed), nubisLattice(cell + ivec3(1, 0, 0), seed), u.x);
     float b = mix(nubisLattice(cell + ivec3(0, 1, 0), seed), nubisLattice(cell + ivec3(1, 1, 0), seed), u.x);
@@ -162,8 +161,9 @@ float nubisGradient2(ivec2 cell, vec2 delta, uint seed) {
     return dot(vec2(signX, signZ), delta) * 0.7071067812;
 }
 
-float nubisPerlin2(vec2 p, uint seed) {
-    ivec2 cell = ivec2(floor(p));
+float nubisPerlin2(int layer, vec2 position, vec2 warp, uint seed) {
+    vec2 p = nubisLocalGrid(layer, position) + warp;
+    ivec2 cell = nubisOrigin[layer].cell + ivec2(floor(p));
     vec2 f = fract(p);
     vec2 t = f * f * f * (f * (6.0 * f - 15.0) + 10.0);
     float a = mix(nubisGradient2(cell, f, seed),
@@ -173,8 +173,9 @@ float nubisPerlin2(vec2 p, uint seed) {
     return saturate(0.5 + 0.72 * mix(a, b, t.y));
 }
 
-float nubisWorleyDistance2(vec2 p, uint seed) {
-    ivec2 cell = ivec2(floor(p));
+float nubisWorleyDistance2(int layer, vec2 position, vec2 warp, uint seed) {
+    vec2 p = nubisLocalGrid(layer, position) + warp;
+    ivec2 cell = nubisOrigin[layer].cell + ivec2(floor(p));
     vec2 f = fract(p);
     float nearest = 1.0;
     for (int z = -1; z <= 1; ++z) {
@@ -192,30 +193,45 @@ float nubisWorleyDistance2(vec2 p, uint seed) {
 }
 
 float nubisCloudFootprint(vec2 p, uint seed) {
-    vec2 warp = vec2(nubisPerlin2(0.54 * p, seed + 301u),
-                     nubisPerlin2(0.54 * vec2(-p.y, p.x), seed + 311u)) - 0.5;
-    vec2 q = p + 0.20 * warp;
-    float perlin = 0.73 * nubisPerlin2(q, seed + 337u)
-                 + 0.27 * nubisPerlin2(1.83 * vec2(q.y, -q.x), seed + 353u);
+    vec2 warp = 0.20 * (vec2(nubisPerlin2(nubisFootprintWarpXGrid, p, vec2(0.0), seed + 301u),
+                             nubisPerlin2(nubisFootprintWarpZGrid, p, vec2(0.0), seed + 311u)) - 0.5);
+    float perlin = 0.73 * nubisPerlin2(nubisFootprintMainGrid, p, warp, seed + 337u)
+                 + 0.27 * nubisPerlin2(nubisFootprintFineGrid, p, -1.83 * nubisQuarterTurn * warp, seed + 353u);
     float connected = smoothstep(0.25, 0.78, perlin);
     if (nubisCloudBreakup == 0.0) return connected;
 
-    float distance = nubisWorleyDistance2(vec2(0.91, 1.06) * q, seed + 431u);
+    float distance = nubisWorleyDistance2(nubisFootprintCellsGrid, p, vec2(0.91, 1.06) * warp, seed + 431u);
     float threshold = 0.55 * smoothstep(0.14, 0.78, distance);
     float remapped = saturate((perlin - threshold) / (1.0 - threshold));
     return mix(connected, smoothstep(0.08, 0.70, remapped), nubisCloudBreakup);
 }
 
-vec3 nubisWeather(vec2 xz) {
-    const float weatherRatio = nubisWeatherScale / 21000.0;
-    vec2 warp = vec2(nubisNoise2(xz, 18000.0 * weatherRatio, nubisSeed + 17u),
-                     nubisNoise2(vec2(xz.y, -xz.x), 18000.0 * weatherRatio, nubisSeed + 89u)) - 0.5;
-    vec2 p = xz + (4400.0 * weatherRatio) * warp;
-    float regional = nubisNoise2(p, nubisWeatherScale, nubisSeed + 151u);
-    vec2 rotated = vec2(0.84 * p.x - 0.54 * p.y, 0.54 * p.x + 0.84 * p.y);
-    float footprint = nubisCloudFootprint(rotated / nubisFootprintScale, nubisSeed);
+vec2 nubisWeatherAt(vec2 xz) {
+    vec2 warp = vec2(nubisNoise2(nubisWeatherWarpXGrid, xz, nubisSeed + 17u), nubisNoise2(nubisWeatherWarpZGrid, xz, nubisSeed + 89u)) - 0.5;
+    vec2 p = xz + (4400.0 * nubisWeatherRatio) * warp;
+    float regional = nubisNoise2(nubisRegionalCoverageGrid, p, nubisSeed + 151u);
+    float footprint = nubisCloudFootprint(p, nubisSeed);
     float coverage = smoothstep(0.30, 0.73, 0.53 * regional + 0.47 * footprint + nubisCoverageBias);
-    float type = saturate(nubisNoise2(p, 10000.0 * weatherRatio, nubisSeed + 383u) + nubisTypeBias);
+    float type = saturate(nubisNoise2(nubisWeatherTypeGrid, p, nubisSeed + 383u) + nubisTypeBias);
+    return vec2(coverage, type);
+}
+
+#ifndef STAGE_NUBIS_WEATHER_WRITE
+vec2 nubisSampleWeather(vec2 xz) {
+    vec2 grid = xz / nubisWeatherSpacing + nubisWeatherFraction;
+    float edge = max(abs(grid.x + 0.5), abs(grid.y + 0.5));
+    float outer = float(nubisWeatherSide / 2) - 0.5;
+    if (edge >= outer) return nubisWeatherAt(xz);
+    ivec2 cell = (nubisWeatherCenter + ivec2(floor(grid))) & (nubisWeatherSide - 1);
+    vec2 uv = (vec2(cell) + fract(grid) + 0.5) / float(nubisWeatherSide + 1);
+    vec2 weather = textureLod(colortex11, uv, 0.0).rg;
+    if (edge > outer - 1.0) weather = mix(weather, nubisWeatherAt(xz), edge - (outer - 1.0));
+    return weather;
+}
+
+vec3 nubisWeather(vec2 xz) {
+    vec2 weather = nubisSampleWeather(xz);
+    float coverage = weather.x, type = weather.y;
     float thickness = nubisMaxThickness * mix(0.21, 1.0, 0.65 * coverage + 0.35 * type);
     return vec3(coverage, type, thickness);
 }
@@ -232,10 +248,8 @@ float nubisVertical(float height, float type) {
     return mix(a, b, f.y);
 }
 
-float nubisDensity(vec3 position, bool erode) {
-    float seconds = cloudWorldSeconds();
-    vec2 worldXZ = vec2(cameraPositionInt.xz) + cameraPositionFract.xz;
-    vec2 xz = position.xz + (worldXZ - seconds * nubisWindVelocity);
+float nubisDensity(vec3 position) {
+    vec2 xz = position.xz;
     float y = nubisAltitude(position);
     vec3 weather = nubisWeather(xz);
     float height = (y - nubisBaseHeight) / weather.z;
@@ -243,19 +257,15 @@ float nubisDensity(vec3 position, bool erode) {
     float vertical = nubisVertical(height, weather.y);
     if (vertical <= 0.0) return 0.0;
 
-    // Move the body and erosion through the weather field at slightly different velocities.
-    vec2 bodyXZ = xz + vec2(0.29, -0.13) * y - seconds * vec2(0.8, -0.4);
-    float sx = bodyXZ.x, sz = bodyXZ.y;
-    float body = 0.57 * nubisNoise3(vec3(sx, y, sz), nubisBodyScale, nubisSeed + 433u)
-               + 0.29 * nubisNoise3(vec3(sz, 1.3 * y, -sx), nubisBodyScale * (530.0 / 1050.0), nubisSeed + 574u)
-               + 0.14 * nubisNoise3(vec3(0.70 * sx - 0.71 * sz, y, 0.71 * sx + 0.70 * sz),
-                                   nubisBodyScale * (265.0 / 1050.0), nubisSeed + 679u);
+    vec2 sheared = xz + vec2(0.29, -0.13) * y;
+    float body = 0.57 * nubisNoise3(nubisBodyMainGrid, sheared, y / nubisBodyScale, nubisSeed + 433u)
+               + 0.29 * nubisNoise3(nubisBodyMidGrid, sheared, 1.3 * y / (nubisBodyScale * (530.0 / 1050.0)), nubisSeed + 574u)
+               + 0.14 * nubisNoise3(nubisBodyFineGrid, sheared, y / nubisBodyFineScale, nubisSeed + 679u);
     float shape = saturate((body - (1.0 - weather.x)) / max(weather.x, 1e-5)) * vertical;
-    if (!erode || shape <= 0.0) return shape;
+    if (shape <= 0.0) return 0.0;
 
-    vec2 detailXZ = bodyXZ - seconds * vec2(-0.35, 1.35);
-    float detail = 0.66 * nubisNoise3(vec3(detailXZ.x, y, detailXZ.y), nubisDetailScale, nubisSeed + 791u)
-                 + 0.34 * nubisNoise3(vec3(-detailXZ.y, y, detailXZ.x), nubisDetailScale * (70.0 / 155.0), nubisSeed + 857u);
+    float detail = 0.66 * nubisNoise3(nubisErosionMainGrid, sheared, y / nubisDetailScale, nubisSeed + 791u)
+                 + 0.34 * nubisNoise3(nubisErosionFineGrid, sheared, y / (nubisDetailScale * (70.0 / 155.0)), nubisSeed + 857u);
     float erosion = nubisErosionStrength * detail * (1.0 - shape);
     return saturate((shape - erosion) / (1.0 - erosion));
 }
@@ -264,21 +274,25 @@ float nubisDistanceFade(float distance) {
     return 1.0 - smoothstep(55000.0, nubisTraceDistance, distance);
 }
 
-float nubisLightDepth(vec3 position, vec3 lightDir) {
+int nubisLightInterval(vec3 position, vec3 lightDir, out float width) {
     vec2 roots;
-    if (!nubisSphereRoots(position, lightDir, nubisAltitudes.y, roots)) return 0.0;
+    width = 0.0;
+    if (!nubisSphereRoots(position, lightDir, nubisAltitudes.y, roots)) return 0;
     float end = min(roots.y, nubisTraceDistance);
+    int steps = max(1, int(ceil(end / min(nubisDetailScale, 0.5 * nubisBodyFineScale))));
+    width = end / float(steps);
+    return steps;
+}
 
-    // Resolve nearby occluders while integrating the whole remaining cloud column.
-    vec4 boundaries = vec4(min(vec3(135.0, 445.0, 1095.0), end * vec3(0.10, 0.30, 0.60)), end);
-    vec4 starts = vec4(0.0, boundaries.xyz);
-    vec4 widths = boundaries - starts;
-    vec4 midpoints = (starts + boundaries) * 0.5;
-    float depth = 0.0;
-    for (int i = 0; i < 4; ++i) {
-        depth += nubisDensity(position + lightDir * midpoints[i], false) * widths[i];
+// The scalar path visits all taps. Cooperating lanes visit disjoint subsets of the same taps.
+float nubisLightDepth(vec3 position, vec3 lightDir, int firstTap, int stride) {
+    float width;
+    int steps = nubisLightInterval(position, lightDir, width);
+    float sum = 0.0;
+    for (int i = firstTap; i < steps; i += stride) {
+        sum += nubisDensity(position + lightDir * ((float(i) + 0.5) * width));
     }
-    return depth * nubisExtinction;
+    return sum * (width * nubisExtinction);
 }
 
 float nubisPhase(float cosine, float g) {
@@ -294,39 +308,65 @@ float nubisJitter(ivec2 pixel) {
     #endif
 }
 
+struct NubisMarchGrid {
+    int steps;
+    float ratio;
+};
+const float nubisGrowthDistance = 22222.2222;
+
+NubisMarchGrid nubisMarchGrid(vec2 span, int cap) {
+    int steps = clamp(int(ceil((span.y - span.x) / ((54.0 + 0.003 * span.x) * (80.0 / float(nubisViewSteps))))), 1, cap);
+    float ratio = pow((nubisGrowthDistance + span.y) / (nubisGrowthDistance + span.x), 1.0 / float(steps));
+    return NubisMarchGrid(steps, ratio);
+}
+
+vec2 nubisViewSample(vec3 origin, vec3 ray, vec2 span, NubisMarchGrid grid, int i, float jitter) {
+    float along = (nubisGrowthDistance + span.x) * pow(grid.ratio, float(i));
+    float start = along - nubisGrowthDistance;
+    float width = i == grid.steps - 1 ? max(span.y - start, 0.0) : along * (grid.ratio - 1.0);
+    float t = start + mix(0.20, 0.80, jitter) * width;
+    float density = nubisDensity(origin + ray * t);
+    float segmentT = density <= 0.0001 ? 1.0 : exp(-density * nubisExtinction * nubisDistanceFade(t) * width);
+    return vec2(t, segmentT);
+}
+
+float nubisViewPhase(vec3 ray, vec3 lightDir) {
+    float cosine = dot(ray, lightDir);
+    return mix(nubisPhase(cosine, -0.22), nubisPhase(cosine, 0.62), 0.74);
+}
+
+vec2 nubisScattering(float phase, float depth) {
+    return vec2(phase * exp(-depth) + 0.09 * exp(-0.24 * depth),
+                mix(0.38, 1.05, exp(-0.32 * depth)));
+}
+
+vec4 nubisRadiance(vec3 origin, vec3 ray, float meanDistance, float transmittance, vec2 scatter) {
+    vec3 solar = nubisDirect(origin + ray * meanDistance, getShadowLightDir());
+    vec3 ambient = evalSkyAtmosphere(vec3(0.0, 1.0, 0.0), false);
+    vec3 aerialT = nubisAerialTransmittance(origin, ray, meanDistance);
+    return vec4(mix(evalSkyAtmosphere(ray, false) * (1.0 - transmittance),
+                    solar * scatter.x + ambient * scatter.y, aerialT), transmittance);
+}
+
 vec4 nubisMarch(vec3 origin, vec3 ray, vec2 span, int stepCap, float jitter) {
-    float lengthInCloud = span.y - span.x;
-    if (lengthInCloud <= 0.0) return nubisClear;
-    int steps = clamp(int(ceil(lengthInCloud / (54.0 + 0.003 * span.x))), 1, stepCap);
-    // Sample more densely near the camera while covering the entire span.
-    const float growthDistance = 22222.2222;
-    float ratio = pow((growthDistance + span.y) / (growthDistance + span.x), 1.0 / float(steps));
-    float width = (growthDistance + span.x) * (ratio - 1.0);
-    float distance = span.x;
+    if (span.y <= span.x) return nubisClear;
+    NubisMarchGrid grid = nubisMarchGrid(span, stepCap);
     float transmittance = 1.0;
     float meanDistance = 0.0;
     float litOpacity = 0.0;
     vec2 scatter = vec2(0.0);
     vec3 lightDir = getShadowLightDir();
-    float phase = mix(nubisPhase(dot(ray, lightDir), -0.22), nubisPhase(dot(ray, lightDir), 0.62), 0.74);
-    for (int i = 0; i < steps; ++i) {
-        float stepWidth = i == steps - 1 ? max(span.y - distance, 0.0) : width;
-        float t = distance + mix(0.20, 0.80, jitter) * stepWidth;
-        distance += stepWidth;
-        width *= ratio;
-        vec3 position = origin + ray * t;
-        float density = nubisDensity(position, true);
-        if (density <= 0.0001) continue;
-
-        float segmentT = exp(-density * nubisExtinction * nubisDistanceFade(t) * stepWidth);
+    float phase = nubisViewPhase(ray, lightDir);
+    for (int i = 0; i < grid.steps; ++i) {
+        vec2 sampleData = nubisViewSample(origin, ray, span, grid, i, jitter);
+        float t = sampleData.x, segmentT = sampleData.y;
+        if (segmentT >= 1.0) continue;
         // The background can contain a bright solar disc. Keep integrating extinction
         // after local in-scattering becomes negligible.
         if (transmittance > nubisScatterMinT) {
             float weight = transmittance * (1.0 - segmentT);
-            float lightDepth = nubisLightDepth(position, lightDir);
-            float sunScatter = phase * exp(-lightDepth) + 0.09 * exp(-0.24 * lightDepth);
-            float skyScatter = mix(0.38, 1.05, exp(-0.32 * lightDepth));
-            scatter += vec2(sunScatter, skyScatter) * weight;
+            float lightDepth = nubisLightDepth(origin + ray * t, lightDir, 0, 1);
+            scatter += nubisScattering(phase, lightDepth) * weight;
             meanDistance += t * weight;
             litOpacity += weight;
         }
@@ -336,14 +376,7 @@ vec4 nubisMarch(vec3 origin, vec3 ray, vec2 span, int stepCap, float jitter) {
     float opacity = 1.0 - transmittance;
     if (opacity <= 1e-5) return nubisClear;
 
-    meanDistance /= litOpacity;
-    vec3 center = origin + ray * meanDistance;
-    vec3 solar = nubisDirect(center, lightDir);
-    vec3 ambient = evalSkyAtmosphere(vec3(0.0, 1.0, 0.0), false);
-    vec3 radiance = solar * scatter.x + ambient * scatter.y;
-    vec3 aerialT = nubisAerialTransmittance(origin, ray, meanDistance);
-    radiance = mix(evalSkyAtmosphere(ray, false) * opacity, radiance, aerialT);
-    return vec4(radiance, transmittance);
+    return nubisRadiance(origin, ray, meanDistance / litOpacity, transmittance, scatter);
 }
 
 vec4 nubisTraceSpans(vec3 origin, vec3 ray, vec2 first, vec2 second, int steps, float jitter) {
@@ -367,7 +400,7 @@ float nubisShadowDepth(vec3 origin, vec3 sun, vec2 span) {
     float depth = 0.0;
     for (int i = 0; i < steps; ++i) {
         float t = span.x + (float(i) + 0.5) * width;
-        depth += nubisDensity(origin + sun * t, true) * nubisDistanceFade(t);
+        depth += nubisDensity(origin + sun * t) * nubisDistanceFade(t);
     }
     return nubisExtinction * width * depth;
 }
@@ -396,5 +429,7 @@ float evalCloudShadow(vec3 worldPos, vec3 lightDir) {
     #endif
 }
 #endif
+
+#endif // STAGE_NUBIS_WEATHER_WRITE
 
 #endif

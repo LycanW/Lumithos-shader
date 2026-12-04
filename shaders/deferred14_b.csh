@@ -1,32 +1,26 @@
 #version 430 compatibility
-
 #include "/lib/Clouds.glsl"
 #include "/lib/ScreenCloudTiles.glsl"
-
-layout(local_size_x = CLOUD_TILE_SIZE, local_size_y = CLOUD_TILE_SIZE) in;
-
+layout(local_size_x = 8, local_size_y = 8) in;
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
-layout(rgba16f) uniform writeonly image2D scratchImg;
+#include "/lib/NubisGroup.glsl"
 #endif
-
 void main() {
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
-    uint index = gl_WorkGroupID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x;
-    if (index >= cloudTiles.count) return;
-    uint lane = gl_LocalInvocationIndex;
-    uint mask = cloudTiles.data[3u * index + 1u + lane / 32u];
-    if ((mask & (1u << (lane % 32u))) == 0u) return;
-
-    uint tile = cloudTiles.data[3u * index];
-    uint rowWidth = (uint(renderRes().x) + uint(2 * CLOUD_TILE_SIZE - 1)) / uint(2 * CLOUD_TILE_SIZE);
-    ivec2 px = ivec2(tile % rowWidth, tile / rowWidth) * CLOUD_TILE_SIZE + ivec2(gl_LocalInvocationID.xy);
-    // The composite interpolates on a uniform two-pixel grid, including the last partial tile.
-    vec2 center = vec2(px * 2 + 1);
-    vec3 ray = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(center * texelSize(), 1.0)));
-    vec3 origin = nubisCamera();
-    vec2 first, second;
-    nubisViewSpans(origin, ray, nubisTraceDistance, first, second);
-    vec4 cloud = nubisTraceSpans(origin, ray, first, second, nubisViewSteps, nubisJitter(px));
-    imageStore(scratchImg, px, cloud);
+    uint page = cloudTiles.words[cloudJobSlot(gl_WorkGroupID.y)];
+    uint site = gl_WorkGroupID.x;
+    ivec2 local = ivec2(site % uint(cloudStoredSide), site / uint(cloudStoredSide));
+    ivec2 p = cloudPageSide * ivec2(page % uint(cloudPageGrid.x), page / uint(cloudPageGrid.x)) + local - cloudBorder;
+    p = ivec2((p.x + cloudChartSize.x) % cloudChartSize.x, clamp(p.y, 0, cloudChartSize.y-1));
+    vec2 uv = (vec2(p) + vec2(0.5, 0.0)) / vec2(cloudChartSize.x, cloudChartSize.y - 1);
+    vec3 ray = cloudDomeUVToDir(uv);
+    float distance;
+    vec4 cloud = nubisGroupTrace(ray, nubisViewSteps, stbn2D(p, 0, 3u).x, distance);
+    if (gl_LocalInvocationIndex == 0u) {
+        uint i = cloudFieldWord(page, local);
+        cloudTiles.words[i] = packHalf2x16(cloud.rg);
+        cloudTiles.words[i + 1u] = packHalf2x16(cloud.ba);
+        cloudTiles.words[i + 2u] = floatBitsToUint(distance);
+    }
     #endif
 }

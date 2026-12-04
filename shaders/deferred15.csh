@@ -10,15 +10,16 @@ layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
 #include "/lib/ScreenCloud.glsl"
 
-vec4 sampleCloudRadiance(ivec2 px, ivec2 res) {
-    ivec2 limit = (res + 1) / 2 - 1;
-    vec2 grid = clamp((vec2(px) - 0.5) * 0.5, vec2(0.0), vec2(limit));
-    ivec2 p0 = ivec2(grid);
-    vec2 f = fract(grid);
-    // Zero-weight taps can point to half-resolution samples that were not dispatched.
-    ivec2 p1 = min(p0 + ivec2(greaterThan(f, vec2(0.0))), limit);
-    vec4 a = mix(texelFetch(scratchTex, p0, 0), texelFetch(scratchTex, ivec2(p1.x, p0.y), 0), f.x);
-    vec4 b = mix(texelFetch(scratchTex, ivec2(p0.x, p1.y), 0), texelFetch(scratchTex, p1, 0), f.x);
+vec4 sampleCloudRadiance(ivec2 px, vec2 offset) {
+    vec2 local;
+    uint page = cloudPage(cloudChartPoint(screenCloudRay(px)), local);
+    if (cloudTiles.words[cloudCaptureSlot(page)] != uint(frameCounter) + 1u) local += offset;
+    // The offset is carried in an FP16 target; a rounded edge still belongs to this page.
+    local = clamp(local, vec2(0.0), vec2(cloudStoredSide - 1));
+    ivec2 p = ivec2(local), next = min(p + 1, ivec2(cloudStoredSide - 1));
+    vec2 f = fract(local);
+    vec4 a = mix(cloudFieldFetch(page, p), cloudFieldFetch(page, ivec2(next.x, p.y)), f.x);
+    vec4 b = mix(cloudFieldFetch(page, ivec2(p.x, next.y)), cloudFieldFetch(page, next), f.x);
     return mix(a, b, f.y);
 }
 #endif
@@ -29,8 +30,9 @@ void main() {
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(px, res))) return;
 
-    uint route = uint(texelFetch(scratchTex, px + ivec2(res.x, 0), 0).r);
+    vec3 request = texelFetch(scratchTex, px + ivec2(res.x, 0), 0).rgb;
+    uint route = uint(request.x);
     if (route == cloudNoSample) return;
-    compositeScreenCloud(px, sampleCloudRadiance(px, res), route == cloudOverSky);
+    compositeScreenCloud(px, sampleCloudRadiance(px, request.yz), route == cloudOverSky);
     #endif
 }
