@@ -31,18 +31,19 @@ vec2 traceBlockParallax(sampler2D heightMap, vec2 uv, vec2 uvDx, vec2 uvDy,
     if (planeArea2 <= 1e-22) return uv;
     vec3 viewDir = normalize(-viewPos);
     float cosine = abs(dot(planeNormal, viewDir)) * inversesqrt(planeArea2);
-    float angleFade = smoothstep(0.07, 0.25, cosine);
-    if (angleFade <= 0.0) return uv;
     vec3 basisX = cross(posDy, planeNormal) / planeArea2;
     vec3 basisY = cross(planeNormal, posDx) / planeArea2;
     vec2 uvBasis = vec2(dot(basisX, viewDir), dot(basisY, viewDir));
+    // Per-pixel angle fading makes a nearby flat floor appear shallower at the
+    // sides of the screen. Limit grazing rays by footprint and travel instead.
     vec2 rayStep = -(uvDx * uvBasis.x + uvDy * uvBasis.y) * atlasPixels *
-        (BLOCK_PARALLAX_DEPTH * screenFade * angleFade / cosine);
+        (BLOCK_PARALLAX_DEPTH * screenFade / max(cosine, 1e-3));
 
     // Bound the number of crossed texels even on high-resolution material packs.
     const int MAX_CELLS = 80;
     float travel = abs(rayStep.x) + abs(rayStep.y);
-    rayStep *= min(1.0, (float(MAX_CELLS) - 2.0) / max(travel, 1e-8));
+    float travelScale = min(1.0, (float(MAX_CELLS) - 2.0) / max(travel, 1e-8));
+    rayStep *= travelScale;
 
     ivec2 direction = ivec2(sign(rayStep));
     vec2 depthPerTexel = 1.0 / max(abs(rayStep), vec2(1e-8));
@@ -65,7 +66,7 @@ vec2 traceBlockParallax(sampler2D heightMap, vec2 uv, vec2 uvDx, vec2 uvDy,
             if (wallHit) {
                 vec2 wall = -vec2(enteredThrough);
                 wallNormalView = normalize(basisX * dot(wall, uvDx) + basisY * dot(wall, uvDy))
-                    * (screenFade * angleFade);
+                    * (screenFade * travelScale);
             }
             return clamp(vec2(hitTexel) + hitSubTexel, vec2(tileMin) + 0.5, vec2(tileMax) - 0.5) / atlasPixels;
         }
