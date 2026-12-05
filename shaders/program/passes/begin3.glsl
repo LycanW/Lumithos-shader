@@ -53,15 +53,21 @@ void main() {
     float camR = atmoCameraRadius();
     vec3 pos = vec3(0.0, camR, 0.0);
 
-    // Clamp below-horizon integration smoothly to the horizon tangent (no hard planetary ground-sphere
-    // dark cutoff band below y = 0!) so chunk edges and floating worlds blend seamlessly into the sky.
-    vec3 traceDir = (rayDir.y < 0.0) ? normalize(vec3(rayDir.x, 0.0, rayDir.z)) : rayDir;
-    float tMax = atmoRaySphereDist3D(pos, traceDir, ATMO_TOP_R);
+    // The depth buffer supplies the terrain silhouette. Below the astronomical
+    // horizon, continue the sky optical path instead of reusing one tangent
+    // sample for every downward direction. Keep the true scattering angle so
+    // this continuation never mirrors the sun or moon's forward-scatter halo.
+    float mu = atmoSkyMu(camR, rayDir.y);
+    vec2 azimuth = length(rayDir.xz) > 1e-6 ? normalize(rayDir.xz) : vec2(1.0, 0.0);
+    vec2 horizontal = azimuth * sqrt(max(1.0 - mu*mu, 0.0));
+    vec3 traceDir = vec3(horizontal.x, mu, horizontal.y);
+    vec2 air = atmoAirInterval(camR, mu);
+    float tMax = air.y - air.x;
 
     vec3 skyLum = vec3(0.0);
     if (tMax > 0.0) {
-        float cosSun  = dot(traceDir, sunDir);
-        float cosMoon = dot(traceDir, moonDir);
+        float cosSun  = dot(rayDir, sunDir);
+        float cosMoon = dot(rayDir, moonDir);
         float pR_sun  = atmoRayleighPhase(cosSun);
         float pM_sun  = atmoMiePhase(cosSun, rainStrength);
         float pR_moon = atmoRayleighPhase(cosMoon);
@@ -79,7 +85,7 @@ void main() {
             float tMid = 0.5 * (prevT + t1);
             prevT = t1;
 
-            vec3 p = pos + traceDir * tMid;
+            vec3 p = pos + traceDir * (air.x + tMid);
             float ri = length(p);
             vec3 up = p / max(ri, 1e-4);
 
@@ -117,11 +123,11 @@ void main() {
         // Subtle dark-sky airglow floor at midnight so deep moonless skies stay naturally luminous (never 0.000).
         float zenithFactor = saturate(rayDir.y * 0.5 + 0.5);
         vec3 airglow = mix(vec3(0.0045, 0.0070, 0.0135), vec3(0.0020, 0.0038, 0.0095), zenithFactor);
-        skyLum += airglow * throughput;
+        skyLum += airglow * throughput * (1.0 - smoothstep(1.0, 80.0, camR - ATMO_BOTTOM_R));
 
         // Gentle soft darkening only when looking far downward into the void (zero seam at horizon!).
         if (rayDir.y < 0.0) {
-            skyLum *= mix(1.0, 0.50, smoothstep(0.0, -0.85, rayDir.y));
+            skyLum *= mix(1.0, 0.50, smoothstep(0.0, 0.85, -rayDir.y));
         }
     }
 
@@ -132,7 +138,8 @@ void main() {
         vec3 overcastHoriz  = mix(vec3(0.010, 0.014, 0.020), vec3(0.28, 0.31, 0.36), dayFactor);
         float h = pow(1.0 - saturate(rayDir.y), 3.0);
         vec3 overcast = mix(overcastZenith, overcastHoriz, h);
-        skyLum = mix(skyLum, overcast, rainStrength * 0.62);
+        float localWeather = 1.0 - smoothstep(1.0, 12.0, camR - ATMO_BOTTOM_R);
+        skyLum = mix(skyLum, overcast, rainStrength * 0.62 * localWeather);
     }
 
     skyLum = max(skyLum, vec3(0.0));

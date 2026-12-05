@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="https://github.com/LycanW/Lumithos-shader/archive/refs/heads/main.zip"><strong>下载开发版 ZIP</strong></a>
+  · <a href="#特色亮点">特色</a>
   · <a href="#安装方法">安装</a>
   · <a href="#运行要求">运行要求</a>
   · <a href="#性能参考">性能参考</a>
@@ -26,20 +27,44 @@
 </p>
 
 > [!TIP]
-> **优先推荐 Vulkan。** 项目实测已确认 Lumithos 能在支持 Vulkan 的 Iris 版本上成功运行，且相比 OpenGL 运行更流畅。具体表现仍取决于硬件、驱动和设置。
+> **优先推荐 Vulkan。** 项目实测已确认 Lumithos 能在支持 Vulkan 的 Iris 版本上成功运行，且相比 OpenGL 运行更流畅。
 
-## 画面特色
+## 特色亮点
 
 Lumithos 关注光线如何照亮你的建筑：发光方块照亮周围空间，表面的颜色通过光线反弹影响邻近物体，而反射中的建筑也不再只有完整方块的轮廓。
 
-| 特色 | 游戏中的效果 |
+### 不止完整方块的反射
+
+楼梯、台阶、栅栏和火把在反射中保留模型轮廓，附近的实体也能入镜。反射既会利用屏幕信息，也会追踪场景几何。
+
+### 两种不同造型的体积云
+
+Nubis 风格低云可以形成连片云带或分散云群，并调整云型、厚度与侵蚀细节。方块云则保留 Minecraft 的块状风格，用圆润的体积边缘和柔和轮廓表现云气。
+
+### 主世界程序化银河
+
+环绕天空的银盘、偏暖的银心、遮挡星光的暗尘和密集星群共同组成夜空银河。它不是一张天空盒贴图，而是由着色器程序生成，并随世界时间旋转。
+
+### 沿裂隙爆发的末地星云
+
+紫蓝色云团与暗尘构成一片相连的星云。末地闪光发生时，原有裂隙迸发亮光，并形成集中的爆发核心。
+
+### 保留像素轮廓的方块视差
+
+搭配高度贴图资源包，不透明方块表面可以通过视差呈现像素化凹槽与侧壁。从斜角观察时，看到的不只是法线贴图带来的明暗变化，还有表面的深度。
+
+<details>
+<summary>其他支持的功能</summary>
+
+| 类别 | 功能 |
 | --- | --- |
-| **彩色光照与光线反弹** | 间接光照和方块光源采样，为室内与背光角落带来更丰富的色彩。 |
-| **不止完整方块的反射** | 楼梯、台阶、栅栏、火把及其他被捕获的模型，在反射中保留实际形状。附近的实体也可以出现在反射中。 |
-| **体积云与天空** | 可选择 Nubis 风格低云或方块云，支持云层反射和可选云影；大气雾让远景更有层次。 |
-| **水体与半透明效果** | 动态水波、折射、水底光斑，以及穿过染色玻璃的彩色光线。 |
-| **精细材质** | 支持 LabPBR 1.3 资源包中的金属、粗糙度、法线和自发光信息，并通过高度贴图表现不透明方块表面的凹凸。 |
-| **画质与相机控制** | FSR 3.1 抗锯齿与超分辨率、可调锐化、辉光、自动曝光、白平衡，以及四种色调映射。 |
+| **光照** | 彩色间接光照、方块光源采样，以及染色玻璃的透光染色。 |
+| **水体** | 动态水波、水波视差、折射与水底色散焦散。 |
+| **材质** | LabPBR 1.3 金属、粗糙度、法线、自发光与雨天湿润效果。 |
+| **画质** | 时间降噪、FSR 3.1 抗锯齿与超分辨率、RCAS 锐化和辉光。 |
+| **相机** | 多区域与点测光、自动曝光与白平衡、可选取景直方图，以及四种色调映射。 |
+
+</details>
 
 **PBR 资源包不是必需的。** 原版贴图也能使用；LabPBR 资源包提供额外贴图，用于表现更精细的材质效果。
 
@@ -53,8 +78,8 @@ Lumithos 关注光线如何照亮你的建筑：发光方块照亮周围空间�
 | **显卡支持** | 已在主流 **NVIDIA、AMD、Intel** 显卡上通过可用性测试，建议更新至较新的显卡驱动。 |
 | **资源包** | 无强制要求。如需资源包制作的 PBR 材质和方块凹凸效果，请使用 **LabPBR 1.3** 资源包。 |
 
-> [!IMPORTANT]
-> 本光影仍在开发中。上方下载链接始终指向 `main` 分支的当前代码，并非固定的发布版本。实测可用不代表覆盖所有显卡型号、Iris 构建或整合包。
+> [!NOTE]
+> 上方下载链接指向 `main` 分支当前的开发代码，并非固定的发布版本。
 
 ## 性能参考
 
@@ -123,22 +148,23 @@ Lumithos 关注光线如何照亮你的建筑：发光方块照亮周围空间�
 ## 技术细节
 
 <details>
-<summary>给好奇的玩家与开发者：渲染架构与源码导航</summary>
+<summary>这些效果背后的实现</summary>
 
-Lumithos 结合了光栅化、体素光线追踪、可选的屏幕空间追踪与时间重建。这是一套混合渲染方案，不代表每种效果都完全使用路径追踪。
+这里挑几处与画面特色有关的实现：
 
-- **混合体素场景**：以摄像机为中心的 **160 × 96 × 160** 网格，使用直接寻址的六面描述符表示完整方块，使用紧凑三角形记录表示非完整方块模型。遍历时通过 **16³ → 4³ → 1³** 层级跳过空区域。
+- **两条几何轨道**：完整方块使用紧凑的六面描述符，非完整方块使用三角形记录，保留仅用立方体表示场景时会丢失的形状。地形在阴影顶点阶段捕获，实体通过三角形捕获；追踪时利用 **16³ → 4³ → 1³** 层级跳过空区域。
   - 地形捕获：[`TerrainShadowVertex.glsl`](shaders/program/TerrainShadowVertex.glsl)、[`SceneVoxelization.glsl`](shaders/lib/SceneVoxelization.glsl)。
   - 几何与追踪：[`SceneGeo.glsl`](shaders/lib/SceneGeo.glsl)、[`Raytrace.glsl`](shaders/lib/Raytrace.glsl)。实体捕获使用 [`ShadowGeometry.glsl`](shaders/program/ShadowGeometry.glsl)。
-- **表面辐照度缓存**：世界空间四路组相联哈希缓存，按 **0.5 / 1 / 2 / 4 格**四档细节层级存储有朝向表面片的 RGB 辐照度。更新从实际命中的表面位置发起追踪，通过独立阶段发布结果，并提供 vMF 路径引导。
-  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl)、[`prepare3.csh`](shaders/prepare3.csh)、[`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl)。
-- **降噪**：漫反射与粗糙镜面反射分别使用 RELAX 风格滤波，包括快慢时间均值、历史裁剪及五次方差引导的 à-trous 滤波。确定性镜面方向绕过粗糙反射滤波；满足条件的平面金属镜面使用虚拟深度运动重投影。
-  - [`LightFilter.glsl`](shaders/lib/LightFilter.glsl)、[`LightSpatial.glsl`](shaders/program/LightSpatial.glsl)、`deferred3.csh`–`deferred12.csh`。
-- **抗锯齿与超分**：基于 **FSR 3.1.4** 的计算管线由 `composite.csh` 运行至 `composite_e.csh`，包含可选的 RCAS 锐化。
-  - [`FSR3.glsl`](shaders/lib/FSR3.glsl)、[`RenderScale.glsl`](shaders/lib/RenderScale.glsl)。
-- **云与材质**：Nubis 风格低云使用按视线方向组织的分块缓存，方块云提供另一种视觉风格。LabPBR 解码与地形视差效果独立于光追场景的几何表示。
-  - [`Clouds.glsl`](shaders/lib/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/lib/ScreenCloudTiles.glsl)、[`GBufferOpaque.glsl`](shaders/program/GBufferOpaque.glsl)、[`BlockParallax.glsl`](shaders/lib/BlockParallax.glsl)。
-  - [`cloud-preset.json`](cloud-preset.json) 保存低云的制作预设，并非游戏内可导入的光影设置文件。
+- **把光照缓存到表面上**：缓存采样点放在实际表面，而非空中探针，用世界空间哈希缓存按表面位置和朝向保存 RGB 辐照度。更新从实际命中点和法线发起追踪，借助四档细节层级与粗层混合复用不同距离的光照，并提供 vMF 路径引导。
+  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl)、[`prepare3.glsl`](shaders/program/passes/prepare3.glsl)、[`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl)。
+- **云的造型不只是换预设**：低云结合制作好的垂直密度曲线、云群结构和侵蚀细节；方块云使用三维圆角距离场，并通过体积边缘柔化形成云气轮廓。低云的辐亮度与透射率通过视线方向分块缓存复用。
+  - [`NubisLowClouds.glsl`](shaders/lib/NubisLowClouds.glsl)、[`Clouds.glsl`](shaders/lib/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/lib/ScreenCloudTiles.glsl)。低云制作预设：[`cloud-preset.json`](cloud-preset.json)。
+- **逐纹素的视差求交**：高度追踪按光线顺序遍历纹素，同时检测各纹素的平顶与垂直侧壁。采样只在当前图集贴图块内循环，视差深度随贴图在屏幕上的覆盖范围淡出。
+  - [`BlockParallax.glsl`](shaders/lib/BlockParallax.glsl)、[`GBufferOpaque.glsl`](shaders/program/GBufferOpaque.glsl)。
+- **程序化银河**：主世界银河由环绕天空的银盘、明亮的银心区域、噪声塑造的暗尘遮挡和密集星点共同生成，而非使用天空盒贴图。星空随世界时间旋转，并与晨昏、天气及大气透射联动。
+  - [`Atmosphere.glsl`](shaders/lib/Atmosphere.glsl)：`evalStarfield()`、`galacticStars()` 及银河带构造。
+- **末地星云与闪光爆发**：发光云团、暗尘与中央裂隙共享同一连续三维密度结构，而非几套独立天空图案的叠加。末地闪光沿既有裂隙爆发，形成局部高亮核心。程序化星点根据像素覆盖面积分配能量，抑制细小星点的闪烁。
+  - [`DimensionEnvironment.glsl`](shaders/lib/DimensionEnvironment.glsl)：`endRiftCoordinate()`、`endBurstCenter()` 和 `evalEndEnvironment()`。
 
 </details>
 

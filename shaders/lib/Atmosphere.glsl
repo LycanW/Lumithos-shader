@@ -52,11 +52,31 @@ bool nubisFullDome(float cameraY) {
 
 float atmoRadiusAtWorldHeight(float worldY) {
     float altitudeKm = max(0.15, ATMO_SEA_LEVEL_KM + (worldY - ATMO_SEA_LEVEL_Y) * ATMO_KM_PER_BLOCK);
-    return min(ATMO_BOTTOM_R + altitudeKm, ATMO_TOP_R - 0.5);
+    return ATMO_BOTTOM_R + altitudeKm;
 }
 
 float atmoCameraRadius() {
     return atmoRadiusAtWorldHeight(cameraPosition.y);
+}
+
+// Keep the lower-sky continuation around playable terrain. At high altitude
+// the real downward ray must be able to cross the atmospheric limb.
+float atmoSkyMu(float r, float mu) {
+    return mix(abs(mu), mu, smoothstep(1.0, 12.0, r - ATMO_BOTTOM_R));
+}
+
+// Distances in km along the forward ray, clipped to air before solid ground.
+// Computing the impact parameter avoids cancellation for distant observers.
+vec2 atmoAirInterval(float r, float mu) {
+    float impact = r * sqrt(max((1.0 - mu) * (1.0 + mu), 0.0));
+    if (impact >= ATMO_TOP_R) return vec2(0.0);
+    float mid = -r * mu;
+    float halfChord = sqrt((ATMO_TOP_R - impact) * (ATMO_TOP_R + impact));
+    float entry = max(0.0, mid - halfChord);
+    float exitDist = mid + halfChord;
+    if (mu < 0.0 && impact < ATMO_BOTTOM_R)
+        exitDist = mid - sqrt((ATMO_BOTTOM_R - impact) * (ATMO_BOTTOM_R + impact));
+    return vec2(entry, max(entry, exitDist));
 }
 
 // Ray-sphere intersection from origin at radius r along direction with zenith cosine mu = dot(up, dir).
@@ -151,6 +171,14 @@ vec2 atmoClampTexelUV(vec2 uv, ivec2 res) {
 
 #ifndef STAGE_ATMO_TRANS_WRITE
 vec3 sampleAtmoTransmittance(float r, float mu) {
+    if (r >= ATMO_TOP_R) {
+        if (mu >= 0.0) return vec3(1.0);
+        float impact = r * sqrt(max((1.0 - mu) * (1.0 + mu), 0.0));
+        if (impact >= ATMO_TOP_R) return vec3(1.0);
+        if (impact < ATMO_BOTTOM_R) return vec3(0.0);
+        mu = -sqrt((ATMO_TOP_R - impact) * (ATMO_TOP_R + impact)) / ATMO_TOP_R;
+        r = ATMO_TOP_R;
+    }
     vec2 uv = atmoClampTexelUV(atmoTransParamsToUV(r, mu), ATMO_TRANS_RES);
     return max(textureLod(atmoTransTex, uv, 0.0).rgb, vec3(0.0));
 }
@@ -232,12 +260,30 @@ float atmoValueNoise3D(vec3 p) {
     return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
 }
 
+#ifdef LUMITHOS_OVERWORLD
+// A catalogue of point sources on cube faces. Integer grid extents keep
+// cell boundaries on the face edges; each face has its own star positions.
+vec3 galacticStars(vec2 uv, float face, float frequency, float population, float footprint) {
+    vec2 grid = uv * frequency;
+    vec3 h = atmoHash33(vec3(floor(grid), face + frequency));
+    if (h.z >= population) return vec3(0.0);
+    vec3 star = atmoHash33(vec3(floor(grid), face + frequency + 37.0));
+    vec2 delta = fract(grid) - (0.24 + 0.52 * h.xy);
+    float radius = mix(0.035, 0.10, star.x * star.x);
+    float area = radius * radius;
+    float width = area + 0.45 * pow(footprint * frequency, 2.0);
+    float flux = exp2(-2.0 * dot(delta, delta) / width) * area / width;
+    vec3 tint = mix(vec3(0.73, 0.82, 1.0), vec3(1.0, 0.86, 0.70), star.y);
+    return tint * flux * mix(0.035, 0.32, star.z * star.z);
+}
+
 vec3 evalStarfield(vec3 dir, vec3 sunDir) {
     float starScale = float(STAR_INTENSITY);
-    if (starScale <= 0.0 || dir.y <= 0.005) return vec3(0.0);
+    if (starScale <= 0.0) return vec3(0.0);
 
     // Stars emerge smoothly during nautical/astronomical twilight as sun dips below horizon.
-    float nightMask = smoothstep(0.03, -0.14, sunDir.y) * (1.0 - rainStrength);
+    float localAir = exp(-max(atmoCameraRadius() - ATMO_BOTTOM_R - 1.0, 0.0) / ATMO_H_RAYLEIGH);
+    float nightMask = (1.0 - localAir * smoothstep(-0.14, 0.03, sunDir.y)) * (1.0 - localAir * rainStrength);
     if (nightMask <= 1e-3) return vec3(0.0);
 
     // Rotate star sphere slowly with worldTime so constellations drift naturally across the night sky.
@@ -271,18 +317,48 @@ vec3 evalStarfield(vec3 dir, vec3 sunDir) {
         stars += tint * (lum * 0.14);
     }
 
-    // Subtle Milky Way galactic band tilted across the celestial sphere.
-    float galPlane = dot(sDir, normalize(vec3(0.32, 0.24, 0.91)));
-    float band = exp(-galPlane * galPlane * 16.0);
-    if (band > 0.02) {
-        float n1 = atmoValueNoise3D(sDir * 6.0);
-        float n2 = atmoValueNoise3D(sDir * 14.0 + n1 * 1.2);
-        float dust = smoothstep(0.28, 0.78, n1 * 0.6 + n2 * 0.4);
-        stars += vec3(0.010, 0.014, 0.024) * (band * dust);
+    // Galactic coordinates on the rotating sky. The old stellar disk extends
+    // all the way around; only the centre-facing sector contains the bulge.
+    const vec3 pole = normalize(vec3(0.32, 0.24, 0.91));
+    const vec3 core = vec3(0.6, -0.8, 0.0);
+    float latitude = dot(sDir, pole);
+    if (abs(latitude) < 0.45) {
+        float towardCore = dot(sDir, core);
+        float longitudeSide = dot(sDir, cross(pole, core));
+        float bulge = exp2(-8.0 * (1.0 - towardCore) - 52.0 * latitude*latitude);
+        float disk = exp2(-21.0 * abs(latitude));
+        float edge = 1.0 - smoothstep(0.30, 0.45, abs(latitude));
+        vec3 field = sDir * 11.0;
+        float broad = atmoValueNoise3D(field);
+        float clouds = 0.55 * broad + 0.30 * atmoValueNoise3D(field*2.9 + broad)
+                     + 0.15 * atmoValueNoise3D(field*9.1);
+        // Dust occupies patches on the near side of the disk. Break it up
+        // along longitude rather than carving a continuous central groove.
+        float dustLat = latitude - 0.055*longitudeSide + 0.10*(broad - 0.5);
+        float dustCover = exp2(-150.0*dustLat*dustLat) * smoothstep(0.36, 0.65, clouds);
+        vec3 transmission = exp(-dustCover * vec3(2.18, 2.25, 2.32));
+        float cloudLight = mix(0.42, 1.0, smoothstep(0.25, 0.78, clouds));
+        // Silver disk with cool faint outskirts; reserve warm white for the nucleus.
+        vec3 coreTint = mix(vec3(0.033, 0.036, 0.040), vec3(0.040, 0.036, 0.033),
+                            smoothstep(0.80, 0.98, bulge));
+        vec3 distantStars = vec3(0.011, 0.014, 0.020)*disk + coreTint*bulge;
+        stars += distantStars * cloudLight * transmission * edge;
+        float population = clamp((0.40*disk + 0.9*bulge) * cloudLight * transmission.g * edge, 0.0, 1.0);
+        vec3 a = abs(sDir);
+        vec3 chart = a.x >= max(a.y, a.z) ? sDir.yzx : (a.y >= a.z ? sDir.zxy : sDir);
+        float face = a.x >= max(a.y, a.z) ? 0.0 : (a.y >= a.z ? 2.0 : 4.0);
+        face += step(0.0, chart.z);
+        vec2 uv = 0.5 * (chart.xy / abs(chart.z) + 1.0);
+        float angle = max(2.0 / (abs(gbufferProjection[0][0]) * screenSize().x),
+                          2.0 / (abs(gbufferProjection[1][1]) * screenSize().y));
+        float footprint = 0.5 * angle / (chart.z * chart.z);
+        stars += galacticStars(uv, face, 220.0, population, footprint);
+        stars += 0.48 * galacticStars(uv, face, 443.0, population, footprint);
     }
 
     return stars * (nightMask * starScale);
 }
+#endif
 
 #if !defined(STAGE_ATMO_TRANS_WRITE) && !defined(STAGE_ATMO_MULTI_WRITE) && !defined(STAGE_ATMO_SKY_WRITE)
 
@@ -328,11 +404,13 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
 
     if (includeDisc) {
         float camR = atmoCameraRadius();
-        float horizonMask = smoothstep(-0.018, 0.012, d.y);
-        float clearMask = 1.0 - rainStrength;
+        float muHorizon = -sqrt(max((camR - ATMO_BOTTOM_R) * (camR + ATMO_BOTTOM_R), 0.0)) / camR;
+        float altitudeBlend = smoothstep(1.0, 12.0, camR - ATMO_BOTTOM_R);
+        float horizonMask = smoothstep(-0.018, 0.012, d.y - altitudeBlend * muHorizon);
+        float clearMask = 1.0 - rainStrength * (1.0 - altitudeBlend);
 
         if (horizonMask > 1e-4 && clearMask > 1e-4) {
-            vec3 viewTrans = sampleAtmoTransmittance(camR, max(d.y, 0.0));
+            vec3 viewTrans = sampleAtmoTransmittance(camR, mix(max(d.y, 0.0), d.y, altitudeBlend));
 
             // 1) Physical Sun Disc with realistic limb darkening + exact atmospheric reddening.
             const float sunCosRadius = 0.99952; // ~1.78 deg angular radius (visually balanced for MC + Bloom)
@@ -359,12 +437,14 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
                 sky += vec3(1.25, 1.32, 1.45) * viewTrans * (discEdge * maria * limb * horizonMask * clearMask);
             }
 
-            // 3) Atmospheric-extincted procedural starfield & subtle Milky Way.
-            vec3 stars = evalStarfield(d, sunDir);
-            if (maxOf(stars) > 0.0) {
-                sky += stars * viewTrans * horizonMask;
-            }
         }
+        // A sky miss can see past a floating island or beyond loaded terrain.
+        // Keep the galaxy in its true direction through the horizon; only
+        // its optical path uses the lower-sky continuation, not the star map.
+        vec3 stars = evalStarfield(d, sunDir);
+        float skyMu = atmoSkyMu(camR, d.y);
+        if (maxOf(stars) > 0.0 && !atmoHitsGround(camR, skyMu))
+            sky += stars * sampleAtmoTransmittance(camR, skyMu);
     }
 
     return sky;
