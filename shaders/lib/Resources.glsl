@@ -261,7 +261,7 @@ struct SceneLight {
 
 layout(std430, binding = 3) coherent buffer LightListBuffer {
     uint lightCount;
-    uint pad0;
+    uint hasMaterialLight; // Nonzero if this frame registered a material-only cube emitter.
     uint pad1;
     uint pad2;
     uint cellCount[76];                                 // 5x3x5 = 75 macro-cells (32^3 voxels each) + 1 pad

@@ -2,6 +2,7 @@
 #define LIB_EMITTER_SAMPLING_GLSL
 
 #include "/lib/Raytrace.glsl"
+#include "/lib/EmitterTextureSampling.glsl"
 
 struct EmitterSample {
     vec3 position;
@@ -75,11 +76,15 @@ EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 
         vec3 normal = faceIndexToNormal(face);
         vec3 tangent, bitangent;
         faceBasis(face, tangent, bitangent);
-        float u = fract(faceDraw);
-        float v = random.y;
+        float inverseFacePdf = 1.0;
+        vec2 faceST = vec2(fract(faceDraw), random.y);
+        SurfaceVoxel surface = readSurface(voxelLinearIndex(voxel));
+        if (shape.y == 1u)
+            faceST = sampleMaterialFace(surface.face[face], faceST, inverseFacePdf);
+        float u = faceST.x;
+        float v = faceST.y;
         vec3 local = 0.5 + normal * 0.5 + tangent * (u - 0.5) + bitangent * (v - 0.5);
 
-        SurfaceVoxel surface = readSurface(voxelLinearIndex(voxel));
         vec2 invAtlas = 1.0 / vec2(max(textureSize(colortex14, 0), ivec2(1)));
         bool tinted;
         samplePoint.uv = decodeFaceAtlasUV(surface.face[face], face, local, invAtlas, tinted,
@@ -87,7 +92,7 @@ EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 
         samplePoint.position = voxelOrigin + local;
         samplePoint.normal = normal;
         samplePoint.tint = tinted ? unpackTint(surface.tintAndSky) : vec3(1.0);
-        samplePoint.inverseAreaPdf = float(count); // Every selected voxel face has unit area.
+        samplePoint.inverseAreaPdf = float(count) * inverseFacePdf;
     }
     return samplePoint;
 }
@@ -95,8 +100,9 @@ EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 
 // Score a small subset of the existing local light grid, then evaluate one
 // point on the selected emitter's geometry.
 vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 lightRandom, vec2 surfaceRandom,
-                           out vec3 outLightDir) {
+                           out vec3 outLightDir, out bool selectedMaterial) {
     outLightDir = vec3(0.0, 1.0, 0.0);
+    selectedMaterial = false;
     if (lightList.lightCount == 0u) return vec3(0.0);
 
     vec3 vPos = worldToVoxelPos(worldPos);
@@ -185,6 +191,10 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
     }
     if (selW <= 0.0) return vec3(0.0);
 
+    // Classify the RIS draw before geometry/visibility rejection: zero-valued
+    // material draws still count toward the material sub-estimator's PDF.
+    uvec2 selectedShape = emitterGeometry.shapes[selected];
+    selectedMaterial = (selectedShape.x & EMITTER_CUBE) != 0u && selectedShape.y == 1u;
     ivec3 voxel = ivec3(floor(lightList.lights[selected].posAndPower.xyz));
     EmitterSample point = sampleEmitterSurface(selected, voxel, vPos, surfaceRandom);
     if (point.inverseAreaPdf <= 0.0) return vec3(0.0);
@@ -199,6 +209,9 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
     float emitterCosine = point.triangle ? abs(projected) : projected;
     if (min(NoL, emitterCosine) <= 0.0) return vec3(0.0);
 
+    // The traced hemisphere hit also shades albedo at LOD 1. Importance sampling
+    // still targets the level-zero emission mask, but both estimators must use
+    // identical radiance at the sampled point to split their range window.
     vec4 tex = textureLod(colortex14, point.uv, 1.0);
     if (tex.a < 0.1) return vec3(0.0);
     vec3 albedo = srgbToLinear(tex.rgb * point.tint);
@@ -217,6 +230,13 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
     float geometry = NoL * emitterCosine * INV_PI / dist2;
     // Diffuse emitter hits integrate the complementary share of this range window.
     return albedo * visibility * (emission * EMISSIVE_SCALE * geometry * inversePdf * selectedShare);
+}
+
+vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates,
+                            vec2 lightRandom, vec2 surfaceRandom, out vec3 outLightDir) {
+    bool selectedMaterial;
+    return sampleDirectLightsNEE(worldPos, normal, maxCandidates, lightRandom,
+                                 surfaceRandom, outLightDir, selectedMaterial);
 }
 
 #endif

@@ -17,7 +17,10 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 threads
 
+#include "/lib/EmitterAtlas.glsl"
+
 void main() {
+    if (all(equal(gl_GlobalInvocationID, uvec3(0)))) emitterAtlas.atlasLayout = ivec4(0);
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
 
@@ -57,6 +60,7 @@ void main() {
         #endif
         primPool.primCount = 0u;
         lightList.lightCount = 0u;
+        lightList.hasMaterialLight = 0u;
         #ifdef ENTITY_REFLECTIONS_ENABLED
             primPool.entityPrimCount = 0u;
             entityPool.texelCount = 0u;
