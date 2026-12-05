@@ -9,6 +9,29 @@
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(2048, 1, 1); // 2048 * 64 = 131,072 = SC_TOTAL_SLOTS / 2
 
+vec3 sampleCacheBounce(vec3 rayOrig, vec3 surfaceNormal, vec3 rayDir, vec3 lightDir, vec3 directCol) {
+    TraceHit hit = traceScene(rayOrig, rayDir, RC_MAX_STEPS, 1.0, true);
+    vec3 incoming;
+    if (hit.hit) {
+        incoming = indirectHitEmission(hit, rayOrig, surfaceNormal);
+        float NdotL = max(dot(hit.normal, lightDir), 0.0);
+        vec3 direct = vec3(0.0);
+        if (NdotL > 0.0) {
+            vec3 vis = sampleShadowFastRay(hit.worldPos, hit.normal, rayDir);
+            direct = directCol * (NdotL * vis);
+        }
+        vec3 bounce = queryRadianceCache(hit.worldPos, hit.normal, 1u, false);
+        incoming += secondaryHitLighting(hit, rayDir, lightDir, direct, bounce, false);
+    } else if (hit.exitedGrid) {
+        incoming = evalSky(rayDir, false);
+    } else {
+        incoming = queryRadianceCache(hit.worldPos, -rayDir, 1u, false);
+    }
+    incoming *= hit.throughput;
+    if (any(isnan(incoming)) || any(isinf(incoming))) return vec3(0.0);
+    return clamp(incoming, vec3(0.0), vec3(16.0));
+}
+
 void main() {
     uint slot = gl_GlobalInvocationID.x * 2u + (uint(frameCounter) & 1u);
     if (slot >= SC_TOTAL_SLOTS) return;
@@ -67,40 +90,58 @@ void main() {
 
     bool useNEE = (lightList.lightCount > 0u);
 
-    // Sample local lights and the cosine hemisphere from the same measured surface.
-    vec3 neeDir = surfaceNormal;
+    // Keep ordinary lights on one NEE draw; average four draws of the
+    // material-light part to suppress rare bright cache updates.
     vec2 surfaceRandom = stbn3D(modCell, updateSeq, faceIdx + 18u).xy;
-    vec3 neeRad = useNEE ? sampleDirectLightsNEE(rayOrig, surfaceNormal, 24, uNee3.xy, surfaceRandom, neeDir) : vec3(0.0);
-    neeRad = min(max(neeRad, vec3(0.0)), vec3(16.0));
-    if (any(isnan(neeRad)) || any(isinf(neeRad))) neeRad = vec3(0.0);
+    vec3 firstDir = surfaceNormal;
+    bool firstMaterial = false;
+    vec3 first = useNEE ? sampleDirectLightsNEE(rayOrig, surfaceNormal, 24,
+                                                 uNee3.xy, surfaceRandom, firstDir, firstMaterial) : vec3(0.0);
+    if (any(isnan(first)) || any(isinf(first))) first = vec3(0.0);
+    first = max(first, vec3(0.0));
+    vec3 ordinaryRad = firstMaterial ? vec3(0.0) : min(first, vec3(16.0));
+    vec3 ordinaryGuide = firstMaterial ? vec3(0.0) : firstDir * luma(ordinaryRad);
+    vec3 materialSum = firstMaterial ? first : vec3(0.0);
+    vec3 materialGuide = firstMaterial ? firstDir * luma(first) : vec3(0.0);
+    const int materialSamples = 4;
+    if (lightList.hasMaterialLight != 0u) {
+        // Draw from the original light distribution, counting ordinary/occluded
+        // choices as zero; conditional resampling would bias the material energy.
+        for (int i = 1; i < materialSamples; ++i) {
+            vec2 lightUV = fract(uNee3.xy + vec2(float(i) * 0.25, float((i * 3) % 4) * 0.25));
+            vec2 faceUV = fract(surfaceRandom + float(i) * vec2(0.754877666, 0.569840296));
+            vec3 drawDir = surfaceNormal;
+            bool material = false;
+            vec3 draw = sampleDirectLightsNEE(rayOrig, surfaceNormal, 24,
+                                               lightUV, faceUV, drawDir, material);
+            if (!material || any(isnan(draw)) || any(isinf(draw))) continue;
+            draw = max(draw, vec3(0.0));
+            materialSum += draw;
+            materialGuide += drawDir * luma(draw);
+        }
+    }
+    vec3 rawMaterial = materialSum / float(materialSamples);
+    vec3 materialRad = min(rawMaterial, vec3(16.0));
+    materialGuide *= luma(materialRad) / max(luma(rawMaterial), 1e-8);
+    vec3 neeRad = ordinaryRad + materialRad;
+    vec3 neeGuide = ordinaryGuide + materialGuide / float(materialSamples);
 
-    vec3 rayDir = sampleCosineHemisphere(surfaceNormal, uDir3.xy);
-
+    // A single emissive texel hit can otherwise dominate a newly published patch.
+    // Rotate the stratified directions together with the patch's existing STBN sample.
+    const int bounceSamples = 8;
+    vec3 indRad = vec3(0.0);
+    vec3 indGuide = vec3(0.0);
     vec3 lightDir  = getShadowLightDir();
     vec3 directCol = getDirectLightColor();
-
-    TraceHit hit = traceScene(rayOrig, rayDir, RC_MAX_STEPS, 1.0, true);
-    vec3 indRad = vec3(0.0);
-    if (hit.hit) {
-        indRad += indirectHitEmission(hit, rayOrig, surfaceNormal);
-        float NdotL = max(dot(hit.normal, lightDir), 0.0);
-        vec3 direct = vec3(0.0);
-        if (NdotL > 0.0) {
-            vec3 vis = sampleShadowFastRay(hit.worldPos, hit.normal, rayDir);
-            direct = directCol * (NdotL * vis);
-        }
-        // Recursive multi-bounce read-only lookup from the Surface Hash Cache!
-        vec3 bounce = queryRadianceCache(hit.worldPos, hit.normal, 1u, false);
-        indRad += secondaryHitLighting(hit, rayDir, lightDir, direct, bounce, false);
-        indRad *= hit.throughput;
-    } else if (hit.exitedGrid) {
-        indRad = evalSky(rayDir, false) * hit.throughput;
-    } else {
-        indRad = queryRadianceCache(hit.worldPos, -rayDir, 1u, false) * hit.throughput;
+    for (int i = 0; i < bounceSamples; ++i) {
+        vec2 offset = vec2(float(i) / float(bounceSamples), float(sobolDim1_8(uint(i))) / 256.0);
+        vec3 rayDir = sampleCosineHemisphere(surfaceNormal, fract(uDir3.xy + offset));
+        vec3 incoming = sampleCacheBounce(rayOrig, surfaceNormal, rayDir, lightDir, directCol);
+        indRad += incoming;
+        indGuide += rayDir * luma(incoming);
     }
-
-    indRad = min(max(indRad, vec3(0.0)), vec3(16.0));
-    if (any(isnan(indRad)) || any(isinf(indRad))) indRad = vec3(0.0);
+    indRad /= float(bounceSamples);
+    indGuide /= float(bounceSamples);
 
     // Decode previous full-RGB irradiance + dominant incoming guide direction.
     uvec2 prevPack = scTable.entries[slot].rad;
@@ -142,15 +183,14 @@ void main() {
     // Gentle firefly guard on extreme outliers (only after warm-up).
     float prevLuma = luma(prevRad);
     float currLuma = luma(currRad);
+    vec3 sampleVec = indGuide + neeGuide;
     if (accum >= 6u && prevLuma > 1e-5) {
         float refL = max(prevLuma, luma(nbrMean));
         float maxL = max(refL * 4.5 + 0.5, 1.0);
         if (currLuma > maxL) {
             float s = maxL / currLuma;
             currRad *= s;
-            indRad  *= s;
-            neeRad  *= s;
-            currLuma = maxL;
+            sampleVec *= s;
         }
     }
 
@@ -166,7 +206,6 @@ void main() {
 
     // Update surface-hemisphere dominant light vector for native vMF Path Guiding (zero L1 SH!).
     vec3 prevVec = prevGuideDir * (prevRho * max(prevLuma, 1e-4));
-    vec3 sampleVec = rayDir * luma(indRad) + neeDir * luma(neeRad);
     vec3 nextVec = mix(prevVec, sampleVec, blend);
     float nextLuma = max(luma(nextRad), 1e-5);
     float vecLen = length(nextVec);

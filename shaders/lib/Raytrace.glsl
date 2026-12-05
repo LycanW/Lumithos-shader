@@ -138,7 +138,7 @@ vec3 indirectHitEmission(TraceHit hit, vec3 receiver, vec3 normal) {
     float emission = coveredHitEmission(hit, receiver);
     if (emission <= 0.0) return vec3(0.0);
 
-    if (hit.blockEmission > 0.0) {
+    if (hit.blockEmission > 0.0 || (!hit.fromTrack2 && hit.pbrEmission > 0.0)) {
         uvec2 shape;
         float share = sampledEmitterShare(hit.voxel, worldToVoxelPos(receiver), normal, shape);
         if (share > 0.0) {

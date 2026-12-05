@@ -2,6 +2,7 @@
 
 // Resolve the material emission of the voxel lights registered by shadow.gsh and bin them for NEE.
 #include "/lib/EmitterGeometry.glsl"
+#include "/lib/EmitterAtlas.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(64, 1, 1); // 64 * 64 = 4,096 = MAX_SCENE_LIGHTS
@@ -74,6 +75,32 @@ void main() {
             lightList.lights[idx].colorAndMeta = vec4(albLin, 0.5);
             emitterGeometry.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 0u);
             binLight(v, sv.primHead, idx, emitStr, albLin);
+            return;
+        }
+
+        // A non-vanilla emissive sprite can turn a formerly dark full cube
+        // into a light. Integrate every emitting face, not just its center.
+        vec4 cubeMoment = vec4(0.0);
+        for (uint f = 0u; f < 6u; ++f) {
+            uint face = sv.face[f];
+            if (face == 0u) continue;
+            vec4 moment = cubeEmitterMoment(face, atlasTexSize);
+            if ((face & (1u << 25u)) != 0u)
+                moment.rgb *= srgbToLinear(unpackTint(sv.tintAndSky));
+            if (maxOf(moment.rgb) <= 0.0) continue;
+            cubeMoment += moment;
+            emittingFaces |= 1u << f;
+        }
+        if (emittingFaces != 0u) {
+            // RIS sees total emitting power; the sampling radius reflects the
+            // strength of the luminous portion rather than the dark area.
+            float strength = maxOf(cubeMoment.rgb) / cubeMoment.a;
+            vec3 color = cubeMoment.rgb / strength;
+            lightList.lights[idx].posAndPower = vec4(vec3(v) + 0.5, strength);
+            lightList.lights[idx].colorAndMeta = vec4(color, 0.5);
+            emitterGeometry.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 1u);
+            if (strength > 1e-4) atomicOr(lightList.hasMaterialLight, 1u);
+            binLight(v, sv.primHead, idx, strength, color);
             return;
         }
 

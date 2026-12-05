@@ -19,6 +19,7 @@ void main() {
         updateRenderDispatch();
         primPool.primCount = 0u;
         lightList.lightCount = 0u;
+        lightList.hasMaterialLight = 0u;
         #ifdef ENTITY_REFLECTIONS_ENABLED
             primPool.entityPrimCount = 0u;
             entityPool.texelCount = 0u;

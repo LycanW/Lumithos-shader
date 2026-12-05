@@ -1,20 +1,33 @@
+#ifndef SHADOW_ENTITY_PROGRAM
+#include "/lib/EmitterAtlas.glsl"
+#endif
+
+const uint EMISSIVE_VOXEL_FLAG = 0x10000000u;
+
 void writeTintAndSky(uint slot, vec3 avgColor, float avgSky, bool isTinted, uint emissive4) {
     uint packedTint = packTintAndSky(isTinted ? avgColor : vec3(1.0), avgSky);
     if (isTinted && emissive4 == 0u) {
-        surfacePool.surfaces[slot].tintAndSky = packedTint;
+        // A concurrent face may already have claimed the light slot. Preserve
+        // its flag rather than losing it to a plain tint store.
+        uint previous = surfacePool.surfaces[slot].tintAndSky;
+        uint observed;
+        do {
+            uint desired = (previous & EMISSIVE_VOXEL_FLAG) | packedTint;
+            observed = atomicCompSwap(surfacePool.surfaces[slot].tintAndSky, previous, desired);
+            if (observed == previous) break;
+            previous = observed;
+        } while (true);
     } else {
         atomicMax(surfacePool.surfaces[slot].tintAndSky, packedTint);
     }
 }
 
-void registerEmissiveVoxel(uint slot, ivec3 vCoord, uint emissive4) {
-    if (emissive4 == 0u) return;
+void registerEmissiveVoxel(uint slot, ivec3 vCoord) {
     // Bit 28 of tintAndSky deduplicates 1 LightList entry per emitting voxel (100% race-free!).
-    if ((atomicOr(surfacePool.surfaces[slot].tintAndSky, 0x10000000u) & 0x10000000u) == 0u) {
+    if ((atomicOr(surfacePool.surfaces[slot].tintAndSky, EMISSIVE_VOXEL_FLAG) & EMISSIVE_VOXEL_FLAG) == 0u) {
         uint lIdx = atomicAdd(lightList.lightCount, 1u);
         if (lIdx < MAX_SCENE_LIGHTS) {
-            lightList.lights[lIdx].posAndPower  = vec4(vec3(vCoord) + 0.5, float(emissive4) * (1.0 / 15.0));
-            lightList.lights[lIdx].colorAndMeta = vec4(1.0, 1.0, 1.0, 0.5);
+            lightList.lights[lIdx].posAndPower = vec4(vec3(vCoord) + 0.5, 0.0);
         }
     }
 }
@@ -94,7 +107,6 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
             uint slot = voxelLinearIndex(vCoord);
             imageStore(voxelGridImg, vCoord, uvec4(1u));
             writeTintAndSky(slot, avgColor, avgSky, isTinted, emissive4);
-            registerEmissiveVoxel(slot, vCoord, emissive4);
 
             vec2 duv1 = vTexCoord[1] - vTexCoord[0];
             vec2 duv2 = vTexCoord[2] - vTexCoord[0];
@@ -117,6 +129,11 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
 
             uint desc = packFaceDesc(tileCoord, sizeExp, uvXform, isTinted, isTranslucent, emissive4);
             atomicMax(surfacePool.surfaces[slot].face[faceIdx], desc);
+            bool emits = emissive4 > 0u;
+            #ifndef SHADOW_ENTITY_PROGRAM
+                emits = emits || cubeAtlasMayEmit(desc, ivec2(atlasRes));
+            #endif
+            if (emits) registerEmissiveVoxel(slot, vCoord);
             return;
         }
     }
@@ -188,7 +205,7 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 imageStore(voxelGridImg, c, uvec4(1u));
                 if (!isWater) {
                     writeTintAndSky(slot, avgColor, avgSky, isTinted, emissive4);
-                    registerEmissiveVoxel(slot, c, emissive4);
+                    if (emissive4 > 0u) registerEmissiveVoxel(slot, c);
                 }
 
                 uint pIdx = atomicAdd(primPool.primCount, 1u);
