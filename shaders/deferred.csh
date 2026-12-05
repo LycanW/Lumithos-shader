@@ -137,7 +137,9 @@ void main() {
                 direct = getDirectLightColor() * (NdotL * vis);
             }
 
-            vec3 bounce = queryRadianceCacheStochastic(hit.worldPos, hit.normal, 0u, stbn2D(bnPx, bnSeq, 5u));
+            // A zero-distance solid-start guard carries no measured surface.
+            vec3 bounce = vec3(0.0);
+            if (hit.dist > 0.0) bounce = queryRadianceCacheStochastic(hit.worldPos, hit.normal, 0u, stbn2D(bnPx, bnSeq, 5u));
             radiance += secondaryHitLighting(hit, rayDir, lightDir, direct, bounce, false);
             radiance *= hit.throughput;
         } else if (hit.exitedGrid) {

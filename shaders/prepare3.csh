@@ -49,20 +49,7 @@ void main() {
     scFaceBasis(faceIdx, faceNormal, T, B);
     float cSize = scCellSize(lod);
 
-    // Exact modular reconstruction of camera-relative world position from the lossless 9-bit cell key.
-    ivec3 relCell;
-    vec3 patchWorld;
-    if (lod == 0u) {
-        ivec3 camCell = (cameraPositionInt & 255) << 1;
-        relCell = ((modCell - camCell + 256) & 511) - 256;
-        patchWorld = (vec3(relCell) + 0.5) * 0.5 - cameraPositionFract;
-    } else {
-        int shift = int(lod - 1u);
-        ivec3 camCell = cameraPositionInt >> shift;
-        relCell = ((modCell - (camCell & 511) + 256) & 511) - 256;
-        ivec3 absOrigin = (camCell + relCell) << shift;
-        patchWorld = vec3(absOrigin - cameraPositionInt) - cameraPositionFract + vec3(0.5 * cSize);
-    }
+    vec3 patchWorld = scCellCenter(modCell, lod);
 
     // Drop patches that drifted far outside our 160x96x160 voxel horizon.
     if (max(abs(patchWorld.x), abs(patchWorld.z)) > 110.0 || abs(patchWorld.y) > 72.0) {
@@ -73,32 +60,21 @@ void main() {
     uint periodShift = (accum < SC_WARMUP_SAMPLES) ? 1u : (lod == 0u ? 2u : (lod == 1u ? 3u : 4u));
     uint updateSeq = uint(frameCounter) >> periodShift;
     vec3 uDir3 = stbn3D(modCell, updateSeq, faceIdx);
-    vec3 uJit3 = stbn3D(modCell, updateSeq, faceIdx + 6u);
     vec3 uNee3 = stbn3D(modCell, updateSeq, faceIdx + 12u);
 
-    // Tangent-plane sub-patch jitter stays strictly inside open air adjacent to the surface face.
-    float jitRadius = min(0.22 * cSize, 0.28);
-    vec3 rayOrig = patchWorld + T * ((uJit3.x - 0.5) * 2.0 * jitRadius) + B * ((uJit3.y - 0.5) * 2.0 * jitRadius);
-    ivec3 origVox = ivec3(floor(worldToVoxelPos(rayOrig)));
-    if (inVoxelBounds(origVox) && cellHasTerrain(texelFetch(voxelGridTex, origVox, 0).r)) {
-        rayOrig = patchWorld + faceNormal * min(0.35 * cSize, 0.45);
-        origVox = ivec3(floor(worldToVoxelPos(rayOrig)));
-        if (inVoxelBounds(origVox) && cellHasTerrain(texelFetch(voxelGridTex, origVox, 0).r)) {
-            rayOrig = patchWorld + faceNormal * 0.55;
-        }
-    }
+    vec3 surfaceNormal;
+    vec3 rayOrig = scSurfaceOrigin(slot, patchWorld, surfaceNormal);
 
     bool useNEE = (lightList.lightCount > 0u);
 
-    // 1) 1-SPP Local-Grid RIS NEE using exact surface faceNormal (not crude 0.25 spherical average!).
-    vec3 neeDir = faceNormal;
+    // Sample local lights and the cosine hemisphere from the same measured surface.
+    vec3 neeDir = surfaceNormal;
     vec2 surfaceRandom = stbn3D(modCell, updateSeq, faceIdx + 18u).xy;
-    vec3 neeRad = useNEE ? sampleDirectLightsNEE(rayOrig, faceNormal, 24, uNee3.xy, surfaceRandom, neeDir) : vec3(0.0);
+    vec3 neeRad = useNEE ? sampleDirectLightsNEE(rayOrig, surfaceNormal, 24, uNee3.xy, surfaceRandom, neeDir) : vec3(0.0);
     neeRad = min(max(neeRad, vec3(0.0)), vec3(16.0));
     if (any(isnan(neeRad)) || any(isinf(neeRad))) neeRad = vec3(0.0);
 
-    // 2) 1-SPP Cosine-Weighted Hemisphere indirect bounce + sky ray (exact diffuse irradiance estimator!).
-    vec3 rayDir = sampleCosineHemisphere(faceNormal, uDir3.xy);
+    vec3 rayDir = sampleCosineHemisphere(surfaceNormal, uDir3.xy);
 
     vec3 lightDir  = getShadowLightDir();
     vec3 directCol = getDirectLightColor();
@@ -106,7 +82,7 @@ void main() {
     TraceHit hit = traceScene(rayOrig, rayDir, RC_MAX_STEPS, 1.0, true);
     vec3 indRad = vec3(0.0);
     if (hit.hit) {
-        indRad += indirectHitEmission(hit, rayOrig, faceNormal);
+        indRad += indirectHitEmission(hit, rayOrig, surfaceNormal);
         float NdotL = max(dot(hit.normal, lightDir), 0.0);
         vec3 direct = vec3(0.0);
         if (NdotL > 0.0) {
@@ -139,21 +115,21 @@ void main() {
     ivec3 ax0 = ivec3(round(T));
     ivec3 ax1 = ivec3(round(B));
     const ivec2 offs2[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
-    ivec3 baseBlock = cameraPositionInt + ivec3(floor(patchWorld + cameraPositionFract));
+    ivec3 baseBlock = cameraPositionInt + ivec3(floor(rayOrig + cameraPositionFract));
     vec3 nbrRad = vec3(0.0);
     float nbrW  = 0.0;
 
     for (int k = 0; k < 4; ++k) {
         ivec3 nc = (modCell + ax0 * offs2[k].x + ax1 * offs2[k].y) & 511;
         if (lod <= 1u) {
-            vec3 nWorld = patchWorld + T * (float(offs2[k].x) * cSize) + B * (float(offs2[k].y) * cSize);
+            vec3 nWorld = rayOrig + T * (float(offs2[k].x) * cSize) + B * (float(offs2[k].y) * cSize);
             ivec3 nBlock = cameraPositionInt + ivec3(floor(nWorld + cameraPositionFract));
             if (!scCellVisibleFromBase(baseBlock, nBlock, lod)) continue;
         }
         vec3 nr;
         uint nAcc, nGUV;
         float nRho;
-        if (scLookupSlot(scPackKey(nc, faceIdx, lod), false, nr, nAcc, nGUV, nRho) && nAcc >= 4u) {
+        if (scReadSlot(scPackKey(nc, faceIdx, lod), nr, nAcc, nGUV, nRho) && nAcc >= 4u) {
             float nw = min(float(nAcc), 16.0) * (1.0 / 16.0);
             nbrRad += nr * nw;
             nbrW   += nw;
