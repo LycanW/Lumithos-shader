@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="https://github.com/LycanW/Lumithos-shader/archive/refs/heads/main.zip"><strong>Download development ZIP</strong></a>
+  · <a href="#highlights">Highlights</a>
   · <a href="#installation">Install</a>
   · <a href="#requirements">Requirements</a>
   · <a href="#performance-reference">Performance</a>
@@ -26,20 +27,44 @@
 </p>
 
 > [!TIP]
-> **Vulkan is recommended.** Lumithos has been confirmed to run successfully with a Vulkan-enabled build of Iris, with smoother performance than OpenGL in project testing. Results still depend on your hardware, drivers, and settings.
+> **Vulkan is recommended.** Lumithos has been confirmed to run successfully with a Vulkan-enabled build of Iris, with smoother performance than OpenGL in project testing.
 
-## What you'll see
+## Highlights
 
 Lumithos focuses on how light moves through your builds: light spilling from glowing blocks, color bouncing onto nearby surfaces, and reflections that preserve more than just full-block shapes.
 
-| Feature | In your world |
+### Reflections beyond full cubes
+
+Stairs, slabs, fences, and torches retain their model shapes in reflections, and nearby entities can appear too. Reflections combine screen-space information with traced scene geometry.
+
+### Two different takes on volumetric clouds
+
+Nubis-inspired low clouds can form broad bands or scattered groups, with controls for their shape, thickness, and erosion. The blocky alternative keeps Minecraft's chunky character, with rounded volumetric edges and soft vapor-like silhouettes.
+
+### A procedural Milky Way
+
+The Overworld night sky has a surrounding galactic band, a warmer central bulge, dark dust patches, and dense star populations. It is generated in shader code rather than painted onto a skybox, and rotates with world time.
+
+### End nebulae that erupt along their own fissures
+
+Purple-blue clouds and dark dust form one connected celestial structure. During an End flash, the existing fissure flares into a bright rupture with a concentrated burst core.
+
+### Block relief that keeps the pixels
+
+With a height-map resource pack, opaque terrain gains pixel-defined recesses and side walls through parallax. Looking across a surface reveals depth rather than only the lighting changes of a normal map.
+
+<details>
+<summary>More supported features</summary>
+
+| Area | Features |
 | --- | --- |
-| **Bounced & colored lighting** | Indirect light and sampled block lights bring color into interiors and shaded corners. |
-| **Reflections beyond cubes** | Stairs, slabs, fences, torches, and other captured geometry retain their shapes in reflections. Nearby entities can appear in reflections too. |
-| **Volumetric skies** | Choose billowing Nubis-inspired low clouds or a blocky cloud style, with reflections and optional cloud shadows. Atmospheric haze adds depth to distant scenery. |
-| **Water & translucency** | Animated waves, refraction, underwater light patterns, and colored light passing through stained glass. |
-| **Detailed materials** | LabPBR 1.3 support adds authored metals, roughness, normal maps, emission, and height-map relief on opaque terrain. |
-| **Image & camera controls** | FSR 3.1 anti-aliasing and upscaling, adjustable sharpening, bloom, auto exposure, white balance, and four tone-mapping options. |
+| **Lighting** | Colored indirect light, sampled block lights, and tinted light transmission through stained glass. |
+| **Water** | Animated waves, wave parallax, refraction, and chromatic underwater caustics. |
+| **Materials** | LabPBR 1.3 metals, roughness, normal maps, emission, and rain wetness. |
+| **Image quality** | Temporal denoising, FSR 3.1 anti-aliasing and upscaling, RCAS sharpening, and bloom. |
+| **Camera** | Multi-zone and spot metering, auto exposure and white balance, optional viewfinder histogram, and four tone-mapping options. |
+
+</details>
 
 **A PBR resource pack is optional.** Default Minecraft textures work; a LabPBR pack supplies the extra maps for detailed material effects.
 
@@ -53,8 +78,8 @@ Lumithos focuses on how light moves through your builds: light spilling from glo
 | **Graphics** | Tested on mainstream **NVIDIA, AMD, and Intel** GPUs. Up-to-date graphics drivers are recommended. |
 | **Resource pack** | None required. Use a **LabPBR 1.3** resource pack for authored PBR materials and block relief. |
 
-> [!IMPORTANT]
-> This is a developing shader pack. The download above follows the current `main` branch, not a pinned release. Successful testing does not guarantee compatibility with every GPU model, Iris build, or modpack.
+> [!NOTE]
+> The download above follows the current development code on `main`, not a pinned release.
 
 ## Performance reference
 
@@ -120,24 +145,26 @@ Update your graphics driver, check the requirements for your chosen backend, and
 - Relevant shader settings, resource packs, and mods.
 - A screenshot or short video, reproduction steps, and the relevant error from `logs/latest.log` in your game instance. Remove personal information before sharing logs.
 
-## Under the hood
+## Implementation notes
 
 <details>
-<summary>For curious players and developers: rendering architecture & source map</summary>
+<summary>How the highlights are built</summary>
 
-Lumithos combines rasterization, voxel ray tracing, optional screen-space tracing, and temporal reconstruction. It is a hybrid renderer, not a claim that every effect is fully path traced.
+A few implementation choices behind the visuals:
 
-- **Hybrid voxel scene**: a camera-centered **160 × 96 × 160** grid uses direct-addressed six-face descriptors for full cubes and compact triangle records for non-cube geometry. Traversal skips empty regions through a **16³ → 4³ → 1³** hierarchy.
+- **Two geometry tracks**: full cubes use compact six-face descriptors; non-cube models use triangle records, preserving shapes that a cube-only scene would lose. Terrain is captured in the shadow vertex stage, while entities use triangle capture. A **16³ → 4³ → 1³** hierarchy skips empty space during tracing.
   - Terrain capture: [`TerrainShadowVertex.glsl`](shaders/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/lib/SceneVoxelization.glsl).
   - Geometry and tracing: [`SceneGeo.glsl`](shaders/lib/SceneGeo.glsl), [`Raytrace.glsl`](shaders/lib/Raytrace.glsl). Entity capture uses [`ShadowGeometry.glsl`](shaders/program/ShadowGeometry.glsl).
-- **Surface radiance cache**: a four-way set-associative world-space hash cache stores RGB irradiance for directed surface patches at **0.5 / 1 / 2 / 4-block** LODs. Updates trace from observed surface hits, use separate publication passes, and supply vMF path guiding.
-  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl), [`prepare3.csh`](shaders/prepare3.csh), [`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl).
-- **Denoising**: separate diffuse and rough-specular RELAX-style signals use fast/slow temporal means, history clipping, and five variance-guided à-trous passes. Deterministic mirror directions bypass rough-reflection filtering; eligible planar metal mirrors use virtual-depth motion reprojection.
-  - [`LightFilter.glsl`](shaders/lib/LightFilter.glsl), [`LightSpatial.glsl`](shaders/program/LightSpatial.glsl), `deferred3.csh`–`deferred12.csh`.
-- **Anti-aliasing & upscaling**: the **FSR 3.1.4-based** compute pipeline runs from `composite.csh` through `composite_e.csh`, including optional RCAS sharpening.
-  - [`FSR3.glsl`](shaders/lib/FSR3.glsl), [`RenderScale.glsl`](shaders/lib/RenderScale.glsl).
-- **Clouds & materials**: Nubis-inspired low clouds use a view-direction tile cache; blocky clouds offer an alternative style. LabPBR decoding and terrain relief are separate from the tracing representation.
-  - [`Clouds.glsl`](shaders/lib/Clouds.glsl), [`ScreenCloudTiles.glsl`](shaders/lib/ScreenCloudTiles.glsl), [`GBufferOpaque.glsl`](shaders/program/GBufferOpaque.glsl), [`BlockParallax.glsl`](shaders/lib/BlockParallax.glsl).
+- **Lighting cached on surfaces**: a world-space hash cache stores RGB irradiance by surface location and orientation instead of placing its cache samples in empty space. Updates trace from observed hit points and normals; four LODs and coarser-level blending reuse lighting at different distances. The cache also supplies vMF path guiding.
+  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl), [`prepare3.glsl`](shaders/program/passes/prepare3.glsl), [`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl).
+- **Cloud shapes, not just cloud presets**: low clouds use authored vertical density profiles, cloud-group structure, and erosion; the blocky mode uses a three-dimensional rounded signed-distance shape with volumetric edge softening. Low-cloud radiance and transmittance are reused through view-direction cache tiles.
+  - [`NubisLowClouds.glsl`](shaders/lib/NubisLowClouds.glsl), [`Clouds.glsl`](shaders/lib/Clouds.glsl), [`ScreenCloudTiles.glsl`](shaders/lib/ScreenCloudTiles.glsl).
+- **Per-texel relief intersections**: the height-map trace walks texels in ray order and tests both their flat tops and vertical walls. Sampling wraps inside the current atlas tile, and relief fades with the texture's screen footprint.
+  - [`BlockParallax.glsl`](shaders/lib/BlockParallax.glsl), [`GBufferOpaque.glsl`](shaders/program/GBufferOpaque.glsl).
+- **Procedural Milky Way**: the Overworld galaxy combines a surrounding stellar disk, a brighter central bulge, noise-shaped dust extinction, and dense point-star populations rather than a skybox texture. The starfield rotates with world time and responds to twilight, weather, and atmospheric transmittance.
+  - [`Atmosphere.glsl`](shaders/lib/Atmosphere.glsl): `evalStarfield()`, `galacticStars()`, and the galactic-band construction.
+- **End nebula & flash bursts**: glowing clouds, dark dust, and the central fissure share one continuous three-dimensional density structure rather than independent sky patterns. End flashes erupt along the existing fissure with a localized bright core. Procedural point stars account for their pixel footprint to reduce subpixel shimmer.
+  - [`DimensionEnvironment.glsl`](shaders/lib/DimensionEnvironment.glsl): `endRiftCoordinate()`, `endBurstCenter()`, and `evalEndEnvironment()`.
 
 </details>
 
