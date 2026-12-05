@@ -112,9 +112,20 @@
         #if defined(MC_NORMAL_MAP) && !defined(STAGE_BASIC)
             vec4 normTex = texture(normals, vTexCoord, mipBias);
             #ifdef TERRAIN_PARALLAX
-                if (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID && vIsFoliage < 0.5 && tex.a >= 0.999) {
-                    materialUV = traceBlockParallax(normals, vTexCoord, uvDx, uvDy,
-                                                    vParallaxViewPos, posDx, posDy, vParallaxBounds, reliefWallView);
+                float opaqueFade = smoothstep(0.98, 1.0, tex.a);
+                if (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID && vIsFoliage < 0.5 && opaqueFade > 0.0) {
+                    vec2 reliefUV = traceBlockParallax(normals, vTexCoord, uvDx, uvDy,
+                                                       vParallaxViewPos, posDx, posDy, vParallaxBounds, reliefWallView);
+                    materialUV = reliefUV;
+                    if (opaqueFade < 1.0 && any(notEqual(reliefUV, vTexCoord))) {
+                        // Interpolate inside the repeating sprite, not across the atlas
+                        // when the relief ray wrapped past a tile boundary.
+                        vec2 span = vParallaxBounds.zw - vParallaxBounds.xy;
+                        vec2 delta = reliefUV - vTexCoord;
+                        delta -= span * round(delta / span);
+                        materialUV = vParallaxBounds.xy + mod(vTexCoord - vParallaxBounds.xy + delta * opaqueFade, span);
+                    }
+                    reliefWallView *= opaqueFade;
                     if (any(notEqual(materialUV, vTexCoord))) {
                         float gradientScale = exp2(mipBias);
                         tex.rgb = textureGrad(gtexture, materialUV, uvDx * gradientScale, uvDy * gradientScale).rgb;
@@ -143,8 +154,10 @@
         #if defined(MC_NORMAL_MAP) && !defined(STAGE_BASIC)
             shadeNormal = applyLabPBRNormal(geoNormal, vTangent, normTex.rg);
             #ifdef TERRAIN_PARALLAX
-                if (dot(reliefWallView, reliefWallView) > 0.0) {
-                    shadeNormal = normalize(mat3(gbufferModelViewInverse) * reliefWallView);
+                float wallWeight = length(reliefWallView);
+                if (wallWeight > 0.0) {
+                    vec3 wallNormal = normalize(mat3(gbufferModelViewInverse) * reliefWallView);
+                    shadeNormal = normalize(mix(shadeNormal, wallNormal, wallWeight));
                 }
             #endif
             // LabPBR 1.3 normals.b encodes micro-surface AO (guard near-zero empty channels).

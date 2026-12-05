@@ -42,8 +42,7 @@ vec2 traceBlockParallax(sampler2D heightMap, vec2 uv, vec2 uvDx, vec2 uvDy,
     // Bound the number of crossed texels even on high-resolution material packs.
     const int MAX_CELLS = 80;
     float travel = abs(rayStep.x) + abs(rayStep.y);
-    if (travel < 0.125) return uv;
-    rayStep *= min(1.0, (float(MAX_CELLS) - 2.0) / travel);
+    rayStep *= min(1.0, (float(MAX_CELLS) - 2.0) / max(travel, 1e-8));
 
     ivec2 direction = ivec2(sign(rayStep));
     vec2 depthPerTexel = 1.0 / max(abs(rayStep), vec2(1e-8));
@@ -58,13 +57,15 @@ vec2 traceBlockParallax(sampler2D heightMap, vec2 uv, vec2 uvDx, vec2 uvDy,
         float exitDepth = min(nextDepth.x, nextDepth.y);
         if (surfaceDepth <= exitDepth) {
             ivec2 hitTexel = tileMin + cell;
-            vec2 hitSubTexel = vec2(0.5);
-            if (surfaceDepth < enteredAt) {
+            bool wallHit = surfaceDepth < enteredAt;
+            // A wall is hit at the cell entry, not at the texel center. Preserve
+            // the position along its edge so adjacent pixels do not jump in UV.
+            float hitDepth = wallHit ? enteredAt : surfaceDepth;
+            vec2 hitSubTexel = clamp(subTexel + rayStep * hitDepth - vec2(crossedTexels), 0.001, 0.999);
+            if (wallHit) {
                 vec2 wall = -vec2(enteredThrough);
-                wallNormalView = normalize(basisX * dot(wall, uvDx) + basisY * dot(wall, uvDy));
-            } else {
-                // Keep the sample in the intersected texel when the hit is exactly on an edge.
-                hitSubTexel = clamp(subTexel + rayStep * surfaceDepth - vec2(crossedTexels), 0.001, 0.999);
+                wallNormalView = normalize(basisX * dot(wall, uvDx) + basisY * dot(wall, uvDy))
+                    * (screenFade * angleFade);
             }
             return clamp(vec2(hitTexel) + hitSubTexel, vec2(tileMin) + 0.5, vec2(tileMax) - 0.5) / atlasPixels;
         }
