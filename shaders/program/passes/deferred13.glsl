@@ -333,8 +333,14 @@ void main() {
     float NdotL = max(dot(mat.shadeNormal, lightDir), 0.0);
     float geoHorizon = smoothstep(0.0, 0.08, dot(mat.geoNormal, lightDir));
     vec3 shadowVis = vec3(0.0);
-    bool receivesDirect = !mat.isHand || skyLight > 0.0;
-    float distantSky = smoothstep(0.42, 0.94, skyLight);
+    #ifdef LUMITHOS_END
+        // Flash visibility comes from the shadow tests, not the daylight lightmap.
+        const bool receivesDirect = true;
+        const float distantSky = 1.0;
+    #else
+        bool receivesDirect = !mat.isHand || skyLight > 0.0;
+        float distantSky = smoothstep(0.42, 0.94, skyLight);
+    #endif
     if (receivesDirect && NdotL > 0.0 && geoHorizon > 0.0 && maxOf(directCol) > 1e-4) {
         vec2 shNoise = stbn2D(px, mat.isHand ? 0 : frameCounter, 7u);
         float shadowCoverage = 0.0;

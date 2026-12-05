@@ -45,7 +45,7 @@ def entries():
 
 def generated():
     result = {}
-    for folder, macro in (("", "LUMITHOS_OVERWORLD"), ("nether", "LUMITHOS_NETHER")):
+    for folder, macro in (("", "LUMITHOS_OVERWORLD"), ("nether", "LUMITHOS_NETHER"), ("end", "LUMITHOS_END")):
         for name, (body, version) in entries().items():
             if folder and name in OMITTED:
                 continue
@@ -65,7 +65,7 @@ def generated():
         if re.match(r"#(?:if|ifdef|ifndef|elif|else|endif)\b", stripped):
             settings.append(line)
         elif stripped.startswith(("program.", "indirect.")):
-            for folder in ("nether",):
+            for folder in ("nether", "end"):
                 line_scoped = re.sub(r"(program\.|indirect\.)([^. =]+)",
                                     lambda match: match[1] + folder + "/" + match[2], line, count=1)
                 settings.append(line_scoped)

@@ -36,7 +36,7 @@ def main():
     spec.loader.exec_module(generator)
     for path, text in generator.generated().items():
         assert path.read_text(encoding="utf-8") == text, f"Stale generated file: {path}"
-    for folder in ("nether",):
+    for folder in ("nether", "end"):
         expected = set(generator.entries()) - generator.OMITTED
         actual = {p.name for p in (ROOT / folder).iterdir() if p.suffix in STAGES}
         assert expected == actual, (folder, expected ^ actual)
@@ -57,7 +57,7 @@ def main():
     names = sorted(set().union(*(set(re.findall(r"\bMC_RENDER_STAGE_\w+\b", p.read_text(encoding="utf-8-sig"))) for p in sources)))
     defines = "\n".join(f"#define {name} {i + 1}" for i, name in enumerate(names))
     defines += "\n#define MC_VERSION 260300\n#define IRIS_VERSION 11200\n#define MC_HAND_DEPTH 0.125\n"
-    entries = [p for folder in ("", "nether") for p in (ROOT / folder).iterdir() if p.suffix in STAGES]
+    entries = [p for folder in ("", "nether", "end") for p in (ROOT / folder).iterdir() if p.suffix in STAGES]
     # Syntax-check every stage, then cover the alternate feature branches.
     tasks = [(p, "default") for p in entries]
     important = {"gbuffers_terrain.fsh", "gbuffers_water.fsh", "prepare3.csh",
