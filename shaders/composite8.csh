@@ -1,3 +1,4 @@
 #version 430 compatibility
-#define BLOOM_STAGE 8
-#include "/program/BloomPass.glsl"
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/composite8.glsl"

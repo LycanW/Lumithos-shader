@@ -409,7 +409,13 @@ vec2 distortShadowXY(vec2 xy) {
 
 // ---- Sun / Sky Directions ----
 vec3 getShadowLightDir() {
+    #ifdef LUMITHOS_NETHER
+        // No celestial directional light, but callers still need a finite
+        // direction. Do not disable shadow: it also voxelizes the scene.
+        return vec3(0.0, 1.0, 0.0);
+    #else
     return normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
+    #endif
 }
 
 vec3 getSunDir() {

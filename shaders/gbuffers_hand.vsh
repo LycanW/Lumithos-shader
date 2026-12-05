@@ -1,4 +1,4 @@
 #version 430 compatibility
-#define VSH
-#define STAGE_HAND
-#include "/program/GBufferOpaque.glsl"
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/gbuffers_hand_vertex.glsl"

@@ -1,3 +1,4 @@
 #version 430 compatibility
-#define SHADOW_ENTITY_PROGRAM
-#include "/program/ShadowGeometry.glsl"
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/shadow_entities_geometry.glsl"

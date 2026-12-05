@@ -1,6 +1,8 @@
 #ifndef LIB_CONFIG_GLSL
 #define LIB_CONFIG_GLSL
 
+#include "/lib/Dimension.glsl"
+
 // ---- Direct-Addressed Voxel Grid & 64-Way Occupancy Hierarchy ----
 #define VOXEL_RES_XZ 160
 #define VOXEL_RES_Y  96
@@ -79,7 +81,7 @@
 #define WATER_PARALLAX
 #define WATER_CAUSTICS
 #define WAVE_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
-#define AERIAL_PERSPECTIVE
+//#define AERIAL_PERSPECTIVE
 #define FOG_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0]
 #define STAR_INTENSITY 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define VOLUMETRIC_CLOUDS
@@ -88,6 +90,13 @@
 #define CLOUD_ALTITUDE 192.0 // [140.0 160.0 192.0 220.0 256.0 300.0]
 //#define CLOUD_SHADOWS
 #define DEBUG_VIEW 0 // [0 1 2 3 4 5 6]
+
+// Keep the settings shared, but never run the Overworld cloud renderer in a
+// dimension without its atmosphere. The shadow pass still captures geometry.
+#ifndef LUMITHOS_OVERWORLD
+    #undef VOLUMETRIC_CLOUDS
+    #undef CLOUD_SHADOWS
+#endif
 
 // ---- Lighting & Tracing Tuning ----
 #define DIFFUSE_MAX_STEPS     64

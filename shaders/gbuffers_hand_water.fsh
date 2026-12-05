@@ -1,4 +1,4 @@
 #version 430 compatibility
-#define FSH
-#define TRANSLUCENT_HAND
-#include "/program/GBufferAlpha.glsl"
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/gbuffers_hand_water_fragment.glsl"

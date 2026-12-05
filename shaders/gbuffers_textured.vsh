@@ -1,3 +1,4 @@
 #version 430 compatibility
-#define VSH
-#include "/program/GBufferOpaque.glsl"
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/gbuffers_textured_vertex.glsl"

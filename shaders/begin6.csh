@@ -1,3 +1,4 @@
 #version 430 compatibility
-
-#include "/program/CloudDome.glsl"
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/begin6.glsl"

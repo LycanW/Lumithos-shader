@@ -1,4 +1,4 @@
 #version 430 compatibility
-#define FSH
-#define STAGE_TERRAIN
-#include "/program/GBufferOpaque.glsl"
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/gbuffers_terrain_fragment.glsl"

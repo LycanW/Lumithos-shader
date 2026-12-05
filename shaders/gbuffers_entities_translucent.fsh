@@ -1,4 +1,4 @@
 #version 430 compatibility
-#define FSH
-#define TRANSLUCENT_ENTITY
-#include "/program/GBufferTranslucent.glsl"
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/gbuffers_entities_translucent_fragment.glsl"

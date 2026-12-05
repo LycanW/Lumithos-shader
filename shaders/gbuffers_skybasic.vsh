@@ -1,4 +1,4 @@
 #version 430 compatibility
-void main() {
-    gl_Position = ftransform();
-}
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/gbuffers_skybasic_vertex.glsl"

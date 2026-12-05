@@ -1,6 +1,4 @@
 #version 430 compatibility
-/* RENDERTARGETS: 0 */
-layout(location = 0) out vec4 colorOut;
-void main() {
-    colorOut = vec4(0.0);
-}
+// Shader stage entry point.
+#define LUMITHOS_OVERWORLD
+#include "/program/passes/gbuffers_skybasic_fragment.glsl"
