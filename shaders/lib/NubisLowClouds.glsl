@@ -78,7 +78,6 @@ vec3 nubisRadialUp(vec3 p) {
 }
 
 vec3 nubisAerialTransmittance(vec3 start, vec3 direction, float distance) {
-    #ifdef AERIAL_PERSPECTIVE
     vec3 end = start + direction * distance;
     float r0 = atmoRadiusAtWorldHeight(nubisAltitude(start));
     float r1 = atmoRadiusAtWorldHeight(nubisAltitude(end));
@@ -95,9 +94,6 @@ vec3 nubisAerialTransmittance(vec3 start, vec3 direction, float distance) {
     vec3 fromStart = sampleAtmoTransmittance(r0, mu0);
     vec3 fromEnd = sampleAtmoTransmittance(r1, mu1);
     return saturate(fromStart / max(fromEnd, vec3(1e-5)));
-    #else
-    return vec3(1.0);
-    #endif
 }
 
 vec3 nubisDirect(vec3 p, vec3 direction) {

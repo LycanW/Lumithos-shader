@@ -2,6 +2,7 @@
 #define LIB_ATMOSPHERE_GLSL
 
 #include "/lib/Resources.glsl"
+#include "/lib/DimensionEnvironment.glsl"
 
 // ============================================================================
 // Physically-Based Spherical Atmosphere (Hillaire 2020):
@@ -287,6 +288,9 @@ vec3 evalStarfield(vec3 dir, vec3 sunDir) {
 
 // Physical top-of-atmosphere solar/lunar irradiance attenuated by exact atmospheric transmittance LUT!
 vec3 getDirectLightColor() {
+    #ifdef LUMITHOS_NETHER
+        return vec3(0.0);
+    #else
     vec3 sunDir = getSunDir();
     float camR = atmoCameraRadius();
     float rainAtten = 1.0 - 0.84 * rainStrength;
@@ -305,10 +309,16 @@ vec3 getDirectLightColor() {
         vec3 trans = sampleAtmoTransmittance(camR, max(moonMu, 0.0));
         return ATMO_MOON_IRRADIANCE * trans * (horizonFade * rainAtten);
     }
+    #endif
 }
 
 // Physical Sky-View LUT evaluation + optional Sun Disc (limb darkening), Textured Moon Disc, and Stars.
 vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
+    #ifndef LUMITHOS_OVERWORLD
+        float footprint = max(2.0 / (abs(gbufferProjection[0][0]) * screenSize().x),
+                              2.0 / (abs(gbufferProjection[1][1]) * screenSize().y));
+        return evalDimensionSky(dir, footprint, includeDisc);
+    #else
     vec3 d = normalize(dir);
     vec3 sunDir = getSunDir();
     vec2 uv = atmoClampTexelUV(atmoDirToSkyUV(d, sunDir), ATMO_SKY_RES);
@@ -356,6 +366,7 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
     }
 
     return sky;
+    #endif
 }
 
 #ifdef VOLUMETRIC_CLOUDS
@@ -401,18 +412,28 @@ vec3 evalSky(vec3 dir, bool includeDisc) {
     return sky;
 }
 
-// Physical Aerial Perspective (Distant Atmospheric Haze + Seamless Horizon Fade):
-// - Analytically integrates height-dependent Rayleigh + Mie extinction along the view ray.
-// - In-scattering samples the live Sky-View LUT along viewRay so distant terrain melts
-//   100% seamlessly into the physical horizon at noon, sunset, blue hour, night, and rain!
+// Primary sky pixels have an explicit angular footprint; no ddx/ddy is needed
+// in compute passes. Secondary/diffuse callers retain the shared evalSky API.
+vec3 evalVisibleSky(vec3 dir, float angularFootprint) {
+    #ifdef LUMITHOS_OVERWORLD
+        return evalSkyAtmosphere(dir, true);
+    #else
+        return evalDimensionSky(dir, angularFootprint, true);
+    #endif
+}
+
+// Optional terrain haze. Optical depth depends on the air along the ray,
+// independent of where the renderer stops drawing chunks.
 void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
                            out vec3 outTransmittance, out vec3 outInscatter) {
     #ifndef AERIAL_PERSPECTIVE
         outTransmittance = vec3(1.0);
         outInscatter = vec3(0.0);
         return;
-    #endif
-
+    #elif !defined(LUMITHOS_OVERWORLD)
+        evalDimensionFog(worldPos, rayDir, outTransmittance, outInscatter);
+        return;
+    #else
     float dist = length(worldPos);
     if (dist <= 2.0) {
         outTransmittance = vec3(1.0);
@@ -437,11 +458,6 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
     float indoorMask = mix(smoothstep(0.08, 0.55, skyLight), 1.0, smoothstep(48.0, 140.0, dist));
     vec3 T = exp(-totalExt * (opticalKm * indoorMask));
 
-    // The chunk boundary is horizontal. Keep the fade within the outer three chunks.
-    float borderWidth = min(far * 0.2, 48.0);
-    float borderFade = smoothstep(far - borderWidth, far, length(worldPos.xz)) * indoorMask;
-    T *= (1.0 - borderFade);
-
     // Sample live Sky-View LUT slightly lifted toward horizon so downward-angled mountains still
     // inherit authentic horizon haze rather than dark ground bounce.
     vec3 fogDir = normalize(vec3(rayDir.x, max(rayDir.y, 0.015), rayDir.z));
@@ -456,6 +472,7 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
 
     outTransmittance = saturate(T);
     outInscatter     = max(fogRadiance * (1.0 - outTransmittance), vec3(0.0));
+    #endif
 }
 
 #endif
