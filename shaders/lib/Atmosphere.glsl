@@ -288,7 +288,9 @@ vec3 evalStarfield(vec3 dir, vec3 sunDir) {
 
 // Physical top-of-atmosphere solar/lunar irradiance attenuated by exact atmospheric transmittance LUT!
 vec3 getDirectLightColor() {
-    #ifdef LUMITHOS_NETHER
+    #ifdef LUMITHOS_END
+        return vec3(1.45, 0.83, 2.10) * endFlashIntensity;
+    #elif defined(LUMITHOS_NETHER)
         return vec3(0.0);
     #else
     vec3 sunDir = getSunDir();
