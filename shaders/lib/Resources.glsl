@@ -389,6 +389,18 @@ vec3 voxelToWorldPos(vec3 voxelPos) {
     return voxelPos - cameraPositionFract - vec3(VOXEL_RES_XZ * 0.5, VOXEL_RES_Y * 0.5, VOXEL_RES_XZ * 0.5);
 }
 
+// x: sky and diffuse bounces; y: locally sampled emitters. Keep the emitter
+// transition narrower so its remaining trace weight can carry both signals.
+vec2 rasterDiffuseWeights(vec3 worldPos) {
+    #ifndef DIFFUSE_PATH_TRACING
+        return vec2(1.0);
+    #else
+        vec3 voxel = worldToVoxelPos(worldPos);
+        vec3 edge = min(voxel, vec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ) - voxel);
+        return 1.0 - smoothstep(vec2(0.0), vec2(16.0, 10.0), vec2(minOf(edge)));
+    #endif
+}
+
 bool inVoxelBounds(ivec3 v) {
     return all(greaterThanEqual(v, ivec3(0))) && all(lessThan(v, ivec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ)));
 }
@@ -443,6 +455,9 @@ struct GBufferMat {
     float f0;
     float emission;
     float skyLight;
+    float blockLight;
+    float vertexAO;
+    bool  gridLightmapFace;
     float sss;
     bool  isFoliage;
     float ao;
@@ -467,18 +482,25 @@ uvec2 packGBuffer0(vec3 albedoSrgb, float roughness, float f0, float emission, f
     return uvec2(w0, w1);
 }
 
-uint packGBuffer1(vec3 geoNormal, vec3 shadeNormal) {
-    return packNormal16(geoNormal) | (packNormal16(shadeNormal) << 16u);
+// Keep both lightmap channels beside the normal for the face reconstruction:
+// neighbours need only a depth fetch and a single surface fetch.
+uvec2 packGBuffer1(vec3 geoNormal, vec3 shadeNormal, vec2 lightmap, float vertexAO, bool gridFace) {
+    uint normals = packNormal16(geoNormal) | (packNormal16(shadeNormal) << 16u);
+    return uvec2(normals, packUnorm4x8(vec4(lightmap, vertexAO, float(gridFace))));
 }
 
 GBufferMat readGBuffer(ivec2 pixel) {
     uvec2 g0 = texelFetch(colortex1, pixel, 0).rg;
-    uint  g1 = texelFetch(colortex2, pixel, 0).r;
+    uvec2 g1 = texelFetch(colortex2, pixel, 0).rg;
     vec4  c0 = unpackUnorm4x8(g0.x);
 
     GBufferMat m;
     m.albedo      = srgbToLinear(c0.rgb);
     m.skyLight    = c0.a;
+    vec4 faceLight = unpackUnorm4x8(g1.y);
+    m.blockLight  = faceLight.x;
+    m.vertexAO    = faceLight.z;
+    m.gridLightmapFace = faceLight.w > 0.5;
     m.roughness   = float(g0.y & 255u) * (1.0 / 255.0);
     m.f0          = float((g0.y >> 8u) & 255u) * (1.0 / 255.0);
     m.emission    = float((g0.y >> 16u) & 127u) * (1.0 / 127.0);
@@ -488,8 +510,8 @@ GBufferMat readGBuffer(ivec2 pixel) {
     m.isFoliage   = (s3 >= 4u);
     m.sss         = m.isFoliage ? (float(s3 - 3u) * 0.25) : (float(s3) * (1.0 / 3.0));
     m.ao          = float((g0.y >> 28u) & 15u) * (1.0 / 15.0);
-    m.geoNormal   = unpackNormal16(g1 & 65535u);
-    m.shadeNormal = unpackNormal16(g1 >> 16u);
+    m.geoNormal   = unpackNormal16(g1.x & 65535u);
+    m.shadeNormal = unpackNormal16(g1.x >> 16u);
     return m;
 }
 

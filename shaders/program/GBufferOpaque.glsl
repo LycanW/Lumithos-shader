@@ -18,6 +18,8 @@
     out vec3 vGeoNormal;
     out vec4 vTangent;
     out float vSkyLight;
+    out float vBlockLight;
+    out float vVertexAO;
     out float vBlockEmit;
     out float vIsFoliage;
     out float vNdotV;
@@ -51,10 +53,13 @@
         float viewLen = length(viewPos);
         vNdotV     = (viewLen > 1e-5) ? abs(dot(viewNormal, -viewPos / viewLen)) : 1.0;
         vSkyLight  = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
+        vBlockLight = saturate((gl_MultiTexCoord1.x - 8.0) / 232.0);
         #ifdef STAGE_TERRAIN
+            vVertexAO = gl_Color.a; // separateAo: independent of albedo and material AO
             vBlockEmit = saturate(at_midBlock.w / 15.0);
             vIsFoliage = (abs(mc_Entity.x - 10002.0) < 0.5) ? 1.0 : 0.0;
         #else
+            vVertexAO = 1.0;
             vBlockEmit = 0.0;
             vIsFoliage = 0.0;
         #endif
@@ -79,13 +84,15 @@
     in vec3 vGeoNormal;
     in vec4 vTangent;
     in float vSkyLight;
+    in float vBlockLight;
+    in float vVertexAO;
     in float vBlockEmit;
     in float vIsFoliage;
     in float vNdotV;
 
     /* RENDERTARGETS: 1,2 */
     layout(location = 0) out uvec2 gbuf0Out;
-    layout(location = 1) out uint  gbuf1Out;
+    layout(location = 1) out uvec2 gbuf1Out;
 
     void main() {
         if (renderScaleFactor < 1.0 && any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
@@ -207,7 +214,12 @@
 
         float emission = surfaceEmission(pbrEmit, vBlockEmit, f0, srgbToLinear(albedoSrgb));
 
+        #ifdef STAGE_TERRAIN
+            bool gridFace = vIsFoliage < 0.5 && maxOf(absGeoN) > 0.9999;
+        #else
+            const bool gridFace = false;
+        #endif
         gbuf0Out = packGBuffer0(albedoSrgb, roughness, f0, emission, vSkyLight, sss, vIsFoliage > 0.5, matAO, isHand, isEntity);
-        gbuf1Out = packGBuffer1(geoNormal, shadeNormal);
+        gbuf1Out = packGBuffer1(geoNormal, shadeNormal, vec2(vBlockLight, vSkyLight), vVertexAO, gridFace);
     }
 #endif

@@ -35,6 +35,7 @@ void main() {
     // Iris also uses shadow_cutout and shadow_water for non-terrain block draws.
     if (renderStage != MC_RENDER_STAGE_TERRAIN_SOLID && renderStage != MC_RENDER_STAGE_TERRAIN_CUTOUT &&
         renderStage != MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT) return;
+    gColor.a = 1.0; // Separate terrain AO is not texture coverage in the shadow map.
 
     // Sodium terrain on the tested driver presents each indexed quad in four consecutive lanes.
     // Lanes 0 and 2 register triangles (0,1,2) and (2,3,0), with the original winding.

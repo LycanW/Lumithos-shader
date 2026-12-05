@@ -50,6 +50,7 @@ void main() {
     vec2 uv = (vec2(px) + 0.5) * texelSize();
     vec3 viewPos = screenToView(vec3(uv, depth));
     vec3 worldPos = viewToWorld(viewPos);
+    if (rasterDiffuseWeights(worldPos).y >= 1.0) return;
     vec3 eyeToSurf = mat3(gbufferModelViewInverse) * viewPos;
     float camDist = length(eyeToSurf);
     vec3 toCam = -eyeToSurf / max(camDist, 1e-4);

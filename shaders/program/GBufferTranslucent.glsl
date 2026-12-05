@@ -5,6 +5,7 @@ in vec4 at_tangent;
 #ifndef TRANSLUCENT_ENTITY
 in vec2 mc_Entity;
 in vec4 at_midBlock;
+uniform int renderStage;
 #endif
 
 out vec2  vTexCoord;
@@ -31,6 +32,7 @@ void main() {
     vSkyLight  = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
 
     #ifndef TRANSLUCENT_ENTITY
+        if (renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT) vColor.a = 1.0;
         int id = int(mc_Entity.x + 0.5);
         vMatId = (id == 10001) ? 1 : ((id == 10003) ? 2 : 0);
         // On fluid faces Iris supplies the host block's emission (e.g. waterlogged amethyst).

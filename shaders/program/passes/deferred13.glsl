@@ -5,6 +5,7 @@
 #include "/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/Water.glsl"
+#include "/lib/RasterLighting.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -14,7 +15,6 @@ layout(rgba32f) uniform writeonly image2D prevGuideImg;
 
 uniform ivec2 eyeBrightness;
 uniform ivec2 eyeBrightnessSmooth;
-uniform sampler2D handSkyIrradianceTex;
 
 vec3 evalHeldLightColor(int itemId) {
     if (itemId == 20001) return vec3(0.38, 0.94, 1.00); // Soul fire
@@ -292,7 +292,6 @@ void main() {
         handLightmap = saturate(vec2(eyeBrightnessSmooth) / 240.0)
                      * vec2(greaterThan(eyeBrightness, ivec2(0)));
     }
-    float skyLight = mat.isHand ? handLightmap.y : mat.skyLight;
     // gbuffers_hand does NOT apply TAA jitter, so never subtract taaJitter when unprojecting hand pixels!
     vec3 viewPos;
     if (mat.isHand) {
@@ -303,6 +302,13 @@ void main() {
     }
     vec3 worldPos = viewToWorld(viewPos);
     vec3 viewDir  = normalize(mat3(gbufferModelViewInverse) * (-viewPos));
+    vec2 rasterWeights = mat.isHand ? vec2(0.0) : rasterDiffuseWeights(worldPos);
+    vec2 jitterNdc = currentTaaJitterNdc();
+    vec2 lightmap = vec2(mat.blockLight, mat.skyLight);
+    if (rasterWeights.x > 0.0)
+        lightmap = rasterFaceLightmap(mat, worldPos, viewPos, res, jitterNdc);
+    float skyLight = mat.isHand ? handLightmap.y : mix(mat.skyLight, lightmap.y, rasterWeights.x);
+    vec3 diffuseNormal = mat.shadeNormal;
 
     // The low 16 bits store the face normal. Bit 16 carries the exact reflection
     // class for the next temporal pass and is ignored by the normal decoder.
@@ -403,25 +409,33 @@ void main() {
         if (!isMetal) kD_direct = 1.0 - F;
     }
 
-    // Sky irradiance is measured at the camera. The lightmap supplies a local
-    // ambient estimate for placed block lights.
     vec3 diffuseGI;
     if (mat.isHand) {
-        const float handBlockLightScale = 0.25;
-        diffuseGI = vec3(handBlockLightScale * handLightmap.x * handLightmap.x);
-        #ifdef LUMITHOS_OVERWORLD
-        if (skyLight > 0.0)
+        #ifdef DIFFUSE_PATH_TRACING
+            const float handBlockLightScale = 0.25;
+            diffuseGI = vec3(handBlockLightScale * handLightmap.x * handLightmap.x);
+            #ifdef LUMITHOS_OVERWORLD
+                if (skyLight > 0.0)
+            #endif
+                diffuseGI += diffuseSkyForNormal(mat.shadeNormal, 0);
+        #else
+            diffuseGI = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(diffuseNormal, handLightmap.y);
         #endif
-        {
-            vec3 normal = mat.shadeNormal;
-            vec3 axisWeight = normal * normal;
-            ivec3 face = ivec3(0, 2, 4) + ivec3(lessThan(normal, vec3(0.0)));
-            diffuseGI += axisWeight.x * texelFetch(handSkyIrradianceTex, ivec2(face.x, 0), 0).rgb
-                       + axisWeight.y * texelFetch(handSkyIrradianceTex, ivec2(face.y, 0), 0).rgb
-                       + axisWeight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, 0), 0).rgb;
-        }
     } else {
-        diffuseGI = max(texelFetch(colortex3, px, 0).rgb, vec3(0.0));
+        diffuseGI = vec3(0.0);
+        if (rasterWeights.y < 1.0)
+            diffuseGI = (1.0 - rasterWeights.y) * max(texelFetch(colortex3, px, 0).rgb, vec3(0.0));
+        if (rasterWeights.x > 0.0) {
+            vec3 bentNormal;
+            float horizonVisibility = rasterGTAO(px, res, viewPos, mat.geoNormal, jitterNdc, bentNormal);
+            // Rotate normal-map detail with the bent geometric normal.
+            vec3 tiltAxis = cross(mat.geoNormal, bentNormal);
+            vec3 tilt = cross(tiltAxis, diffuseNormal);
+            vec3 skyNormal = diffuseNormal + tilt + cross(tiltAxis, tilt) / (1.0 + dot(mat.geoNormal, bentNormal));
+            float visibility = min(mat.vertexAO, horizonVisibility);
+            diffuseGI += rasterWeights.x * visibility * rasterSkyLighting(skyNormal, lightmap.y);
+            diffuseGI += rasterWeights.y * rasterBlockLighting(lightmap.x);
+        }
     }
     vec3 specularGI = max(texelFetch(colortex4, px, 0).rgb, vec3(0.0));
     vec3 emissive   = (mat.emission > 0.0) ? (mat.albedo * (mat.emission * EMISSIVE_SCALE)) : vec3(0.0);

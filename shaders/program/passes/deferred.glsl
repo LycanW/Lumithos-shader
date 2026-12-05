@@ -59,6 +59,11 @@ void main() {
     vec2 uv = (vec2(px) + 0.5) * texelSize();
     vec3 viewPos  = screenToView(vec3(uv, depth));
     vec3 worldPos = viewToWorld(viewPos);
+    vec2 traceWeights = 1.0 - rasterDiffuseWeights(worldPos);
+    if (traceWeights.x <= 0.0) {
+        imageStore(colorimg3, px, vec4(0.0, 0.0, 0.0, 64.0));
+        return;
+    }
 
     // Register each visible pixel's exact cache cell once per 16 frames.
     // Lower frame bits have already selected the traced pixel in each tile.
@@ -151,5 +156,7 @@ void main() {
     radiance = min(max(radiance * min(weight, 2.0), vec3(0.0)), vec3(16.0));
     if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);
 
-    imageStore(colorimg3, px, vec4(radiance, hitDist));
+    // The narrower emitter transition means y >= x. Leave the common weight
+    // y for composition so it applies to reprojected filter history as well.
+    imageStore(colorimg3, px, vec4(radiance * (traceWeights.x / traceWeights.y), hitDist));
 }

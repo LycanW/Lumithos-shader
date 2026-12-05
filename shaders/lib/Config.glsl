@@ -30,6 +30,7 @@
 #define SC_WARMUP_SAMPLES   8u
 
 // ---- Feature Toggles ----
+#define DIFFUSE_PATH_TRACING
 // Diffuse tracing resolution: 0 = 1/4 (2x2 Bayer), 1 = 1/2 (Checkerboard), 2 = 1/1 (Full-Res)
 #define DIFFUSE_TRACE_RES 0 // [0 1 2]
 // 0 = 31-frame limit, 1 = 64-frame limit, 2 = frame-rate-scaled limits.
@@ -115,7 +116,7 @@ const float shadowDistance      = 256.0; // [128.0 192.0 256.0 320.0]
 const float voxelDistance       = 88.0; // Unculled 360-deg radius for 160x96x160 voxel grid (reversed culling)
 const float shadowIntervalSize  = 2.0;
 const float sunPathRotation     = -35.0;
-const float ambientOcclusionLevel = 0.0;
+const float ambientOcclusionLevel = 1.0;
 const bool  shadowtex0Nearest   = true;
 const bool  shadowtex1Nearest   = true;
 const bool  shadowcolor0Nearest = true;
@@ -123,7 +124,7 @@ const bool  shadowcolor0Nearest = true;
 /*
     const int colortex0Format = RGBA16F;  // lit scene / final
     const int colortex1Format = RG32UI;   // G-Buffer 0: albedoRGB8+sky8, pbr+flags+sss+ao
-    const int colortex2Format = R32UI;    // G-Buffer 1: geoNormal16 + shadeNormal16
+    const int colortex2Format = RG32UI;   // Packed normals; lightmap, vertex AO and grid face flag
     const int colortex3Format = RGBA16F;  // Diffuse GI (raw -> denoised)
     const int colortex4Format = RGBA16F;  // Specular GI (raw -> denoised)
     const int colortex5Format = RGBA16F;  // Previous frame lit color (for SSRT/SSR reuse)

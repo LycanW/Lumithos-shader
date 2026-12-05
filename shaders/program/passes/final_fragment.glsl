@@ -2,7 +2,7 @@
 /*
     const int colortex0Format = RGBA16F;
     const int colortex1Format = RG32UI;
-    const int colortex2Format = R32UI;
+    const int colortex2Format = RG32UI;
     const int colortex3Format = RGBA16F;
     const int colortex4Format = RGBA16F;
     const int colortex5Format = RGBA16F;
