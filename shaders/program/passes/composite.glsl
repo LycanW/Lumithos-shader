@@ -19,6 +19,7 @@ uniform sampler2D colortex7;
 uniform sampler2D colortex8;
 uniform sampler2D colortex9;
 uniform sampler2D prevGuideTex;
+uniform ivec2 eyeBrightnessSmooth;
 
 layout(rgba16f) uniform writeonly image2D scratchImg;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
@@ -76,8 +77,9 @@ vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, ve
             worldDir = normalize(mat3(gbufferModelViewInverse) * vp);
         }
         vec3 Tvol, inscatter;
+        float localSky = saturate(float(eyeBrightnessSmooth.y) / 240.0);
         evalWaterVolume(waterDist, worldDir, vec3(0.0, 1.0, 0.0), uwLightDir, uwDirectCol,
-                        vec3(1.0), uwSkyUp, 1.0, vec3(0.20, 0.55, 0.85), true, Tvol, inscatter);
+                        vec3(1.0), uwSkyUp * localSky, localSky, vec3(0.20, 0.55, 0.85), true, Tvol, inscatter);
         bg = bg * Tvol + inscatter;
     }
     #endif

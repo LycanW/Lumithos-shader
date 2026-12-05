@@ -145,8 +145,14 @@ float evalSnellInternalFresnel(float NdotV) {
     return saturate(0.5 * (rs * rs + rp * rp));
 }
 
-// Energy-conserving analytical wave-curvature caustics projected along sunlight onto submerged geometry,
-// with subtle RGB chromatic dispersion. Returns a multiplicative sunlight modulation centered near 1.0.
+// Horizontal travel to the receiver plane for light entering the very same
+// wave field as the visible surface. No view-dependent normal stabilization.
+vec2 refractedWaterOffset(vec3 entry, vec3 lightDir, float depthBelow) {
+    vec3 normal = evalWaterNormal(entry, vec3(0.0, 1.0, 0.0), 0.0);
+    vec3 ray = refract(-lightDir, normal, 1.0 / WATER_IOR);
+    return ray.xz * (depthBelow / max(-ray.y, 0.01));
+}
+
 vec3 evalWaterCaustics(vec3 seabedAbsPos, vec3 lightDir, float waterPath) {
     #ifndef WATER_CAUSTICS
         return vec3(1.0);
@@ -157,26 +163,21 @@ vec3 evalWaterCaustics(vec3 seabedAbsPos, vec3 lightDir, float waterPath) {
     float depthMask = smoothstep(0.02, 0.45, depthBelow) * exp(-depthBelow * 0.065);
     if (depthMask <= 1e-3) return vec3(1.0);
 
-    vec2 projXZ = seabedAbsPos.xz + lightDir.xz * waterPath;
-    const float e = 0.14;
-    float focusScale = clamp(depthBelow * 0.45, 0.15, 1.40);
-    vec2 disp = normalize(lightDir.xz + vec2(1e-4)) * (0.045 * focusScale);
+    vec3 toSurface = -refract(-lightDir, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR);
+    vec3 entry = seabedAbsPos + toSurface * (depthBelow / toSurface.y);
+    entry.xz = seabedAbsPos.xz - refractedWaterOffset(entry, lightDir, depthBelow);
 
-    vec3 caustics;
-    for (int ch = 0; ch < 3; ++ch) {
-        vec2 off = disp * float(ch - 1);
-        vec3 cp = vec3((projXZ.x + off.x) * 1.55, 0.0, (projXZ.y + off.y) * 1.55);
-        float hc = evalWaterHeight(cp, false, false);
-        float hx = evalWaterHeight(cp + vec3(e, 0.0, 0.0), false, false)
-                 + evalWaterHeight(cp - vec3(e, 0.0, 0.0), false, false);
-        float hz = evalWaterHeight(cp + vec3(0.0, 0.0, e), false, false)
-                 + evalWaterHeight(cp - vec3(0.0, 0.0, e), false, false);
-        // Positive curvature troughs focus refracted rays into crisp bright caustic filaments!
-        float lap = (hx + hz - 4.0 * hc);
-        float filament = pow(saturate(lap * 6.8 + 0.12), 2.8) * 2.15;
-        caustics[ch] = 0.68 + filament;
-    }
-    return mix(vec3(1.0), caustics, depthMask);
+    // Project a small surface patch down to the receiver. For a flat wave
+    // field the offsets cancel and its area ratio is exactly one.
+    const float span = 0.12;
+    vec2 offset = refractedWaterOffset(entry, lightDir, depthBelow);
+    vec2 dx = vec2(1.0, 0.0) +
+        (refractedWaterOffset(entry + vec3(span, 0.0, 0.0), lightDir, depthBelow) - offset) / span;
+    vec2 dz = vec2(0.0, 1.0) +
+        (refractedWaterOffset(entry + vec3(0.0, 0.0, span), lightDir, depthBelow) - offset) / span;
+    float areaRatio = abs(dx.x * dz.y - dx.y * dz.x);
+    float gain = clamp(1.0 / max(areaRatio, 0.30), 0.40, 3.3);
+    return vec3(mix(1.0, gain, depthMask));
 }
 
 // Crystal-clear Beer-Lambert volume attenuation + sunlit directional turquoise subsurface scattering.
@@ -203,13 +204,13 @@ void evalWaterVolume(float waterDist, vec3 worldDir, vec3 waveN, vec3 lightDir,
 
         vec3 sunTerm = directCol * sunVis * (crestGlow * 0.14);
         vec3 skyTerm = skyAmbient * (0.30 + 0.70 * skyLight) * 0.24;
-        outInscatter = (sunTerm + skyTerm) * scatterTint * (1.0 - exp2(-d * 0.22));
+        outInscatter = (sunTerm + skyTerm) * scatterTint * (1.0 - outTransmittance);
     } else {
         // Submerged underwater camera fog: luminous sunlit forward scatter + clear blue-teal depth falloff.
         float sunPhase = 1.0 / (max(-VdotL, -0.8) * 3.5 + 4.8);
         vec3 sunTerm = directCol * sunVis * (sunPhase * 0.42 * skyLight);
         vec3 skyTerm = skyAmbient * (0.40 + 0.60 * saturate(worldDir.y * 0.5 + 0.5)) * (0.25 + 0.75 * skyLight) * 0.34;
-        outInscatter = (sunTerm + skyTerm) * scatterTint * (1.0 - exp2(-d * 0.075));
+        outInscatter = (sunTerm + skyTerm) * scatterTint * (1.0 - outTransmittance);
     }
 }
 
