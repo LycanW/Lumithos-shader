@@ -504,10 +504,13 @@ void main() {
     if (heldBlockLightValue > 0 || heldBlockLightValue2 > 0) {
         vec3 viewGeoN = normalize(mat3(gbufferModelView) * mat.geoNormal);
         float heldDither = stbn2D(px, mat.isHand ? 0 : frameCounter, 14u).x;
-        evalHeldHandLight(heldBlockLightValue,  heldItemId,  0, mat, viewPos, viewDir,
-                          F0_rgb, isMetal, NdotV, viewGeoN, heldDither, heldDiffuse, heldSpec);
-        evalHeldHandLight(heldBlockLightValue2, heldItemId2, 1, mat, viewPos, viewDir,
-                          F0_rgb, isMetal, NdotV, viewGeoN, fract(heldDither + 0.5), heldDiffuse, heldSpec);
+        for (int hand = 0; hand < 2; ++hand) {
+            int light = hand == 0 ? heldBlockLightValue : heldBlockLightValue2;
+            int item = hand == 0 ? heldItemId : heldItemId2;
+            float dither = hand == 0 ? heldDither : fract(heldDither + 0.5);
+            evalHeldHandLight(light, item, hand, mat, viewPos, viewDir,
+                              F0_rgb, isMetal, NdotV, viewGeoN, dither, heldDiffuse, heldSpec);
+        }
     }
 
     vec3 diffuseLit = directDiffuse * kD_direct + sssLight * kD_direct + heldDiffuse + (diffuseGI * mat.albedo) * (kD_env * mat.ao) + emissive;
