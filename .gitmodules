@@ -1,0 +1,3 @@
+[submodule "shaders/fx"]
+	path = shaders/fx
+	url = https://github.com/LycanW/Lumi-FX.git

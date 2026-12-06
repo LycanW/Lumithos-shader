@@ -1,7 +1,7 @@
 #ifndef LIB_SCREEN_TRACE_GLSL
 #define LIB_SCREEN_TRACE_GLSL
 
-#include "/lib/Reprojection.glsl"
+#include "/fx/lib/Reprojection.glsl"
 
 uniform sampler2D prevGuideTex;
 

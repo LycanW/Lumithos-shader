@@ -2,7 +2,7 @@
 #define LIB_RESOURCES_GLSL
 
 #include "/lib/Config.glsl"
-#include "/lib/Common.glsl"
+#include "/fx/lib/Common.glsl"
 
 // ---- Standard Iris Uniforms ----
 uniform int   frameCounter;
@@ -84,13 +84,13 @@ uniform sampler2D  colortex15; // blocks_s specular atlas
 
 // ---- Physical Atmosphere LUTs (Hillaire 2020: Transmittance, Multi-Scattering, Sky-View) ----
 #ifdef STAGE_ATMO_TRANS_WRITE
-    layout(rgba16f) uniform writeonly image2D atmoTransImg;
+    layout(rgba16f) uniform image2D atmoTransImg;
 #else
     uniform sampler2D atmoTransTex;
 #endif
 
 #ifdef STAGE_ATMO_MULTI_WRITE
-    layout(rgba16f) uniform writeonly image2D atmoMultiImg;
+    layout(rgba16f) uniform image2D atmoMultiImg;
 #else
     uniform sampler2D atmoMultiTex;
 #endif

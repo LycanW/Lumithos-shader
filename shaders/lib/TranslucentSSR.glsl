@@ -1,7 +1,8 @@
 #ifndef LIB_TRANSLUCENT_SSR_GLSL
 #define LIB_TRANSLUCENT_SSR_GLSL
 #include "/lib/SpecularTrace.glsl"
-#include "/lib/DistantDepth.glsl"
+#include "/fx/lib/MirrorSky.glsl"
+#include "/fx/lib/DistantDepth.glsl"
 
 uniform sampler2D prevGuideTex;
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
@@ -9,7 +10,7 @@ uniform sampler2D lightGuideTex;
 layout(rgba16f) uniform readonly image2D colorimg0;
 
 vec3 opaqueRadianceTexel(ivec2 px) { return imageLoad(colorimg0, px).rgb; }
-#include "/lib/OpaqueSurfaceFilter.glsl"
+#include "/fx/lib/OpaqueSurfaceFilter.glsl"
 
 // Walk the projection of the ray in front-to-back order. Reciprocal view Z
 // is affine in screen space, including for rays travelling towards the eye.
@@ -84,7 +85,7 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
             vec3 eyeRay = screenToView(vec3((vec2(px) + 0.5) / res, 0.5));
             vec3 surface = eyeRay * (guide.w / -eyeRay.z);
             vec3 N = mat3(gbufferModelView) * unpackNormal16(uint(guide.x) & 65535u);
-            if (dot(N, surface) > 0.0) N = -N;
+            if (dot(N, eyeRay) > 0.0) N = -N;
             float facing = -dot(N, viewR);
             float first = max(0.08, travelSlope * lo * z0);
             float last = travelSlope * hi * z1;
@@ -96,14 +97,17 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
                     vec3 point = viewPos + viewR * dist;
                     vec2 pos = viewToScreen(point).xy * res;
                     ivec2 projected = clamp(ivec2(floor(pos)), ivec2(0), lastPx);
-                    if (projected != px) {
+                    float maxDepthGap = max(0.35, thickness * 3.0);
+                    if (abs(guide.w + point.z) > maxDepthGap) {
+                        error = 1.0;
+                    } else if (projected != px) {
                         vec4 adjacent = texelFetch(prevGuideTex, projected + guideOffset, 0);
-                        vec3 adjN = mat3(gbufferModelView) * unpackNormal16(uint(adjacent.x));
+                        vec3 adjN = mat3(gbufferModelView) * unpackNormal16(uint(adjacent.x) & 65535u);
+                        if (dot(adjN, point) > 0.0) adjN = -adjN;
                         float depthGap = abs(adjacent.w + point.z);
                         float planeGap = depthGap * abs(dot(adjN, point / -point.z));
-                        // Extrapolate across a sampled corner only. A sky/hand
-                        // texel or an unrelated layer must keep its opening.
-                        if (adjacent.w <= 0.0 || depthGap > 4.0 + thickness || planeGap > thickness)
+                        // Extrapolate across a sampled corner only when it lies on the same plane.
+                        if (adjacent.w <= 0.0 || dot(adjN, N) < 0.85 || depthGap > maxDepthGap || planeGap > thickness)
                             error = 1.0;
                         else
                             error = max(error, 0.01);
@@ -146,14 +150,33 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
     }
     bool limitEmission = beyondEmitterRange(hitDist);
     if (limitEmission && texelFetch(colortex5, hitPx, 0).a > 0.0) return 0.0;
-    vec2 uv = viewToScreen(viewPos + viewR * hitDist).xy;
+    vec3 hitPoint = viewPos + viewR * hitDist;
+    vec2 uv = viewToScreen(hitPoint).xy;
+    vec2 edge = min(uv, 1.0 - uv);
+    float ssrConf = smoothstep(0.0, 0.025, min(edge.x, edge.y)) * (1.0 - smoothstep(0.65, 1.0, bestError));
+    if (voxelFallback) {
+        vec3 hitVoxelOffset = abs(worldToVoxelPos(viewToWorld(hitPoint)) - vec3(VOXEL_RES_XZ * 0.5, VOXEL_RES_Y * 0.5, VOXEL_RES_XZ * 0.5));
+        float vgrCovXZ = 1.0 - smoothstep(float(VOXEL_RES_XZ) * 0.5 - 10.0, float(VOXEL_RES_XZ) * 0.5 - 2.0, max(hitVoxelOffset.x, hitVoxelOffset.z));
+        float vgrCovY  = 1.0 - smoothstep(float(VOXEL_RES_Y)  * 0.5 - 8.0,  float(VOXEL_RES_Y)  * 0.5 - 2.0, hitVoxelOffset.y);
+        float vgrCoverage = vgrCovXZ * vgrCovY;
+        if (vgrCoverage > 0.0) {
+            vec3 hitN = mat3(gbufferModelView) * unpackNormal16(uint(hitGuide.x) & 65535u);
+            if (dot(hitN, hitPoint) > 0.0) hitN = -hitN;
+            float ndotE = abs(dot(hitN, normalize(hitPoint)));
+            float ndotR = max(-dot(hitN, viewR), 0.0);
+            float stretch = (length(hitPoint) * ndotR) / max((length(viewPos) + hitDist) * max(ndotE, 1e-4), 1e-4);
+            float grazingOk = smoothstep(0.22, 0.42, ndotE);
+            float stretchOk = 1.0 - smoothstep(1.10, 1.75, stretch);
+            ssrConf *= mix(1.0, grazingOk * stretchOk, vgrCoverage);
+        }
+    }
+    if (ssrConf <= 1e-4) return 0.0;
     hitCol = filteredOpaqueSurface(hitPx, uv * res, hitGuide, hitThickness, guideOffset, lastPx, limitEmission);
     if (any(isnan(hitCol)) || any(isinf(hitCol))) {
         hitCol = vec3(0.0);
         return 0.0;
     }
-    vec2 edge = min(uv, 1.0 - uv);
-    return smoothstep(0.0, 0.025, min(edge.x, edge.y)) * (1.0 - smoothstep(0.65, 1.0, bestError));
+    return ssrConf;
 }
 
 float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3 hitCol) {
@@ -191,6 +214,6 @@ vec3 waterReflectionSky(vec3 dir) {
             }
         }
     #endif
-    return screenSky + (1.0 - coverage) * evalSky(dir, true);
+    return screenSky + (1.0 - coverage) * evalMirrorSky(dir, true);
 }
 #endif

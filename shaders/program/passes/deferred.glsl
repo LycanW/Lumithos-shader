@@ -3,7 +3,7 @@
 // Direct block-light NEE runs in dedicated lightweight deferred1.csh to eliminate GRF register spilling!
 #define TRACE_TERRAIN_GROUPS
 #include "/lib/Raytrace.glsl"
-#include "/lib/SkyShadow.glsl"
+#include "/fx/lib/SkyShadow.glsl"
 #ifdef DIFFUSE_SSRT
     #include "/lib/ScreenTrace.glsl"
 #endif

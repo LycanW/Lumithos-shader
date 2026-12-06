@@ -9,9 +9,9 @@
 // - Writes raw reactive / transparency-composition masks + farthestDepthInMeters -> scratchImg tile (1, 0).
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "/lib/SurfaceCachePublish.glsl"
-#include "/lib/FSR3.glsl"
-#include "/lib/WaterVolume.glsl"
-#include "/lib/TerrainFog.glsl"
+#include "/fx/lib/FSR3.glsl"
+#include "/fx/lib/WaterVolume.glsl"
+#include "/fx/lib/TerrainFog.glsl"
 
 
 uniform sampler2D colortex6;

@@ -1,5 +1,5 @@
 
-#include "/lib/Atmosphere.glsl"
+#include "/fx/lib/Atmosphere.glsl"
 #include "/lib/Raytrace.glsl"
 
 layout(local_size_x = 64) in;

@@ -4,10 +4,10 @@
 // empty air/underground workgroups exit in 1 cached texture read without touching voxelGridImg!
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/Resources.glsl"
-#include "/lib/RenderScale.glsl"
-#include "/lib/TerrainGrid.glsl"
+#include "/fx/lib/RenderScale.glsl"
+#include "/fx/lib/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS
-#include "/lib/WaterBeamField.glsl"
+#include "/fx/lib/WaterBeamField.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160

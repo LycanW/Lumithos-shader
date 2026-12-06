@@ -1,4 +1,4 @@
 #version 430 compatibility
 // Shader stage entry point.
 #define LUMITHOS_OVERWORLD
-#include "/program/passes/shadow_fragment.glsl"
+#include "/fx/program/passes/shadow_fragment.glsl"

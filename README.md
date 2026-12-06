@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <em>Lumi Mythos</em><br>
   A real-time hybrid path-tracing shader pack for Minecraft: Java Edition.<br>
   <strong>Colored bounce lighting · Detailed reflections · Volumetric skies</strong>
 </p>
@@ -13,12 +14,12 @@
   <img src="https://img.shields.io/badge/backend-Vulkan_recommended-b44957?style=flat-square" alt="Vulkan recommended">
   <img src="https://img.shields.io/badge/loader-Iris-7256cf?style=flat-square" alt="Requires Iris">
   <img src="https://img.shields.io/badge/materials-LabPBR_1.3-25877c?style=flat-square" alt="LabPBR 1.3 material support">
+  <img src="https://img.shields.io/badge/core-Lumi--FX-3b82f6?style=flat-square" alt="Built on Lumi-FX">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL v3.0"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/LycanW/Lumithos-shader/archive/refs/heads/main.zip"><strong>Download development ZIP</strong></a>
-  · <a href="#highlights">Highlights</a>
+  <a href="#highlights">Highlights</a>
   · <a href="#installation">Install</a>
   · <a href="#requirements">Requirements</a>
   · <a href="#performance-reference">Performance</a>
@@ -31,11 +32,11 @@
 
 ## Highlights
 
-Lumithos focuses on how light moves through your builds: light spilling from glowing blocks, color bouncing onto nearby surfaces, and reflections that preserve more than just full-block shapes.
+Lumithos focuses on how light moves through your builds: light spilling from glowing blocks, color bouncing onto nearby surfaces, and reflections that preserve more than just full-block shapes. It shares its atmosphere, water, cloud, material, and post-processing core with its lighter sister pack [**Luminuet**](https://github.com/LycanW/Luminuet-shader) via the [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) submodule.
 
 ### Reflections beyond full cubes
 
-Stairs, slabs, fences, and torches retain their model shapes in reflections, and nearby entities can appear too. Reflections combine screen-space information with traced scene geometry.
+Stairs, slabs, fences, and torches retain their model shapes in reflections, and nearby entities can appear too. Reflections combine screen-space information with traced scene geometry, handing off grazing or occluded surfaces to world-space tracing.
 
 ### Two different takes on volumetric clouds
 
@@ -59,6 +60,7 @@ With a height-map resource pack, opaque terrain gains pixel-defined recesses and
 | Area | Features |
 | --- | --- |
 | **Lighting** | Colored indirect light, sampled block lights, and tinted light transmission through stained glass. |
+| **Atmosphere** | Physical aerial perspective, diurnal valley fog, volumetric godrays, and adjustable sun path rotation. |
 | **Water** | Animated waves, wave parallax, refraction, and chromatic underwater caustics. |
 | **Materials** | LabPBR 1.3 metals, roughness, normal maps, emission, and rain wetness. |
 | **Image quality** | Temporal denoising, FSR 3.1 anti-aliasing and upscaling, RCAS sharpening, and bloom. |
@@ -79,7 +81,7 @@ With a height-map resource pack, opaque terrain gains pixel-defined recesses and
 | **Resource pack** | None required. Use a **LabPBR 1.3** resource pack for authored PBR materials and block relief. |
 
 > [!NOTE]
-> The download above follows the current development code on `main`, not a pinned release.
+> Lumithos mounts its shared core as a Git submodule at `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)). GitHub's automatic branch ZIP archives do **not** include submodule files; clone with `git clone --recursive` or download a packaged release archive.
 
 ## Performance reference
 
@@ -98,12 +100,15 @@ Reference setup and performance during everyday gameplay:
 
 1. **Recommended: Vulkan.** Install a Vulkan-enabled Iris build for your Minecraft version, follow that build's renderer/dependency instructions, and enable the Vulkan backend.
    - **OpenGL alternative**: install standard **Iris + Sodium** for your Minecraft version and launch that game profile.
-2. [Download Lumithos as a ZIP](https://github.com/LycanW/Lumithos-shader/archive/refs/heads/main.zip).
-3. In Minecraft, open **Options → Video Settings → Shader Packs → Open Shader Pack Folder**.
-4. Put the downloaded ZIP in that folder, select **Lumithos**, and apply it.
-5. Start with the default settings. Open **Shader Pack Settings** to adjust the options below.
+2. Clone the repository with submodules into your `shaderpacks/` folder:
+   ```bash
+   git clone --recursive https://github.com/LycanW/Lumithos-shader.git Lumithos
+   ```
+   *(If you already cloned without `--recursive`, run `git submodule update --init --recursive` inside the pack folder.)*
+3. In Minecraft, open **Options → Video Settings → Shader Packs**, select **Lumithos**, and apply it.
+4. Start with the default settings. Open **Shader Pack Settings** to adjust the options below.
 
-**Not appearing in the list?** Extract the ZIP and place the folder that directly contains `shaders/` inside your instance's `shaderpacks/` folder. Avoid an extra nested folder between the pack folder and `shaders/`.
+**Not appearing in the list?** Make sure the folder directly inside `shaderpacks/` contains `shaders/` (and that `shaders/fx/` is populated). Avoid an extra nested folder between the pack folder and `shaders/`.
 
 ## Make it yours
 
@@ -136,7 +141,7 @@ Ray-traced effects use a **finite scene around the camera**, not the entire load
 
 ### The pack fails to load, or something looks wrong
 
-Update your graphics driver, check the requirements for your chosen backend, and try the default shader settings without a resource pack. Test with only your Iris build and its required renderer/dependencies; for the standard OpenGL path, that means Iris + Sodium. If a problem occurs only on Vulkan, comparing it with OpenGL can help isolate the cause.
+Update your graphics driver, check the requirements for your chosen backend, and verify that the `shaders/fx/` submodule is initialized. Test with the default shader settings without a resource pack and only your Iris build and its required renderer/dependencies; for the standard OpenGL path, that means Iris + Sodium. If a problem occurs only on Vulkan, comparing it with OpenGL can help isolate the cause.
 
 [Open an issue](https://github.com/LycanW/Lumithos-shader/issues) and include:
 
@@ -152,19 +157,16 @@ Update your graphics driver, check the requirements for your chosen backend, and
 
 A few implementation choices behind the visuals:
 
-- **Two geometry tracks**: full cubes use compact six-face descriptors; non-cube models use triangle records, preserving shapes that a cube-only scene would lose. Terrain is captured in the shadow vertex stage, while entities use triangle capture. A **16³ → 4³ → 1³** hierarchy skips empty space during tracing.
+- **Two geometry tracks**: full cubes use compact six-face descriptors; non-cube models use triangle records, preserving shapes that a cube-only scene would lose. Terrain is captured in the shadow vertex stage without a geometry shader, while entities use triangle capture. A **16³ → 4³ → 1³** hierarchy skips empty space during tracing.
   - Terrain capture: [`TerrainShadowVertex.glsl`](shaders/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/lib/SceneVoxelization.glsl).
   - Geometry and tracing: [`SceneGeo.glsl`](shaders/lib/SceneGeo.glsl), [`Raytrace.glsl`](shaders/lib/Raytrace.glsl). Entity capture uses [`ShadowGeometry.glsl`](shaders/program/ShadowGeometry.glsl).
 - **Lighting cached on surfaces**: a world-space hash cache stores RGB irradiance by surface location and orientation instead of placing its cache samples in empty space. Updates trace from observed hit points and normals; four LODs and coarser-level blending reuse lighting at different distances. The cache also supplies vMF path guiding.
   - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl), [`prepare3.glsl`](shaders/program/passes/prepare3.glsl), [`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl).
-- **Cloud shapes, not just cloud presets**: low clouds use authored vertical density profiles, cloud-group structure, and erosion; the blocky mode uses a three-dimensional rounded signed-distance shape with volumetric edge softening. Low-cloud radiance and transmittance are reused through view-direction cache tiles.
-  - [`NubisLowClouds.glsl`](shaders/lib/NubisLowClouds.glsl), [`Clouds.glsl`](shaders/lib/Clouds.glsl), [`ScreenCloudTiles.glsl`](shaders/lib/ScreenCloudTiles.glsl).
-- **Per-texel relief intersections**: the height-map trace walks texels in ray order and tests both their flat tops and vertical walls. Sampling wraps inside the current atlas tile, and relief fades with the texture's screen footprint.
-  - [`BlockParallax.glsl`](shaders/lib/BlockParallax.glsl), [`GBufferOpaque.glsl`](shaders/program/GBufferOpaque.glsl).
-- **Procedural Milky Way**: the Overworld galaxy combines a surrounding stellar disk, a brighter central bulge, noise-shaped dust extinction, and dense point-star populations rather than a skybox texture. The starfield rotates with world time and responds to twilight, weather, and atmospheric transmittance.
-  - [`Atmosphere.glsl`](shaders/lib/Atmosphere.glsl): `evalStarfield()`, `galacticStars()`, and the galactic-band construction.
-- **End nebula & flash bursts**: glowing clouds, dark dust, and the central fissure share one continuous three-dimensional density structure rather than independent sky patterns. End flashes erupt along the existing fissure with a localized bright core. Procedural point stars account for their pixel footprint to reduce subpixel shimmer.
-  - [`DimensionEnvironment.glsl`](shaders/lib/DimensionEnvironment.glsl): `endRiftCoordinate()`, `endBurstCenter()`, and `evalEndEnvironment()`.
+- **Shared `Lumi-FX` visual core**: clouds, atmosphere, Milky Way, End nebulae, block relief, water optics, FSR 3.1 TAAU, and camera metering live in `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)):
+  - **Volumetric clouds**: [`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl), [`Clouds.glsl`](shaders/fx/lib/Clouds.glsl), [`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl).
+  - **Per-texel relief intersections**: [`BlockParallax.glsl`](shaders/fx/lib/BlockParallax.glsl), [`GBufferOpaque.glsl`](shaders/fx/program/GBufferOpaque.glsl).
+  - **Procedural Milky Way**: [`Atmosphere.glsl`](shaders/fx/lib/Atmosphere.glsl) (`evalStarfield()`, `galacticStars()`).
+  - **End nebula & flash bursts**: [`DimensionEnvironment.glsl`](shaders/fx/lib/DimensionEnvironment.glsl) (`endRiftCoordinate()`, `endBurstCenter()`, `evalEndEnvironment()`).
 
 </details>
 

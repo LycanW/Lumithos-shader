@@ -5,9 +5,9 @@
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/SceneGeo.glsl"
 #include "/lib/ShadowVertex.glsl"
-#include "/lib/TerrainGrid.glsl"
+#include "/fx/lib/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS
-#include "/lib/WaterBeamField.glsl"
+#include "/fx/lib/WaterBeamField.glsl"
 
 uniform sampler2D gtexture;
 uniform int renderStage;

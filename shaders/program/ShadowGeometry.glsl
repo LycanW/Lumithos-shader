@@ -41,15 +41,16 @@ uint entityTrianglePose(vec3 p0, vec3 p1, vec3 p2) {
 #endif
 
 // Save the texture bound for this draw before the shadow pass moves on to another model.
-bool captureEntityTexture(float area2, out vec2 uv[3], out uint texturePatch, out vec4 lightMoment) {
+bool captureEntityTexture(float area2, out vec2 uv[3], out uint texturePatch, out vec4 lightMoment, out bool hasCutout) {
     lightMoment = vec4(0.0);
+    hasCutout = false;
     ivec2 sourceSize = textureSize(gtexture, 0);
     if (any(lessThanEqual(sourceSize, ivec2(0)))) return false;
 
     vec2 minPx = min(vTexCoord[0], min(vTexCoord[1], vTexCoord[2])) * vec2(sourceSize);
     vec2 maxPx = max(vTexCoord[0], max(vTexCoord[1], vTexCoord[2])) * vec2(sourceSize);
-    ivec2 lo = clamp(ivec2(floor(minPx)), ivec2(0), sourceSize - 1);
-    ivec2 hi = clamp(ivec2(ceil(maxPx)) - 1, lo, sourceSize - 1);
+    ivec2 lo = clamp(ivec2(floor(minPx + 1e-3)), ivec2(0), sourceSize - 1);
+    ivec2 hi = clamp(ivec2(ceil(maxPx - 1e-3)) - 1, lo, sourceSize - 1);
     ivec2 span = hi - lo + 1;
     ivec2 size = min(span, ivec2(64));
     uint count = uint(size.x * size.y);
@@ -74,6 +75,7 @@ bool captureEntityTexture(float area2, out vec2 uv[3], out uint texturePatch, ou
             ivec2 texel = lo + ((2 * ivec2(x, y) + 1) * span) / (2 * size);
             vec4 rgba = texelFetch(gtexture, texel, 0);
             bool covered = rgba.a * alpha >= 0.1;
+            if (!covered) hasCutout = true;
             float emission = 0.0;
             #ifdef SHADOW_ENTITY_PROGRAM
                 if (isHeldTorch && covered) {
@@ -118,7 +120,7 @@ void recordHeldLight(vec4 moment) {
 #endif
 
 bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2,
-                            vec2 uv[3], vec3 tint, uint sky, uint texturePatch, uint pose) {
+                            vec2 uv[3], vec3 tint, uint sky, uint texturePatch, uint pose, bool hasCutout) {
     uint localIndex = atomicAdd(primPool.entityPrimCount, 1u);
     uint entityBase = terrainPrimitiveCapacity();
     if (localIndex >= primitiveCapacity() - entityBase) return false;
@@ -126,6 +128,7 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
     uint index = entityBase + localIndex;
     uint next = atomicExchange(ENTITY_HEAD(slot), index);
     ScenePrim prim = packScenePrim(local0, e1, e2, uv[0], uv[1], uv[2], tint, sky, false, false, next);
+    if (hasCutout) prim.meta.y |= 1u << 30u;
     #ifdef ENTITY_REFLECTION_HISTORY
         prim.meta.z = pose; // This field holds the group traversal link on terrain.
     #endif

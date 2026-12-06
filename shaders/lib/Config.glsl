@@ -1,7 +1,7 @@
 #ifndef LIB_CONFIG_GLSL
 #define LIB_CONFIG_GLSL
 
-#include "/lib/Dimension.glsl"
+#include "/fx/lib/Dimension.glsl"
 
 // ---- Direct-Addressed Voxel Grid & 64-Way Occupancy Hierarchy ----
 #define VOXEL_RES_XZ 160

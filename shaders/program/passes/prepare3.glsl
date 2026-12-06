@@ -2,7 +2,7 @@
 // Trace against the published table, including recursive bounces and neighbor reads.
 // prepare4 publishes the completed lighting updates before shading.
 #include "/lib/EmitterSampling.glsl"
-#include "/lib/SkyShadow.glsl"
+#include "/fx/lib/SkyShadow.glsl"
 #include "/lib/RadianceCache.glsl"
 
 layout(local_size_x = 64) in;

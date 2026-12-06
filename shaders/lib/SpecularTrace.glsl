@@ -4,7 +4,7 @@
 #define TRACE_HIGH_PRIM_GUARD
 #define TRACE_TERRAIN_GROUPS
 #include "/lib/Raytrace.glsl"
-#include "/lib/SkyShadow.glsl"
+#include "/fx/lib/SkyShadow.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/GlossLobe.glsl"
 

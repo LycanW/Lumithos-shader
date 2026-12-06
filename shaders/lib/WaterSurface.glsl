@@ -1,6 +1,6 @@
 #ifndef LIB_WATER_SURFACE_GLSL
 #define LIB_WATER_SURFACE_GLSL
-#include "/lib/WaterVolume.glsl"
+#include "/fx/lib/WaterVolume.glsl"
 #include "/lib/TranslucentSSR.glsl"
 
 // Position/w and 1/w are linear on the triangle. Sample the wave at the

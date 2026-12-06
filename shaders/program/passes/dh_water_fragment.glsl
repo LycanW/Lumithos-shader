@@ -1,5 +1,5 @@
-#include "/lib/DistantSurface.glsl"
-#include "/lib/DistantBlockLight.glsl"
+#include "/fx/lib/DistantSurface.glsl"
+#include "/fx/lib/DistantBlockLight.glsl"
 #include "/lib/WaterSurface.glsl"
 
 in vec3 lodWorldPos;

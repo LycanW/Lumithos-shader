@@ -1,4 +1,4 @@
 #version 430 compatibility
 // Shader stage entry point.
 #define LUMITHOS_NETHER
-#include "/program/passes/composite2.glsl"
+#include "/fx/program/passes/composite2.glsl"

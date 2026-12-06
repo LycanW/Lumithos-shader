@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <em>Lumi Mythos</em><br>
   为 Minecraft Java 版打造的实时混合路径追踪光影包。<br>
   <strong>彩色间接光照 · 精细几何反射 · 体积云与天空</strong>
 </p>
@@ -13,12 +14,12 @@
   <img src="https://img.shields.io/badge/backend-Vulkan_recommended-b44957?style=flat-square" alt="优先推荐 Vulkan">
   <img src="https://img.shields.io/badge/loader-Iris-7256cf?style=flat-square" alt="需要 Iris">
   <img src="https://img.shields.io/badge/materials-LabPBR_1.3-25877c?style=flat-square" alt="支持 LabPBR 1.3 材质">
+  <img src="https://img.shields.io/badge/core-Lumi--FX-3b82f6?style=flat-square" alt="基于 Lumi-FX 核心">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="许可协议：GPL v3.0"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/LycanW/Lumithos-shader/archive/refs/heads/main.zip"><strong>下载开发版 ZIP</strong></a>
-  · <a href="#特色亮点">特色</a>
+  <a href="#特色亮点">特色</a>
   · <a href="#安装方法">安装</a>
   · <a href="#运行要求">运行要求</a>
   · <a href="#性能参考">性能参考</a>
@@ -31,11 +32,11 @@
 
 ## 特色亮点
 
-Lumithos 关注光线如何照亮你的建筑：发光方块照亮周围空间，表面的颜色通过光线反弹影响邻近物体，而反射中的建筑也不再只有完整方块的轮廓。
+Lumithos 关注光线如何照亮你的建筑：发光方块照亮周围空间，表面的颜色通过光线反弹影响邻近物体，而反射中的建筑也不再只有完整方块的轮廓。它与主打轻量高效路线的姊妹光影包 [**Luminuet**](https://github.com/LycanW/Luminuet-shader) 通过 [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) 子模块共享大气、体积云、水体、材质与后处理核心。
 
 ### 不止完整方块的反射
 
-楼梯、台阶、栅栏和火把在反射中保留模型轮廓，附近的实体也能入镜。反射既会利用屏幕信息，也会追踪场景几何。
+楼梯、台阶、栅栏和火把在反射中保留模型轮廓，附近的实体也能入镜。反射结合屏幕空间与三维场景几何追踪，在掠射、遮挡或屏幕外区域无缝交由体素追踪补全。
 
 ### 两种不同造型的体积云
 
@@ -59,6 +60,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 | 类别 | 功能 |
 | --- | --- |
 | **光照** | 彩色间接光照、方块光源采样，以及染色玻璃的透光染色。 |
+| **大气** | 物理大气透视、昼夜山谷雾、体积丁达尔光束，以及可调太阳轨道倾角。 |
 | **水体** | 动态水波、水波视差、折射与水底色散焦散。 |
 | **材质** | LabPBR 1.3 金属、粗糙度、法线、自发光与雨天湿润效果。 |
 | **画质** | 时间降噪、FSR 3.1 抗锯齿与超分辨率、RCAS 锐化和辉光。 |
@@ -79,7 +81,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 | **资源包** | 无强制要求。如需资源包制作的 PBR 材质和方块凹凸效果，请使用 **LabPBR 1.3** 资源包。 |
 
 > [!NOTE]
-> 上方下载链接指向 `main` 分支当前的开发代码，并非固定的发布版本。
+> Lumithos 通过 Git 子模块将共享核心挂载在 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）。GitHub 页面自动生成的分支 ZIP 压缩包**不包含子模块内容**，请使用 `git clone --recursive` 克隆或下载打包好的发布版压缩包。
 
 ## 性能参考
 
@@ -98,12 +100,15 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 
 1. **优先推荐 Vulkan**：安装与你的 Minecraft 版本匹配、支持 Vulkan 的 Iris 构建，按该构建的说明配置渲染器与依赖，并启用 Vulkan 后端。
    - **OpenGL 备选**：安装与你的 Minecraft 版本匹配的标准版 **Iris + Sodium**，然后启动对应的游戏实例。
-2. [下载 Lumithos ZIP 压缩包](https://github.com/LycanW/Lumithos-shader/archive/refs/heads/main.zip)。
-3. 在游戏中打开 **选项 → 视频设置 → 光影包 → 打开光影包文件夹**。
-4. 将下载的 ZIP 放入该文件夹，选择 **Lumithos** 并应用。
-5. 建议先使用默认设置。需要调整时，再打开**光影包设置**。
+2. 将仓库连同子模块一起克隆到游戏实例的 `shaderpacks/` 目录：
+   ```bash
+   git clone --recursive https://github.com/LycanW/Lumithos-shader.git Lumithos
+   ```
+   *（若此前未带 `--recursive` 克隆，请在光影包目录内执行 `git submodule update --init --recursive`。）*
+3. 在游戏中打开 **选项 → 视频设置 → 光影包**，选择 **Lumithos** 并应用。
+4. 建议先使用默认设置。需要调整时，再打开**光影包设置**。
 
-**列表里找不到？** 解压 ZIP，将直接包含 `shaders/` 的文件夹放入当前游戏实例的 `shaderpacks/` 文件夹。注意不要在光影包文件夹与 `shaders/` 之间多套一层目录。
+**列表里找不到？** 请确认 `shaderpacks/` 下直接对应的光影包文件夹内包含 `shaders/`（且 `shaders/fx/` 子模块已完整拉取）。注意不要在光影包文件夹与 `shaders/` 之间多套一层目录。
 
 ## 按需调整
 
@@ -136,7 +141,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 
 ### 光影加载失败，或者画面不正常怎么办？
 
-先更新显卡驱动、核对所选后端的要求，再使用默认光影设置、不加载额外资源包进行测试。建议只保留对应 Iris 构建及其必需的渲染器与依赖；标准 OpenGL 路径下即为 Iris + Sodium。如果问题仅在 Vulkan 下出现，可以对比 OpenGL 路径，帮助定位原因。
+先更新显卡驱动、核对所选后端的要求，并确认 `shaders/fx/` 子模块文件完整；再使用默认光影设置、不加载额外资源包进行测试。建议只保留对应 Iris 构建及其必需的渲染器与依赖；标准 OpenGL 路径下即为 Iris + Sodium。如果问题仅在 Vulkan 下出现，可以对比 OpenGL 路径，帮助定位原因。
 
 [提交问题反馈](https://github.com/LycanW/Lumithos-shader/issues)时，请附上：
 
@@ -152,19 +157,16 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 
 这里挑几处与画面特色有关的实现：
 
-- **两条几何轨道**：完整方块使用紧凑的六面描述符，非完整方块使用三角形记录，保留仅用立方体表示场景时会丢失的形状。地形在阴影顶点阶段捕获，实体通过三角形捕获；追踪时利用 **16³ → 4³ → 1³** 层级跳过空区域。
+- **两条几何轨道**：完整方块使用紧凑的六面描述符，非完整方块使用三角形记录，保留仅用立方体表示场景时会丢失的形状。地形在阴影顶点阶段以无几何着色器（Non-GS）方式捕获，实体通过三角形捕获；追踪时利用 **16³ → 4³ → 1³** 层级跳过空区域。
   - 地形捕获：[`TerrainShadowVertex.glsl`](shaders/program/TerrainShadowVertex.glsl)、[`SceneVoxelization.glsl`](shaders/lib/SceneVoxelization.glsl)。
   - 几何与追踪：[`SceneGeo.glsl`](shaders/lib/SceneGeo.glsl)、[`Raytrace.glsl`](shaders/lib/Raytrace.glsl)。实体捕获使用 [`ShadowGeometry.glsl`](shaders/program/ShadowGeometry.glsl)。
 - **把光照缓存到表面上**：缓存采样点放在实际表面，而非空中探针，用世界空间哈希缓存按表面位置和朝向保存 RGB 辐照度。更新从实际命中点和法线发起追踪，借助四档细节层级与粗层混合复用不同距离的光照，并提供 vMF 路径引导。
   - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl)、[`prepare3.glsl`](shaders/program/passes/prepare3.glsl)、[`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl)。
-- **云的造型不只是换预设**：低云结合制作好的垂直密度曲线、云群结构和侵蚀细节；方块云使用三维圆角距离场，并通过体积边缘柔化形成云气轮廓。低云的辐亮度与透射率通过视线方向分块缓存复用。
-  - [`NubisLowClouds.glsl`](shaders/lib/NubisLowClouds.glsl)、[`Clouds.glsl`](shaders/lib/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/lib/ScreenCloudTiles.glsl)。
-- **逐纹素的视差求交**：高度追踪按光线顺序遍历纹素，同时检测各纹素的平顶与垂直侧壁。采样只在当前图集贴图块内循环，视差深度随贴图在屏幕上的覆盖范围淡出。
-  - [`BlockParallax.glsl`](shaders/lib/BlockParallax.glsl)、[`GBufferOpaque.glsl`](shaders/program/GBufferOpaque.glsl)。
-- **程序化银河**：主世界银河由环绕天空的银盘、明亮的银心区域、噪声塑造的暗尘遮挡和密集星点共同生成，而非使用天空盒贴图。星空随世界时间旋转，并与晨昏、天气及大气透射联动。
-  - [`Atmosphere.glsl`](shaders/lib/Atmosphere.glsl)：`evalStarfield()`、`galacticStars()` 及银河带构造。
-- **末地星云与闪光爆发**：发光云团、暗尘与中央裂隙共享同一连续三维密度结构，而非几套独立天空图案的叠加。末地闪光沿既有裂隙爆发，形成局部高亮核心。程序化星点根据像素覆盖面积分配能量，抑制细小星点的闪烁。
-  - [`DimensionEnvironment.glsl`](shaders/lib/DimensionEnvironment.glsl)：`endRiftCoordinate()`、`endBurstCenter()` 和 `evalEndEnvironment()`。
+- **共享 `Lumi-FX` 视觉核心**：体积云、大气透视、银河、末地星云、方块视差、水体光学、FSR 3.1 TAAU 与相机测光均通过 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）提供：
+  - **体积云与分块缓存**：[`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl)、[`Clouds.glsl`](shaders/fx/lib/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl)。
+  - **逐纹素视差求交**：[`BlockParallax.glsl`](shaders/fx/lib/BlockParallax.glsl)、[`GBufferOpaque.glsl`](shaders/fx/program/GBufferOpaque.glsl)。
+  - **程序化银河**：[`Atmosphere.glsl`](shaders/fx/lib/Atmosphere.glsl)（`evalStarfield()`、`galacticStars()`）。
+  - **末地星云与闪光爆发**：[`DimensionEnvironment.glsl`](shaders/fx/lib/DimensionEnvironment.glsl)（`endRiftCoordinate()`、`endBurstCenter()`、`evalEndEnvironment()`）。
 
 </details>
 

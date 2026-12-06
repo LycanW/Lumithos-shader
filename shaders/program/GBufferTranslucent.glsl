@@ -52,7 +52,7 @@ void main() {
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
 // - Reflections: current-frame SSR when enabled, with voxel PT for off-screen geometry.
 #include "/lib/WaterSurface.glsl"
-#include "/lib/MaterialMaps.glsl"
+#include "/fx/lib/MaterialMaps.glsl"
 
 uniform sampler2D gtexture;
 uniform sampler2D normals;

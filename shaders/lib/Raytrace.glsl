@@ -344,6 +344,7 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
                     float bestPrimEmit = 0.0;
                     #ifdef ENTITY_REFLECTIONS_ENABLED
                         uint bestEntityIdx = PRIM_END;
+                        int bestEntityPriority = -1;
                     #endif
                     #ifdef TRACE_HIGH_PRIM_GUARD
                         const int maxPrims = TERRAIN_TRACE_MAX_PRIMITIVES;
@@ -403,9 +404,13 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
                         if (v < -1e-4 || u + v > 1.0001) continue;
 
                         float t = dot(e2, qvec) * invDet;
-                        if (t <= 1e-4 || t >= bestT) continue;
+                        if (t <= 1e-4) continue;
                         #ifdef ENTITY_REFLECTIONS_ENABLED
                             if (entity && t < tCur - 1e-3) continue;
+                            bool coplanarEntity = entity && bestEntityIdx != PRIM_END && abs(t - bestT) <= 0.004;
+                            if (!coplanarEntity && t >= bestT) continue;
+                        #else
+                            if (t >= bestT) continue;
                         #endif
 
                         // Defer UV/tint/material decode until ray actually intersects this triangle!
@@ -437,7 +442,37 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
                             continue;
                         }
 
-                        bestT = t;
+                        #ifdef ENTITY_REFLECTIONS_ENABLED
+                            if (entity) {
+                                // Deterministic coplanar entity layer priority (e.g. banner base cloth vs dye vs patterns):
+                                // bit 2: front-facing (det > 0) > back-facing
+                                // bit 1: cutout/decal overlay (patch has transparent texels) > solid base
+                                // bit 0: tinted dye layer > untinted white base
+                                bool frontFace = det > 0.0;
+                                bool hasCutout = ((primPool.prims[curIdx].meta.y >> 30u) & 1u) != 0u;
+                                bool isTinted = minOf(tintSrgb) < 0.99;
+                                int entityPriority = (int(frontFace) << 2) | (int(hasCutout) << 1) | int(isTinted);
+                                if (coplanarEntity) {
+                                    vec3 candN = cross(e1, e2);
+                                    vec3 prevN = cross(bestE1, bestE2);
+                                    float nLen2 = dot(candN, candN) * dot(prevN, prevN);
+                                    bool samePlane = nLen2 > 1e-12 && abs(dot(candN, prevN)) > 0.95 * sqrt(nLen2);
+                                    if (samePlane) {
+                                        if (entityPriority < bestEntityPriority) continue;
+                                        if (entityPriority == bestEntityPriority && curIdx <= bestEntityIdx) continue;
+                                    } else if (t >= bestT) {
+                                        continue;
+                                    }
+                                }
+                                bestEntityPriority = entityPriority;
+                                bestT = coplanarEntity ? min(bestT, t) : t;
+                            } else {
+                                bestEntityPriority = -1;
+                                bestT = t;
+                            }
+                        #else
+                            bestT = t;
+                        #endif
                         foundT2 = true;
                         bestE1 = e1;
                         bestE2 = e2;

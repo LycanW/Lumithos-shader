@@ -2,6 +2,7 @@
 // Pass: Specular Reflection (one path sample, configurable bounce limit)
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/ScreenTrace.glsl"
+#include "/fx/lib/MirrorSky.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -26,10 +27,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
 
     // Grazing normal-map horizon fix: prevent steep normal-mapped tile bevels from facing away
     // from a grazing camera viewDir (which would reflect underground into pitch-black tile grooves!).
-    float rawNdotV = dot(shadeNormal, viewDir);
-    if (rawNdotV < 0.05) {
-        shadeNormal = normalize(shadeNormal + viewDir * (0.05 - rawNdotV));
-    }
+    shadeNormal = fixGrazingShadeNormal(shadeNormal, geoNormal, viewDir);
 
     int sampleIndex = frameCounter;
     #ifdef SPECULAR_CHECKERBOARD
@@ -61,9 +59,9 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
 
     // Normal-mapped bevel/bump reflection dipping below the macro plane:
     // lift smoothly onto the grazing macro horizon instead of returning pitch-black 0.0!
-    float GdotL = dot(rayDir, geoNormal);
-    if (GdotL <= 0.02) {
-        rayDir = normalize(rayDir + geoNormal * (0.025 - GdotL));
+    vec3 clampedRayDir = clampReflectionAboveGeo(rayDir, geoNormal, viewDir);
+    if (clampedRayDir != rayDir) {
+        rayDir = clampedRayDir;
         #if SPECULAR_LOBE_MODE == 0
             H = normalize(viewDir + rayDir);
             NdotL = max(dot(shadeNormal,rayDir),1e-4);
@@ -113,7 +111,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
         vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, viewDir, camDist);
         vec3 skyThroughput;
         radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, SPECULAR_MAX_STEPS, hitDist, entityPose, skyThroughput);
-        if (maxOf(skyThroughput) > 0.0) radiance += skyThroughput * evalSky(rayDir, true);
+        if (maxOf(skyThroughput) > 0.0) radiance += skyThroughput * (roughReflection ? evalSky(rayDir, true) : evalMirrorSky(rayDir, true));
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             originOffset = rayOrig - worldPos;
         #endif

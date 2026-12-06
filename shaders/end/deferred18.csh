@@ -1,4 +1,4 @@
 #version 430 compatibility
 // Shader stage entry point.
 #define LUMITHOS_END
-#include "/program/passes/deferred18.glsl"
+#include "/fx/program/passes/deferred18.glsl"

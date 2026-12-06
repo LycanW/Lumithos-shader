@@ -161,11 +161,12 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
         uint entitySky = 0u;
         uint entityPose = 0u;
         vec4 heldLightMoment;
+        bool entityCutout = false;
         #ifdef ENTITY_REFLECTION_HISTORY
             bool recordedPose = false;
         #endif
         if (isEntity) {
-            if (!captureEntityTexture(area2, entityUV, texturePatch, heldLightMoment)) return;
+            if (!captureEntityTexture(area2, entityUV, texturePatch, heldLightMoment, entityCutout)) return;
             entitySky = uint(round(saturate(avgSky) * 15.0));
             #ifdef ENTITY_REFLECTION_HISTORY
                 entityPose = entityTrianglePose(vp0, vp1, vp2);
@@ -186,7 +187,7 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 uint slot = voxelLinearIndex(c);
                 #ifdef CAPTURE_ENTITY_TRIANGLES
                     if (isEntity) {
-                        if (!registerEntityTriangle(c, slot, local0, e1, e2, entityUV, avgColor, entitySky, texturePatch, entityPose)) return;
+                        if (!registerEntityTriangle(c, slot, local0, e1, e2, entityUV, avgColor, entitySky, texturePatch, entityPose, entityCutout)) return;
                         #ifdef SHADOW_ENTITY_PROGRAM
                             if (heldLightMoment.w > 0.0) {
                                 recordHeldLight(heldLightMoment);

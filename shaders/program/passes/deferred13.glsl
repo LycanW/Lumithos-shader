@@ -1,13 +1,13 @@
 
 // Pass: Combine Direct Sunlight + Emission + Diffuse GI + Specular GI + Sky + Debug Views,
 // and publish prevGuideImg and local surface lighting for screen-space hits.
-#include "/lib/SkyShadow.glsl"
-#include "/lib/Clouds.glsl"
+#include "/fx/lib/SkyShadow.glsl"
+#include "/fx/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"
-#include "/lib/Water.glsl"
-#include "/lib/WaterBeamField.glsl"
-#include "/lib/RasterLighting.glsl"
-#include "/lib/DistantBlockLight.glsl"
+#include "/fx/lib/Water.glsl"
+#include "/fx/lib/WaterBeamField.glsl"
+#include "/fx/lib/RasterLighting.glsl"
+#include "/fx/lib/DistantBlockLight.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -227,7 +227,7 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
     vec3 endClip   = vec3(projScale * endView.xy   + gbufferProjection[2].xy * endView.z,   -endView.z);
     vec3 rayClip   = endClip - startClip;
 
-    const int STEPS = 12;
+    const int STEPS = 10;
     const float invSamples = 1.0 / float(STEPS);
     vec2 res = screenSize();
     float maxOcc = 0.0;
@@ -258,8 +258,10 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
         #endif
         float depthDiff = sampleClip.z - sampleViewZ;
         if (depthDiff > 0.0) {
-            uint w1 = texelFetch(colortex1, q, 0).g;
-            if (((w1 >> 24u) & 1u) != 0u) continue; // never let first-person hand shadow the world
+            if (sampleViewZ < 2.5) {
+                uint w1 = texelFetch(colortex1, q, 0).g;
+                if (((w1 >> 24u) & 1u) != 0u) continue; // never let first-person hand shadow the world
+            }
 
             float travelDist = traceDist * t;
             float stepZ = abs(rayClip.z) * (0.12 + u * (0.66 + 1.65 * u)) * invSamples;
@@ -433,10 +435,7 @@ void main() {
 
     // Direct Specular Highlight (Cook-Torrance GGX with Height-Correlated Smith Visibility & LabPBR RGB F0)
     // Match deferred2.csh's grazing normal-map horizon fix so steep bevels keep consistent NdotV/Fresnel!
-    float rawNdotV = dot(mat.shadeNormal, viewDir);
-    if (rawNdotV < 0.05) {
-        mat.shadeNormal = normalize(mat.shadeNormal + viewDir * (0.05 - rawNdotV));
-    }
+    mat.shadeNormal = fixGrazingShadeNormal(mat.shadeNormal, mat.geoNormal, viewDir);
     vec3 F0_rgb = evalLabPBRF0(mat.f0, mat.albedo);
     bool isMetal = isLabPBRMetal(mat.f0);
     float NdotV = max(dot(mat.shadeNormal, viewDir), 1e-4);
@@ -475,7 +474,7 @@ void main() {
             vec3 tilt = cross(tiltAxis, diffuseNormal);
             vec3 skyNormal = diffuseNormal + tilt + cross(tiltAxis, tilt) / (1.0 + dot(mat.geoNormal, bentNormal));
             float visibility = min(mat.vertexAO, horizonVisibility);
-            diffuseGI += rasterWeights.x * visibility * rasterSkyLighting(skyNormal, lightmap.y);
+            diffuseGI += rasterWeights.x * gtaoMultiBounce(visibility, mat.albedo) * rasterSkyLighting(skyNormal, lightmap.y);
             diffuseGI += rasterWeights.y * rasterBlockLighting(lightmap.x);
         }
     }
