@@ -335,13 +335,13 @@ void main() {
     vec2 rasterWeights = mat.isHand ? vec2(0.0) : rasterDiffuseWeights(worldPos);
     if (distant) rasterWeights = vec2(1.0);
     vec2 jitterNdc = currentTaaJitterNdc();
+    // Use the terrain mesh's lightmap so the same face keeps its lighting when
+    // its neighbours leave the screen or disappear behind foreground geometry.
     vec2 lightmap = vec2(mat.blockLight, mat.skyLight);
-    if (rasterWeights.x > 0.0)
-        lightmap = rasterFaceLightmap(mat, worldPos, viewPos, res, jitterNdc);
     #ifdef DISTANT_HORIZONS
         if (distant) lightmap.x = distantBlockLightAt(worldPos, mat.geoNormal, lightmap.x);
     #endif
-    float skyLight = mat.isHand ? handLightmap.y : mix(mat.skyLight, lightmap.y, rasterWeights.x);
+    float skyLight = mat.isHand ? handLightmap.y : lightmap.y;
     vec3 diffuseNormal = mat.shadeNormal;
 
     // The low 16 bits store the face normal. Bit 16 carries the exact reflection
