@@ -12,6 +12,9 @@ uniform float viewWidth;
 uniform float viewHeight;
 uniform float near;
 uniform float far;
+#ifdef DISTANT_HORIZONS
+uniform float dhFarPlane;
+#endif
 uniform float rainStrength;
 uniform float wetness;
 uniform int   isEyeInWater;

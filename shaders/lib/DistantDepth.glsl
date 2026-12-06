@@ -4,7 +4,6 @@
 
 #ifdef DISTANT_HORIZONS
 uniform mat4 dhProjectionInverse;
-uniform float dhFarPlane;
 uniform sampler2D dhDepthTex0;
 uniform sampler2D dhDepthTex1;
 

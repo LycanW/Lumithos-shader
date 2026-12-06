@@ -504,8 +504,10 @@ vec3 evalVisibleSky(vec3 dir, float angularFootprint) {
     #endif
 }
 
-// Optional terrain haze. Optical depth depends on the air along the ray,
-// independent of where the renderer stops drawing chunks.
+// Physical aerial perspective and smooth horizon dissolve.
+// Integrates finite-path Rayleigh + Mie + Ozone single & multiple scattering directly
+// from the same atmospheric medium as the Sky-View LUT (avoiding double-Rayleigh color
+// distortion), then smoothly dissolves chunk edges into the live sky horizon.
 void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
                            out vec3 outTransmittance, out vec3 outInscatter) {
     #ifndef AERIAL_PERSPECTIVE
@@ -523,37 +525,86 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
         return;
     }
 
-    // Scale world meters to visual-physical atmospheric km path (clear up close, rich depth at 100..400 blocks).
-    float density = float(FOG_DENSITY);
-    float camY = cameraPosition.y;
-    float surfY = camY + worldPos.y;
-    float avgAltBlocks = max(0.5 * (camY + surfY) - 62.0, 0.0);
-    float heightFactor = exp(-avgAltBlocks * (1.0 / 120.0));
+    // Keep enclosed underground caves free of outdoor sky fog while preserving aerial
+    // perspective on distant shaded cliffs and valleys seen from outdoors.
+    float eyeSky = saturate(float(eyeBrightnessSmooth.y) / 240.0);
+    float skyMask = smoothstep(0.02, 0.35, max(skyLight, eyeSky * smoothstep(24.0, 96.0, dist)));
+    if (skyMask <= 1e-4) {
+        outTransmittance = vec3(1.0);
+        outInscatter = vec3(0.0);
+        return;
+    }
 
-    float opticalKm = max(dist - 8.0, 0.0) * (0.0115 * density) * (0.35 + 0.65 * heightFactor);
-    float mieBoost = mix(1.0, 3.8, rainStrength);
-    vec3 sigmaR = ATMO_RAYLEIGH_SCATTER;
-    vec3 sigmaM = vec3(4.2e-3) * mieBoost;
-    vec3 totalExt = sigmaR + sigmaM;
-
-    // Suppress near-field fog inside enclosed caves/interiors while preserving true far-horizon blend.
-    float indoorMask = mix(smoothstep(0.08, 0.55, skyLight), 1.0, smoothstep(48.0, 140.0, dist));
-    vec3 T = exp(-totalExt * (opticalKm * indoorMask));
-
-    // Sample live Sky-View LUT slightly lifted toward horizon so downward-angled mountains still
-    // inherit authentic horizon haze rather than dark ground bounce.
-    vec3 fogDir = normalize(vec3(rayDir.x, max(rayDir.y, 0.015), rayDir.z));
-    vec3 horizonCol = evalSkyAtmosphere(fogDir, false);
-
-    // Subtle forward Mie golden glow when looking toward low sun across distant terrain.
+    vec3 d = normalize(rayDir);
     vec3 sunDir = getSunDir();
-    float VdotL = dot(rayDir, sunDir);
-    float sunDay = smoothstep(-0.04, 0.14, sunDir.y) * (1.0 - rainStrength);
-    float forwardHalo = pow(saturate(VdotL), 6.0) * sunDay * 0.35;
-    vec3 fogRadiance = horizonCol * (1.0 + forwardHalo);
+    vec3 moonDir = -sunDir;
 
-    outTransmittance = saturate(T);
-    outInscatter     = max(fogRadiance * (1.0 - outTransmittance), vec3(0.0));
+    float camR = atmoCameraRadius();
+    float surfR = atmoRadiusAtWorldHeight(cameraPosition.y + worldPos.y);
+    float midR = 0.5 * (camR + surfR);
+    float midAltKm = max(midR - ATMO_BOTTOM_R, 0.0);
+
+    // Smooth C1 onset near the camera (no abrupt knee) and physical km-scale optical depth.
+    float density = float(FOG_DENSITY);
+    float nearRamp = smoothstep(4.0, 40.0, dist);
+    float opticalKm = dist * (0.0055 * density) * nearRamp * skyMask;
+
+    // Sample the exact same Rayleigh + Mie + Ozone medium as the Sky-View LUT.
+    vec3 sR, sM, ext;
+    atmoSampleMedium(midAltKm, rainStrength, sR, sM, ext);
+    vec3 sTotal = sR + sM;
+
+    vec3 trans = exp(-ext * opticalKm);
+    vec3 integ = (1.0 - trans) / max(ext, vec3(1e-7));
+
+    float muHoriz = -sqrt(max((midR - ATMO_BOTTOM_R) * (midR + ATMO_BOTTOM_R), 0.0)) / midR;
+    float rainDirect = 1.0 - 0.72 * rainStrength;
+    float sunAbove = smoothstep(muHoriz - 0.015, muHoriz + 0.015, sunDir.y) * rainDirect;
+    float moonAbove = smoothstep(muHoriz - 0.015, muHoriz + 0.015, moonDir.y) * rainDirect;
+
+    float cosSun = dot(d, sunDir);
+    float cosMoon = dot(d, moonDir);
+    float pR_sun = atmoRayleighPhase(cosSun);
+    float pM_sun = atmoMiePhase(cosSun, rainStrength);
+    float pR_moon = atmoRayleighPhase(cosMoon);
+    float pM_moon = atmoMiePhase(cosMoon, rainStrength);
+
+    vec3 sunSingle = sunAbove > 1e-4
+        ? (sR * pR_sun + sM * pM_sun) * sampleAtmoTransmittance(midR, max(sunDir.y, muHoriz)) * sunAbove
+        : vec3(0.0);
+    vec3 inScatter = (sunSingle + sTotal * sampleAtmoMultiScatter(midR, sunDir.y)) * ATMO_SUN_IRRADIANCE;
+
+    vec3 moonSingle = moonAbove > 1e-4
+        ? (sR * pR_moon + sM * pM_moon) * sampleAtmoTransmittance(midR, max(moonDir.y, muHoriz)) * moonAbove
+        : vec3(0.0);
+    inScatter += (moonSingle + sTotal * sampleAtmoMultiScatter(midR, moonDir.y)) * ATMO_MOON_IRRADIANCE;
+
+    vec3 physInscatter = max(inScatter * integ, vec3(0.0));
+
+    // Smooth scalar horizon dissolve near the end of the loaded render distance (vanilla or DH)
+    // so distant chunk borders disappear seamlessly into the live sky without color shift.
+    #ifdef DISTANT_HORIZONS
+        float maxViewDist = max(dhFarPlane, far);
+    #else
+        float maxViewDist = max(far, 64.0);
+    #endif
+    float dissolveT = smoothstep(maxViewDist * 0.58, maxViewDist * 0.96, dist) * skyMask;
+    float dissolve = dissolveT * dissolveT * (0.5 + 0.5 * dissolveT);
+
+    if (rainStrength > 1e-3 || dissolve > 1e-4) {
+        vec3 fogDir = normalize(vec3(d.x, max(d.y, 0.0), d.z));
+        vec3 horizonSky = evalSkyAtmosphere(fogDir, false);
+        if (rainStrength > 1e-3) {
+            float rainBlend = (1.0 - exp(-opticalKm * (0.20 * rainStrength))) * 0.72;
+            trans *= (1.0 - rainBlend);
+            physInscatter = physInscatter * (1.0 - rainBlend) + horizonSky * rainBlend;
+        }
+        trans *= (1.0 - dissolve);
+        physInscatter = physInscatter * (1.0 - dissolve) + horizonSky * dissolve;
+    }
+
+    outTransmittance = saturate(trans);
+    outInscatter     = max(physInscatter, vec3(0.0));
     #endif
 }
 
