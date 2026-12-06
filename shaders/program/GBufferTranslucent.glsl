@@ -46,18 +46,13 @@ void main() {
 // Writes separable layers resolved in composite TAA so opaque speculars behind glass are preserved:
 //   colortex6.rgb = reflected + in-scattered + emitted radiance, .a = layer opacity (1 - luma(T))
 //   colortex7.rgb = per-channel transmittance (multiplicative blend, clear = 1)
-//   colortex8.rg  = refraction screen-UV offset (nearest layer)
-//   colortex8.ba  = depth of that world layer before first-person translucents draw
+//   colortex8.rg  = split depth of the world layer before first-person translucents draw
 // - Water: multi-octave anisotropic swells + wave relief parallax, crisp liquid Fresnel & Snell's window,
-//   crystal-clear turquoise Beer-Lambert volume attenuation + sunlit wave-crest subsurface scattering,
-//   sparkling GGX sun glint, and screen-space refraction.
+//   Beer-Lambert volume attenuation and shadowed single scattering.
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
 // - Reflections: current-frame SSR when enabled, with voxel PT for off-screen geometry.
-#include "/lib/TranslucentSSR.glsl"
-#include "/lib/Clouds.glsl"
+#include "/lib/WaterSurface.glsl"
 #include "/lib/MaterialMaps.glsl"
-#include "/lib/Water.glsl"
-#include "/lib/DistantDepth.glsl"
 #include "/lib/WaterFog.glsl"
 
 uniform sampler2D gtexture;
@@ -82,13 +77,8 @@ in float vSkyLight;
 layout(location = 0) out vec4 radianceOut;
 layout(location = 1) out vec4 transmitOut;
 #ifndef TRANSLUCENT_ENTITY
-layout(location = 2) out vec4 refractOut;
+layout(location = 2) out vec2 layerDepthOut;
 #endif
-
-float screenEdgeFade(vec2 uv) {
-    vec2 edge = min(uv, 1.0 - uv);
-    return smoothstep(0.0, 0.08, min(edge.x, edge.y));
-}
 
 vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
                            float traceWeight, vec3 ambient, ivec2 px, vec3 viewPos,
@@ -133,7 +123,8 @@ vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
 }
 
 void main() {
-    float waterFootprint = max(length(dFdx(vWorldPos.xz)), length(dFdy(vWorldPos.xz)));
+    float waveDetail;
+    vec3 waveSurface = waterSamplePosition(vWorldPos, waveDetail);
     if (renderScaleFactor < 1.0 && any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
     // Keep the atlas footprint for visible fragments at coverage and depth edges.
     vec2 uvDx = dFdx(vTexCoord);
@@ -165,7 +156,7 @@ void main() {
     float camDist = length(viewPos);
 
     // ---- Opaque background thickness along the view ray ----
-    float thickness = 64.0;
+    float thickness = -1.0; // No opaque receiver.
     if (opaqueDepth < 0.999999) {
         vec3 opaqueView = screenToView(vec3(uv, opaqueDepth));
         thickness = max(distance(opaqueView, viewPos), 0.0);
@@ -193,14 +184,9 @@ void main() {
     float sss = 0.0;
     vec3 N;
     float ao = 1.0;
-    float waterPath = viewFromInside ? min(camDist, 64.0) : min(thickness, 64.0);
 
     if (isWater) {
-        vec3 absPos = waterWorldPosition(vWorldPos);
-        waterFootprint = waterWaveFootprint(waterFootprint, camDist, dot(geoN, V));
-        vec3 wavePos = evalWaterParallax(absPos, -V, geoN.y, waterFootprint, waterPath);
-        vec3 waveN = evalWaterNormal(wavePos, geoN, camDist, waterFootprint);
-        N = stabilizeWaterNormal(waveN, geoN, V);
+        N = waterSurfaceNormal(waveSurface, geoN, V, waveDetail);
     } else {
         vec4 normTex = textureGrad(normals, vTexCoord, uvDx, uvDy);
         N = applyLabPBRNormal(geoN, vTangent, normTex.rg);
@@ -216,19 +202,18 @@ void main() {
     vec3 F0 = evalLabPBRF0(f0Raw, albedo);
     bool metal = isLabPBRMetal(f0Raw);
 
-    vec3 surfaceFresnel = viewFromInside
-        ? vec3(evalSnellInternalFresnel(NdotV))
-        : fresnelSchlick(F0, NdotV);
+    vec3 surfaceFresnel = fresnelSchlick(F0, NdotV);
     vec3 transmittedFraction = metal ? vec3(0.0) : (1.0 - surfaceFresnel);
 
     // ---- Lighting environment ----
     vec3 lightDir = getShadowLightDir();
     vec3 directCol = getDirectLightColor();
-    // Water scatters sunlight within the medium. Evaluate visibility on a light-facing
-    // plane so the entry face's orientation cannot switch off incoming light.
-    vec3 shadowNormal = isWater ? lightDir : geoN;
-    vec3 sunVis = maxOf(directCol) > 1e-4 && dot(shadowNormal, lightDir) > 0.0
-        ? sampleShadowPCSS(vWorldPos, shadowNormal, stbn2D(fragPx, frameCounter, 13u).x)
+    bool analyticGlint = !viewFromInside;
+    #if defined(SPECULAR_REFLECTIONS) && defined(LUMITHOS_OVERWORLD)
+        analyticGlint = !isWater; // The reflected sky already contains the disc.
+    #endif
+    vec3 sunVis = (!isWater || analyticGlint) && maxOf(directCol) > 1e-4 && dot(geoN, lightDir) > 0.0
+        ? sampleShadowPCSS(vWorldPos, geoN, stbn2D(fragPx, frameCounter, 13u).x)
         : vec3(0.0);
     #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
         if (maxOf(sunVis) > 1e-4) {
@@ -238,22 +223,18 @@ void main() {
 
     float skyFactor = smoothstep(0.35, 0.95, vSkyLight);
     vec3 rcUp = queryRadianceCache(vWorldPos + geoN * 0.3, geoN, 0u, false);
-    vec3 skyUp = evalSky(vec3(0.0, 1.0, 0.0), false) * (0.15 + 0.85 * vSkyLight);
     vec3 skyDirAmb = evalSky(geoN, false) * (0.15 + 0.85 * vSkyLight);
     vec3 ambient = (luma(rcUp) > 1e-5) ? mix(rcUp, max(rcUp, skyDirAmb), skyFactor) : skyDirAmb;
 
     float traceWeight = metal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, roughness);
-    vec3 reflected = translucentReflection(V, geoN, N, F0, roughness, traceWeight, ambient, fragPx, viewPos,
-                                           viewFromInside, surfaceFresnel);
+    vec3 reflected = vec3(0.0);
+    if (!viewFromInside)
+        reflected = translucentReflection(V, geoN, N, F0, roughness, traceWeight, ambient, fragPx, viewPos,
+                                          isWater, surfaceFresnel);
 
     // ---- GGX sun glint (Height-Correlated Smith) ----
     vec3 sunSpec = vec3(0.0);
     float NdotL = dot(N, lightDir);
-    bool analyticGlint = !viewFromInside;
-    #if defined(SPECULAR_REFLECTIONS) && defined(LUMITHOS_OVERWORLD)
-        // The sky ray already carries the visible sun/moon disc through the clouds.
-        analyticGlint = !isWater;
-    #endif
     if (analyticGlint && NdotL > 0.0 && dot(geoN, lightDir) > 0.0 && maxOf(sunVis) > 0.0) {
         sunSpec = directCol * sunVis * translucentSunGlint(N, V, lightDir, F0, roughness, isWater);
     }
@@ -263,27 +244,14 @@ void main() {
     float emissionWeight = 1.0;
 
     #ifndef TRANSLUCENT_ENTITY
-    vec2 refrOffset = vec2(0.0);
     if (isWater) {
-        vec3 Tvol, inscatter;
-        evalWaterVolume(waterPath, -V, N, lightDir, directCol, sunVis, skyUp, vSkyLight,
-                        vColor.rgb, viewFromInside, Tvol, inscatter);
-
-        vec3 viewN = mat3(gbufferModelView) * (N - geoN);
         if (!viewFromInside) {
-            // Above-water: seabed transmits through volume -> crosses surface -> reflection adds on top.
-            L = transmittedFraction * inscatter + reflected + sunSpec;
-            T = transmittedFraction * Tvol;
-
-            float refrStrength = min(thickness, 3.0) * 0.55 / max(-viewPos.z, 1.0);
-            refrOffset = viewN.xy * refrStrength * screenEdgeFade(uv);
+            waterLookingIn(vWorldPos, -V, thickness, waterMedium(vColor.rgb, vSkyLight), T, L);
+            L = transmittedFraction * L + reflected + sunSpec;
+            T *= transmittedFraction;
         } else {
-            // Submerged looking up: Snell's window + TIR travel through waterPath meters to the eye.
-            L = reflected * Tvol + inscatter;
-            T = transmittedFraction * Tvol;
-
-            float refrStrength = (1.0 - surfaceFresnel.x) * 0.16;
-            refrOffset = viewN.xy * refrStrength * screenEdgeFade(uv);
+            L = waterLookingOut(vWorldPos, viewPos, -V, N, geoN, true, fragPx);
+            T = vec3(0.0); // Both directions at the interface are already accounted for.
         }
     } else
     #endif
@@ -309,6 +277,7 @@ void main() {
     L += albedo * (emission * EMISSIVE_SCALE * emissionWeight);
     L = max(L, vec3(0.0));
     T = clamp(T, vec3(0.0), vec3(1.0));
+    if (isEyeInWater == 1 && !isWater) immerseWaterLayer(viewPos, T, L);
 
     // Exact algebraically non-double-fogging Aerial Perspective for distant oceans & translucents:
     // since opaque background `bg` already carries T_ap + L_ap, writing L' = L*T_ap + L_ap*(1 - T)
@@ -327,16 +296,12 @@ void main() {
     radianceOut = vec4(L, saturate(1.0 - luma(T)));
     // Multiplication preserves the water claim through glass, rain and particles.
     // At resolve this pixel can then choose just one representation of the fluid.
-    #ifdef DISTANT_HORIZONS
-        transmitOut = vec4(T, isWater ? 0.0 : 1.0);
-    #else
-        transmitOut = vec4(T, 1.0);
-    #endif
+    transmitOut = vec4(T, isWater ? 0.0 : 1.0);
     #ifndef TRANSLUCENT_ENTITY
         // Split depth so a half-float target can still distinguish distant surfaces.
         float scaledDepth = max(gl_FragCoord.z, 1e-7) * 2048.0;
         float depthHigh = round(scaledDepth);
-        refractOut = vec4(refrOffset, depthHigh, scaledDepth - depthHigh);
+        layerDepthOut = vec2(depthHigh, scaledDepth - depthHigh);
     #endif
 }
 #endif

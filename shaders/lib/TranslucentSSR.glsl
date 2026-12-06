@@ -3,39 +3,21 @@
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/DistantDepth.glsl"
 
-#if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
 uniform sampler2D prevGuideTex;
+#if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
 uniform sampler2D lightGuideTex;
 layout(rgba16f) uniform readonly image2D colorimg0;
 
-// Sample the lit opaque scene only on the hit surface. Hardware bilinear
-// filtering across a tree/sky edge would paint bright sky onto the tree.
-vec3 reflectionSurfaceColor(ivec2 px, vec2 pixelPos, vec4 hitGuide, float tolerance, ivec2 guideOffset, ivec2 lastPx, bool limitEmission) {
-    vec2 offset = clamp(pixelPos - (vec2(px) + 0.5), vec2(-0.5), vec2(0.5));
-    ivec2 side = ivec2(sign(offset));
-    vec2 f = abs(offset);
-    vec3 hitNormal = unpackNormal16(uint(hitGuide.x));
-    vec3 center = imageLoad(colorimg0, px).rgb;
-    vec3 color = center;
-    for (int i = 1; i < 4; ++i) {
-        ivec2 corner = ivec2(i & 1, i >> 1);
-        ivec2 q = clamp(px + corner * side, ivec2(0), lastPx);
-        vec4 other = texelFetch(prevGuideTex, q + guideOffset, 0);
-        if (other.w <= 0.0 || abs(other.w - hitGuide.w) > tolerance) continue;
-        if (dot(hitNormal, unpackNormal16(uint(other.x))) < 0.9) continue;
-        if (limitEmission && texelFetch(colortex5, q, 0).a > 0.0) continue;
-        vec2 w = mix(1.0 - f, f, vec2(corner));
-        color += w.x * w.y * (imageLoad(colorimg0, q).rgb - center);
-    }
-    return max(color, vec3(0.0));
-}
+vec3 opaqueRadianceTexel(ivec2 px) { return imageLoad(colorimg0, px).rgb; }
+#include "/lib/OpaqueSurfaceFilter.glsl"
 
 // Walk the projection of the ray in front-to-back order. Reciprocal view Z
 // is affine in screen space, including for rays travelling towards the eye.
 // deferred18 stores conservative 16x16 and 4x4 depth ranges for empty-space
 // skipping; at a potential intersection we visit individual pixel intervals.
-float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3 hitCol) {
+float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3 hitCol, out float hitDist) {
     hitCol = vec3(0.0);
+    hitDist = 0.0;
     float farZ = far;
     #ifdef DISTANT_HORIZONS
         farZ = max(farZ, dhFarPlane);
@@ -69,7 +51,6 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
     int level = 4;
     float bestError = 1.0;
     ivec2 hitPx = ivec2(0);
-    float hitDist = 0.0;
     float hitThickness = 0.0;
     for (int visit = 0; visit < 256 && t < limit; ++visit) {
         ivec2 px = clamp(ivec2(floor(start + stepPx * t + boundaryBias)), ivec2(0), lastPx);
@@ -166,13 +147,18 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
     bool limitEmission = beyondEmitterRange(hitDist);
     if (limitEmission && texelFetch(colortex5, hitPx, 0).a > 0.0) return 0.0;
     vec2 uv = viewToScreen(viewPos + viewR * hitDist).xy;
-    hitCol = reflectionSurfaceColor(hitPx, uv * res, hitGuide, hitThickness, guideOffset, lastPx, limitEmission);
+    hitCol = filteredOpaqueSurface(hitPx, uv * res, hitGuide, hitThickness, guideOffset, lastPx, limitEmission);
     if (any(isnan(hitCol)) || any(isinf(hitCol))) {
         hitCol = vec3(0.0);
         return 0.0;
     }
     vec2 edge = min(uv, 1.0 - uv);
     return smoothstep(0.0, 0.025, min(edge.x, edge.y)) * (1.0 - smoothstep(0.65, 1.0, bestError));
+}
+
+float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3 hitCol) {
+    float hitDist;
+    return traceTranslucentSSR(viewPos, viewR, voxelFallback, hitCol, hitDist);
 }
 #endif
 

@@ -6,6 +6,8 @@
 #include "/lib/SceneGeo.glsl"
 #include "/lib/ShadowVertex.glsl"
 #include "/lib/TerrainGrid.glsl"
+#define WRITE_WATER_BEAMS
+#include "/lib/WaterBeamField.glsl"
 
 uniform sampler2D gtexture;
 uniform int renderStage;
@@ -46,6 +48,18 @@ void main() {
     uint last = quad | ((lane + 2u) & 3u);
     vec3 p1 = subgroupShuffle(p0, next);
     vec3 p2 = subgroupShuffle(p0, last);
+    #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
+        if ((lane & 3u) == 0u && gIsWater != 0 && gl_Normal.y > 0.5) {
+            // Fluid faces cover a block (or a merged rectangle). Use the
+            // geometric top, independent of the sky lightmap or shadow caster.
+            vec3 a = voxelToWorldPos(p0), b = voxelToWorldPos(p2);
+            ivec2 lo = max(waterHeightCell(min(a.xz, b.xz) + 0.001), ivec2(0));
+            ivec2 hi = min(waterHeightCell(max(a.xz, b.xz) - 0.001), ivec2(63));
+            int height = 1048576 + int(round((0.5 * (a.y + b.y) + cameraPositionFract.y) * 64.0));
+            for (int z = lo.y; z <= hi.y; ++z) for (int x = lo.x; x <= hi.x; ++x)
+                atomicMax(WATER_HEIGHT(ivec2(x, z)), height);
+        }
+    #endif
     #ifdef TERRAIN_FOG
         if ((lane & 3u) == 0u && gl_Normal.y > 0.75 && sky > 0.45 &&
             (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID || gIsWater != 0) && material != 10002)

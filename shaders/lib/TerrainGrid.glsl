@@ -2,7 +2,7 @@
 #define LIB_TERRAIN_GRID_GLSL
 #include "/lib/Resources.glsl"
 
-#if defined(TERRAIN_FOG) || defined(DISTANT_HORIZONS)
+#if defined(TERRAIN_FOG) || defined(DISTANT_HORIZONS) || (defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD))
 // Keep the large tables out of the GL linker's fixed-size block layout. A
 // record is either four independently addressable words or one entire fog layer.
 layout(std430, binding = 12) buffer TerrainGrid {

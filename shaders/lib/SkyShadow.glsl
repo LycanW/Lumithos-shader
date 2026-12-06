@@ -57,7 +57,7 @@ vec3 evalShadowTapColored(vec2 uv, float zRef) {
     if (zRef > dAll) {
         vec4 sc = textureLod(shadowcolor0, uv, 0.0);
         if (sc.a < 0.05) {
-            float waterPath = min((zRef - dAll) / max(shadowScreenZPerBlock(), 1e-6), 64.0);
+            float waterPath = (zRef - dAll) / max(shadowScreenZPerBlock(), 1e-6);
             return pow(sc.rgb, vec3(waterPath));
         }
         return evalGlassTransmittance(sc.rgb, sc.a);
@@ -103,7 +103,7 @@ vec3 evalShadowTapBilinear(vec2 uv, float zRef, vec2 depthGrad, float invRes, fl
     vec3 tint;
     if (sc.a < 0.05) {
         float dCenter = textureLod(shadowtex0, uv, 0.0).r;
-        float waterPath = min(max(zRef - dCenter, 0.0) / max(zPerBlock, 1e-6), 64.0);
+        float waterPath = max(zRef - dCenter, 0.0) / max(zPerBlock, 1e-6);
         tint = pow(max(sc.rgb, vec3(1e-4)), vec3(waterPath));
     } else {
         tint = evalGlassTransmittance(sc.rgb, sc.a);
@@ -204,7 +204,7 @@ vec3 sampleShadowPCSS(vec3 worldPos, vec3 normal, float blueNoise01, out float o
     if (zRef > centerAll) {
         vec4 centerSc = textureLod(shadowcolor0, sp.xy, 0.0);
         if (centerSc.a < 0.05) {
-            outWaterPath = min((zRef - centerAll) / max(zPerBlock, 1e-6), 64.0);
+            outWaterPath = (zRef - centerAll) / max(zPerBlock, 1e-6);
         }
     }
 

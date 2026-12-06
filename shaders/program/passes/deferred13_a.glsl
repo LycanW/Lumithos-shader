@@ -54,10 +54,10 @@ void main() {
     float basin = smoothstep(1.0, 16.0, relief);
     float moist = max(rainStrength, wetness);
     float cover = smoothstep(0.48 - 0.18 * moist - 0.13 * basin, 0.78, patches);
-    float thickness = (3.0 + min(relief, 22.0) * 0.65 + 4.0 * moist) * (0.65 + 0.7 * cover);
+    float thickness = (2.5 + min(relief, 22.0) * 0.47 + 3.0 * moist) * (0.65 + 0.7 * cover);
     // Cold air drains off exposed crests, but a valley can slope gently along its length.
     float retention = 1.0 - smoothstep(6.0, 26.0, downhill - 0.5 * min(relief, 24.0));
-    float extinction = cover * retention * (0.001 + 0.009 * moist + 0.024 * basin);
+    float extinction = cover * retention * (0.0006 + 0.005 * moist + 0.012 * basin);
     float floorY = float(ground) / 16.0 - cameraPositionFract.y;
     writeFogLayer(index, vec4(floorY, thickness, extinction, 1.0));
     if (extinction > 0.0) {

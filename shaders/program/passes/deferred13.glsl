@@ -5,6 +5,7 @@
 #include "/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/Water.glsl"
+#include "/lib/WaterBeamField.glsl"
 #include "/lib/RasterLighting.glsl"
 #include "/lib/DistantBlockLight.glsl"
 
@@ -404,11 +405,19 @@ void main() {
             }
         #endif
 
-        // Projected chromatic underwater caustics on sunlit submerged geometry (both above-water & underwater views).
+        // A near receiver intersects the same focused beam that lit the water
+        // immediately above it. Retain the procedural projection farther out.
         if (!mat.isHand && waterPath > 0.02 && maxOf(shadowVis) > 1e-4) {
-            vec3 absPos = waterWorldPosition(worldPos);
-            vec3 caustics = evalWaterCaustics(absPos, lightDir, waterPath);
-            shadowVis *= mix(vec3(1.0), caustics, shadowCoverage);
+            float fieldWeight = 0.0, gain = 1.0;
+            #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
+                vec3 sunInWater = -refract(-lightDir, vec3(0, 1, 0), 1.0 / WATER_IOR);
+                gain = waterBeamGain(worldPos, sunInWater, waterPath * max(lightDir.y, 0.0), fieldWeight);
+            #endif
+            if (fieldWeight < 1.0) {
+                float distantGain = evalWaterCaustics(waterWorldPosition(worldPos), lightDir, waterPath).r;
+                gain = mix(distantGain, gain, fieldWeight);
+            }
+            shadowVis *= mix(1.0, gain, shadowCoverage);
         }
     }
     vec3 directDiffuse = mat.albedo * INV_PI * directCol * (NdotL * shadowVis);

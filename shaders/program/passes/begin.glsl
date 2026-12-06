@@ -6,6 +6,8 @@
 #include "/lib/Resources.glsl"
 #include "/lib/RenderScale.glsl"
 #include "/lib/TerrainGrid.glsl"
+#define WRITE_WATER_BEAMS
+#include "/lib/WaterBeamField.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160
@@ -14,6 +16,10 @@ void main() {
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
     uint slot = voxelLinearIndex(v);
+    #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
+        if (slot < uint(64 * 64 + 160 * 160 * waterFluxLayers))
+            TERRAIN_WORD(uint(waterHeightWord) + slot) = 0;
+    #endif
     #ifdef DISTANT_HORIZONS
         if (slot < lodLightSlots) LOD_LIGHT_SAMPLE(slot) = 0;
         if (slot < lodRegionWords) LOD_LIGHT_REGION(slot) = 0;

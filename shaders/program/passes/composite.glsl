@@ -10,8 +10,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "/lib/SurfaceCachePublish.glsl"
 #include "/lib/FSR3.glsl"
-#include "/lib/SkyShadow.glsl"
-#include "/lib/Water.glsl"
+#include "/lib/WaterVolume.glsl"
 
 
 uniform sampler2D colortex6;
@@ -19,7 +18,6 @@ uniform sampler2D colortex7;
 uniform sampler2D colortex8;
 uniform sampler2D colortex9;
 uniform sampler2D prevGuideTex;
-uniform ivec2 eyeBrightnessSmooth;
 
 layout(rgba16f) uniform writeonly image2D scratchImg;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
@@ -33,7 +31,7 @@ float worldFrontDepth(ivec2 px) {
         const bool nativeWater = false;
     #endif
     if (handOverlay || nativeWater) {
-        vec2 worldDepth = texelFetch(colortex8, px, 0).ba;
+        vec2 worldDepth = texelFetch(colortex8, px, 0).rg;
         if (handOverlay) depth = texelFetch(depthtex1, px, 0).r;
         if (worldDepth != vec2(0.0)) depth = min(depth, (worldDepth.x + worldDepth.y) * (1.0 / 2048.0));
     }
@@ -43,8 +41,7 @@ float worldFrontDepth(ivec2 px) {
     return fsr3SceneDepth(px, depth, false);
 }
 
-vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, vec3 uwSkyUp,
-                       out float transMask, out bool hasWorldTranslucent, out bool onlyLodWater) {
+vec3 resolveSceneColor(ivec2 q, out float transMask, out bool hasWorldTranslucent, out bool onlyLodWater) {
     transMask = 0.0;
     hasWorldTranslucent = false;
     onlyLodWater = false;
@@ -63,51 +60,35 @@ vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, ve
             T *= texelFetch(colortex4, q, 0).rgb;
         }
     #endif
+    if (isEyeInWater == 1 && maxOf(T) > 0.0) {
+        // Attenuate the opaque ray even behind glass, particles or entities.
+        // Water exit faces resolve both secondary rays and have zero remaining T.
+        vec2 uv = (vec2(q) + 0.5) * texelSize();
+        float d = texelFetch(depthtex1, q, 0).r;
+        vec3 view;
+        bool hit = d < 0.999999;
+        if (hit) view = screenToView(vec3(uv, d));
+        #ifdef DISTANT_HORIZONS
+            else hit = distantViewAt(dhDepthTex1, q, view);
+        #endif
+        if (!hit) {
+            view = normalize(screenToView(vec3(uv, 0.5))) * deepWaterDistance;
+            bg = vec3(0.0);
+        }
+        immerseWaterLayer(view, vec3(0.0), bg);
+    }
     float tMin = minOf(T);
     float lMax = maxOf(L);
     if (tMin < 0.9999 || lMax > 0.0) {
         hasWorldTranslucent = true;
-        vec4 refr = texelFetch(colortex8, q, 0);
-        vec2 off = refr.rg;
-        bool hasRefract = dot(off, off) > 1e-10;
-        bool hasSurfaceDepth = (refr.b != 0.0 || refr.a != 0.0);
-        if (hasRefract) {
-            ivec2 rq = clamp(q + ivec2(round(off * vec2(res))), ivec2(0), res - 1);
-            float surfDepth = worldFrontDepth(q);
-            if (fsr3SceneDepth(rq, texelFetch(depthtex1, rq, 0).r, true) > surfDepth && texelFetch(colortex7, rq, 0).r < 0.9999) {
-                bg = texelFetch(colortex0, rq, 0).rgb;
-            }
-        }
         bg = bg * T + L;
-        float opacity = saturate(1.0 - tMin);
-        if (!hasSurfaceDepth) {
-            transMask = clamp(opacity, 0.25, 0.85);
-        } else if (hasRefract) {
-            transMask = 0.45;
+        vec2 depth = texelFetch(colortex8, q, 0).rg;
+        if (depth == vec2(0.0)) {
+            transMask = clamp(1.0 - tMin, 0.25, 0.85);
+        } else if (nativeTransmission.a < 0.5) {
+            float dist = linearizeDepth((depth.x + depth.y) / 2048.0);
+            transMask = mix(0.35, 0.08, smoothstep(32.0, 128.0, dist));
         }
-    } else if (isEyeInWater == 1) {
-        vec2 qUV = (vec2(q) + 0.5) * texelSize();
-        float d1 = texelFetch(depthtex1, q, 0).r;
-        vec3 worldDir;
-        float waterDist;
-        vec3 vp;
-        bool hit = d1 < 0.999999;
-        if (hit) vp = screenToView(vec3(qUV, d1));
-        #ifdef DISTANT_HORIZONS
-            else hit = distantViewAt(dhDepthTex1, q, vp);
-        #endif
-        if (hit) {
-            waterDist = length(vp);
-            worldDir = normalize(mat3(gbufferModelViewInverse) * vp);
-        } else {
-            worldDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(qUV, 1.0)));
-            waterDist = 48.0;
-        }
-        vec3 Tvol, inscatter;
-        float localSky = saturate(float(eyeBrightnessSmooth.y) / 240.0);
-        evalWaterVolume(waterDist, worldDir, vec3(0.0, 1.0, 0.0), uwLightDir, uwDirectCol,
-                        vec3(1.0), uwSkyUp * localSky, localSky, vec3(0.20, 0.55, 0.85), true, Tvol, inscatter);
-        bg = bg * Tvol + inscatter;
     }
     #endif
     bg = max(bg, vec3(0.0));
@@ -157,14 +138,10 @@ void main() {
     ivec2 dRes = displayRes();
     ivec2 rawMaskOff = fsr3RawMaskTileOff(dRes);
 
-    vec3 uwLightDir  = (isEyeInWater == 1) ? getShadowLightDir() : vec3(0.0, 1.0, 0.0);
-    vec3 uwDirectCol = (isEyeInWater == 1) ? getDirectLightColor() : vec3(0.0);
-    vec3 uwSkyUp     = (isEyeInWater == 1) ? evalSky(vec3(0.0, 1.0, 0.0), false) : vec3(0.0);
-
     float transMask = 0.0;
     bool hasWorldTranslucent = false;
     bool onlyLodWater;
-    vec3 currHdr = resolveSceneColor(px, rRes, uwLightDir, uwDirectCol, uwSkyUp, transMask, hasWorldTranslucent, onlyLodWater);
+    vec3 currHdr = resolveSceneColor(px, transMask, hasWorldTranslucent, onlyLodWater);
     float currLuma = fsr3RgbToLuma(currHdr);
 
     float centerDepth = texelFetch(depthtex1, px, 0).r;
