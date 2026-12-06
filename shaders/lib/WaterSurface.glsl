@@ -83,8 +83,7 @@ vec3 immersedRayColor(vec3 color, vec3 pos, vec3 dir, float dist, WaterMedium me
     return color * T + L;
 }
 
-// The two secondary rays at a submerged interface end in different media.
-// Only the transmitted air ray can see the atmospheric environment on a miss.
+// At a submerged interface, only the ray transmitted into air can see the sky.
 vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, bool useVoxels, ivec2 px, WaterMedium medium) {
     vec3 start = pos + 0.04 * side;
     vec3 view = (gbufferModelView * vec4(start, 1.0)).xyz;
@@ -119,13 +118,17 @@ vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, bool use
 vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNormal, bool useVoxels, ivec2 px) {
     WaterMedium medium = cameraWaterMedium();
     float F = evalSnellInternalFresnel(saturate(dot(-eyeRay, normal)));
-    vec3 reflected = waterBoundaryRay(pos, geoNormal, reflect(eyeRay, normal), true, useVoxels, px, medium);
-    vec3 boundary = reflected;
-    if (F < 1.0) {
-        vec3 dir = refract(eyeRay, normal, WATER_IOR);
-        vec3 transmitted = waterBoundaryRay(pos, -geoNormal, dir, false, useVoxels, px, medium);
-        boundary = mix(transmitted, reflected, F);
+    // Total internal reflection leaves only the ray that stays in water.
+    int rayCount = F < 1.0 ? 2 : 1;
+    vec3 boundary = vec3(0.0);
+    for (int i = 0; i < rayCount; ++i) {
+        bool reflected = i == 0;
+        vec3 dir = reflected ? reflect(eyeRay, normal) : refract(eyeRay, normal, WATER_IOR);
+        vec3 side = reflected ? geoNormal : -geoNormal;
+        vec3 color = waterBoundaryRay(pos, side, dir, reflected, useVoxels, px, medium);
+        boundary = reflected ? color : mix(color, boundary, F);
     }
+
     vec3 T, L;
     vec3 eye = gbufferModelViewInverse[3].xyz;
     float depth = geoNormal.y < -0.5 ? max(pos.y - eye.y, 0.0) : 0.0;
