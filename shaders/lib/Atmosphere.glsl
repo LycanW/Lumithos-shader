@@ -375,14 +375,14 @@ vec3 getDirectLightColor() {
 
     if (!isNight()) {
         float sunMu = sunDir.y;
-        float horizonFade = smoothstep(-0.01, 0.045, sunMu);
+        float horizonFade = smoothstep(0.0, 0.045, sunMu);
         if (horizonFade <= 1e-4) return vec3(0.0);
         vec3 trans = sampleAtmoTransmittance(camR, max(sunMu, 0.0));
         return ATMO_SUN_IRRADIANCE * trans * (horizonFade * rainAtten);
     } else {
         vec3 moonDir = -sunDir;
         float moonMu = moonDir.y;
-        float horizonFade = smoothstep(-0.01, 0.06, moonMu);
+        float horizonFade = smoothstep(0.0, 0.06, moonMu);
         if (horizonFade <= 1e-4) return vec3(0.0);
         vec3 trans = sampleAtmoTransmittance(camR, max(moonMu, 0.0));
         return ATMO_MOON_IRRADIANCE * trans * (horizonFade * rainAtten);
@@ -406,28 +406,28 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
         float camR = atmoCameraRadius();
         float muHorizon = -sqrt(max((camR - ATMO_BOTTOM_R) * (camR + ATMO_BOTTOM_R), 0.0)) / camR;
         float altitudeBlend = smoothstep(1.0, 12.0, camR - ATMO_BOTTOM_R);
-        float horizonMask = smoothstep(-0.018, 0.012, d.y - altitudeBlend * muHorizon);
+        float horizonMask = smoothstep(-0.001, 0.012, d.y - altitudeBlend * muHorizon);
         float clearMask = 1.0 - rainStrength * (1.0 - altitudeBlend);
 
         if (horizonMask > 1e-4 && clearMask > 1e-4) {
             vec3 viewTrans = sampleAtmoTransmittance(camR, mix(max(d.y, 0.0), d.y, altitudeBlend));
 
             // 1) Physical Sun Disc with realistic limb darkening + exact atmospheric reddening.
-            const float sunCosRadius = 0.99952; // ~1.78 deg angular radius (visually balanced for MC + Bloom)
+            const float sunCosRadius = 0.99980; // ~1.15 deg angular radius (matches natural sunrise timing)
             float sunCos = dot(d, sunDir);
-            if (sunCos > sunCosRadius - 0.0004) {
-                float discEdge = smoothstep(sunCosRadius - 0.0002, sunCosRadius + 0.0001, sunCos);
+            if (sunCos > sunCosRadius - 0.00025) {
+                float discEdge = smoothstep(sunCosRadius - 0.00012, sunCosRadius + 0.00006, sunCos);
                 float r2 = saturate((1.0 - sunCos) / (1.0 - sunCosRadius));
                 float limb = 0.45 + 0.55 * sqrt(max(1.0 - r2, 0.0));
-                sky += ATMO_SUN_IRRADIANCE * viewTrans * (discEdge * limb * 3.6 * horizonMask * clearMask);
+                sky += ATMO_SUN_IRRADIANCE * viewTrans * (discEdge * limb * 5.2 * horizonMask * clearMask);
             }
 
             // 2) Textured Lunar Disc with gentle procedural maria shading.
             vec3 moonDir = -sunDir;
-            const float moonCosRadius = 0.99958;
+            const float moonCosRadius = 0.99982;
             float moonCos = dot(d, moonDir);
-            if (moonCos > moonCosRadius - 0.0004) {
-                float discEdge = smoothstep(moonCosRadius - 0.0002, moonCosRadius + 0.0001, moonCos);
+            if (moonCos > moonCosRadius - 0.00025) {
+                float discEdge = smoothstep(moonCosRadius - 0.00012, moonCosRadius + 0.00006, moonCos);
                 vec3 moonUp = abs(moonDir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
                 vec3 mT = normalize(cross(moonUp, moonDir));
                 vec3 mB = cross(moonDir, mT);
