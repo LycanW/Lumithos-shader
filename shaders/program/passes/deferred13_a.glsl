@@ -48,16 +48,25 @@ void main() {
     }
     vec2 grid = vec2(((cameraPositionInt.xz >> 3) + cell - 32) & 511) + 0.5;
     // Periodic spatial tiles also meet continuously at the frameTimeCounter wrap.
-    vec2 drift = vec2(512.0, 0.0) * (frameTimeCounter / 3600.0);
+    float clock = frameTimeCounter / 3600.0;
+    vec2 drift = vec2(512.0, 0.0) * clock;
     float patches = 0.72 * fogPatch((grid - drift) / 8.0, 63)
                   + 0.28 * fogPatch((grid.yx - drift.yx) / 4.0, 127);
     float basin = smoothstep(1.0, 16.0, relief);
     float moist = max(rainStrength, wetness);
-    float cover = smoothstep(0.48 - 0.18 * moist - 0.13 * basin, 0.78, patches);
-    float thickness = (2.5 + min(relief, 22.0) * 0.47 + 3.0 * moist) * (0.65 + 0.7 * cover);
-    // Cold air drains off exposed crests, but a valley can slope gently along its length.
+    float patchCover = smoothstep(0.48 - 0.18 * moist, 0.78, patches);
+    // Keep a thin layer over open ground too. Wind and weather determine its
+    // shape and lifetime, while terrain only increases the local extinction.
+    float cover = mix(0.38, 1.0, patchCover);
+    float thickness = (7.0 + 3.0 * moist) * (0.65 + 0.7 * cover);
+    // Exposed slopes retain less of the extra density associated with hollows.
     float retention = 1.0 - smoothstep(6.0, 26.0, downhill - 0.5 * min(relief, 24.0));
-    float extinction = cover * retention * (0.0006 + 0.005 * moist + 0.012 * basin);
+    // Nearby cells clear together over minutes. Offset the 180-second cycle
+    // by region so distant valleys do not all fade out at the same time.
+    float phase = TWO_PI * (20.0 * clock + fogPatch(grid / 32.0, 15));
+    float clearing = 1.0 - smoothstep(-0.99, -0.80, cos(phase));
+    float persistence = 1.0 - clearing * (1.0 - moist);
+    float extinction = cover * persistence * (0.0012 + 0.005 * moist + 0.0114 * basin * retention);
     float floorY = float(ground) / 16.0 - cameraPositionFract.y;
     writeFogLayer(index, vec4(floorY, thickness, extinction, 1.0));
     if (extinction > 0.0) {
