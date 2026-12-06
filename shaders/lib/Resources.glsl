@@ -15,6 +15,7 @@ uniform float far;
 uniform float rainStrength;
 uniform float wetness;
 uniform int   isEyeInWater;
+uniform ivec2 eyeBrightnessSmooth;
 uniform int   heldItemId;
 uniform int   heldBlockLightValue;
 uniform int   heldItemId2;

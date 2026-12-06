@@ -52,6 +52,16 @@ vec2 fogGridPosition(vec2 relativeXZ) {
 
 int fogCellIndex(ivec2 cell) { return cell.x + fogGridSide * cell.y; }
 
+// Diurnal radiation-fog rhythm on the circular sunAngle [0, 1) cycle (0.0 = 06:00 sunrise,
+// 0.25 = 12:00 noon, 0.50 = 18:00 sunset, 0.75 = 00:00 midnight):
+//   x = pre-dawn / early-morning radiation fog peak (~05:00, fades smoothly through late morning)
+//   y = gentle sunset evening haze (~18:00, much drier and lighter than dawn)
+vec2 fogDiurnalFactors() {
+    float morningMist = exp(-2.6 * (1.0 - cos(TWO_PI * (sunAngle - 0.96))));
+    float eveningHaze = exp(-7.5 * (1.0 - cos(TWO_PI * (sunAngle - 0.50))));
+    return vec2(morningMist, eveningHaze);
+}
+
 void captureFogGround(vec3 worldPos, bool lod) {
     ivec2 cell = ivec2(floor(fogGridPosition(worldPos.xz)));
     if (abs(worldPos.y) > fogRange + 64.0 || any(lessThan(cell, ivec2(0))) ||

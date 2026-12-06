@@ -20,7 +20,6 @@ void main() {
 #endif
 
 #ifdef FSH
-#include "/lib/TerrainFog.glsl"
 #include "/lib/DistantDepth.glsl"
 #ifndef TRANSLUCENT_HAND
 #include "/lib/WaterVolume.glsl"
@@ -63,10 +62,6 @@ void main() {
         vec3 radiance = albedo * lighting;
         vec3 view = screenToView(vec3(gl_FragCoord.xy * texelSize(), gl_FragCoord.z));
         if (isEyeInWater == 1) immerseWaterLayer(view, vec3(0.0), radiance);
-        #if defined(TERRAIN_FOG) && DEBUG_VIEW == 0
-            vec4 fog = traceTerrainFog(normalize(mat3(gbufferModelViewInverse) * view), length(view), 0.5, 12);
-            radiance = radiance * fog.a + fog.rgb;
-        #endif
         radianceOut = vec4(radiance * coverage, coverage);
         transmitOut = vec4(vec3(1.0 - coverage), 1.0);
     #endif

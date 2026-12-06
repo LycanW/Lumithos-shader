@@ -27,7 +27,6 @@ void prepareDistantWater(ivec2 px, float specularDistance) {
 #endif
 
 uniform ivec2 eyeBrightness;
-uniform ivec2 eyeBrightnessSmooth;
 
 vec3 evalHeldLightColor(int itemId) {
     if (itemId == 20001) return vec3(0.38, 0.94, 1.00); // Soul fire

@@ -5,7 +5,6 @@
 #include "/lib/SkyShadow.glsl"
 #include "/lib/RasterLighting.glsl"
 
-uniform ivec2 eyeBrightnessSmooth;
 uniform vec3 fogColor;
 const float deepWaterDistance = 256.0;
 
@@ -46,113 +45,172 @@ vec4 waterShadowWeights(vec2 uv, out vec2 gatherUV) {
     return vec4(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4(f.y, f.y, 1.0 - f.y, 1.0 - f.y);
 }
 
-vec3 waterIncidentLight(vec3 pos, float depth, WaterMedium medium, vec3 beam, vec3 sun, float footprint) {
-    vec3 sp = waterShadowPosition(pos);
-    float coverage = 1.0 - smoothstep(0.44, 0.5, maxOf(abs(sp - 0.5)));
-    coverage *= 1.0 - smoothstep(0.82 * shadowDistance, shadowDistance, length(pos));
-    vec3 visibility = vec3(medium.skyAccess);
-    if (coverage > 0.0) {
-        float zScale = max(shadowScreenZPerBlock(), 1e-6);
-        float bias = max(0.015 * zScale, 2e-5);
-        float ref = sp.z - bias;
-        vec2 uv;
-        vec4 w = waterShadowWeights(sp.xy, uv);
-        vec4 opaque = textureGather(shadowtex1, uv, 0);
-        vec4 entry = textureGather(shadowtex0, uv, 0);
-        vec4 taggedWater = 1.0 - step(vec4(0.05), textureGather(shadowcolor0, uv, 3));
-        vec4 wet = taggedWater * step(entry + 1e-7, vec4(ref));
-        float heightScale = max(medium.lightDir.y, 0.0) / zScale;
-        // Interpolate only water depths; a leaf in an adjacent shadow texel
-        // must not replace the water level with the canopy height.
-        depth += coverage * dot(w * wet, (sp.z - entry) * heightScale - depth);
-        vec4 lit = step(vec4(ref), opaque);
-        float direct = dot(w, lit);
-        #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
-            if (maxOf(beam) > 0.0) {
-                float fieldWeight;
-                float gain = waterBeamGain(pos, sun, depth, fieldWeight);
-                if (fieldWeight > 0.0) {
-                    // Test the sky at the refracted entrance. Still reject
-                    // submerged blockers between this sample and the surface.
-                    vec3 surface = waterShadowPosition(pos + sun * (depth / sun.y));
-                    vec2 sourceUV;
-                    vec4 sw = waterShadowWeights(surface.xy, sourceUV);
-                    float open = dot(sw, step(vec4(surface.z - bias), textureGather(shadowtex1, sourceUV, 0)));
-                    vec4 above = smoothstep(vec4(depth - 0.12), vec4(depth + 0.12), (sp.z - opaque) * heightScale);
-                    float submerged = dot(w, mix(lit, vec4(1.0), above));
-                    // A wide integration interval cannot resolve a narrow
-                    // transverse beam; retain its mean rather than alias it.
-                    gain = mix(gain, 1.0, smoothstep(0.85, 3.0, footprint));
-                    direct = mix(direct, open * submerged * gain, fieldWeight);
-                }
-            }
-        #endif
-        vec3 glassTint = vec3(1.0);
-        vec4 glass = (1.0 - taggedWater) * step(entry + 1e-6, opaque) * step(entry + 1e-7, vec4(ref));
-        if (dot(w, glass) > 0.0) {
-            const vec2 taps[4] = vec2[4](vec2(-0.5, 0.5), vec2(0.5), vec2(0.5, -0.5), vec2(-0.5));
-            for (int i = 0; i < 4; ++i) if (glass[i] > 0.0) {
-                vec4 color = textureLod(shadowcolor0, uv + taps[i] / float(shadowMapResolution), 0.0);
-                glassTint += w[i] * (evalGlassTransmittance(color.rgb, color.a) - 1.0);
-            }
-        }
-        visibility = mix(visibility, direct * glassTint, coverage);
-    }
-    #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
-        if (maxOf(beam * visibility) > 0.0) visibility *= evalCloudShadow(pos, medium.lightDir);
-    #endif
-    return medium.ambient * exp(-medium.extinction * (1.4 * depth))
-         + beam * visibility * exp(-medium.extinction * (depth / max(sun.y, 0.2)));
+#if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
+// Bilinear query of the geometric water surface height around camera-relative xz.
+// Returns coverage in [0, 1] and the averaged water surface Y above posY.
+float sampleWaterSurfaceY(vec2 xz, float posY, out float surfaceY) {
+    vec2 column = xz + cameraPositionFract.xz + 31.5;
+    ivec2 c = ivec2(floor(column));
+    vec2 f = fract(column);
+    vec4 w = vec4(
+        (1.0 - f.x) * (1.0 - f.y),
+        f.x * (1.0 - f.y),
+        (1.0 - f.x) * f.y,
+        f.x * f.y
+    );
+    vec4 h = vec4(
+        waterColumnHeight(c),
+        waterColumnHeight(c + ivec2(1, 0)),
+        waterColumnHeight(c + ivec2(0, 1)),
+        waterColumnHeight(c + ivec2(1, 1))
+    );
+    vec4 valid = step(vec4(noWaterHeight + 1.0), h) * step(vec4(posY - 0.15), h);
+    float mask = dot(w, valid);
+    surfaceY = mask > 1e-4 ? dot(w * valid, h) / mask : noWaterHeight;
+    return mask;
 }
+#endif
 
-// The diffuse sky illuminates the water through Snell's window. Integrate
-// its phase weight once per sightline instead of treating it as an isotropic
-// light surrounding every particle, especially when looking along the bed.
-float submergedSkyWeight(float viewY) {
-    float rim = sqrt(1.0 - 1.0 / (WATER_IOR * WATER_IOR));
-    float radial = sqrt(max(0.0, 1.0 - viewY * viewY));
-    float sum = 0.0;
-    for (int i = 0; i < 2; ++i) {
-        float y = mix(rim, 1.0, i == 0 ? 0.211325 : 0.788675);
-        float x = radial * sqrt(1.0 - y * y);
-        vec2 offset = x * vec2(0.923880, 0.382683);
-        sum += atmoHGPhase(viewY * y + offset.x, 0.64) + atmoHGPhase(viewY * y - offset.x, 0.64)
-             + atmoHGPhase(viewY * y + offset.y, 0.64) + atmoHGPhase(viewY * y - offset.y, 0.64);
-    }
-    return sum * ((2.0 * PI / 8.0) * (1.0 - rim) * WATER_IOR * WATER_IOR * 0.94);
-}
-
-// Fixed near intervals shared by short and long rays. Clipping a ray on a
-// particle or a stair only changes its final interval.
+// Smooth analytical Beer-Lambert water attenuation and single scattering.
+// Underwater caustic shafts are evaluated separately by traceUnderwaterGodrays().
 void waterSegment(vec3 origin, vec3 dir, float distanceInWater, float entryDepth, WaterMedium medium,
                   out vec3 transmission, out vec3 scatter) {
     float d = max(distanceInWater, 0.0);
     transmission = exp(-medium.extinction * d);
     scatter = vec3(0.0);
     if (d <= 0.0 || maxOf(medium.ambient + medium.direct) <= 0.0) return;
-    vec3 sun = -refract(-medium.lightDir, vec3(0, 1, 0), 1.0 / WATER_IOR);
-    vec3 beam = medium.direct * (0.96 * atmoHGPhase(dot(dir, sun), 0.64));
-    #ifdef LUMITHOS_OVERWORLD
-        medium.ambient *= submergedSkyWeight(dir.y);
-        beam *= max(medium.lightDir.y, 0.0) / sun.y;
+
+    vec3 sun = -refract(-medium.lightDir, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR);
+    float VdotSun = dot(dir, sun);
+    float dirScatter = 0.18 + 2.4 * atmoHGPhase(VdotSun, 0.52);
+    float rainDamp = 1.0 - wetness * 0.6;
+    vec3 depthAtten = exp(-medium.extinction * max(entryDepth, 0.0));
+
+    vec3 scatterAlbedo = vec3(0.0045, 0.0135, 0.0165) / max(medium.extinction, vec3(1e-4));
+    float verticalGrad = clamp(dir.y * 0.4 + 0.6, 0.25, 1.0);
+    vec3 ambientTerm = medium.ambient * (INV_PI * verticalGrad);
+    vec3 directTerm = medium.direct * (dirScatter * medium.skyAccess * rainDamp * max(medium.lightDir.y, 0.0) * 0.24);
+    scatter = scatterAlbedo * depthAtten * (ambientTerm + directTerm) * (1.0 - transmission);
+}
+
+// Dedicated short-range underwater light shafts driven by refracted sunlight entering
+// the water surface and wave-focused caustic flux. Only active when isEyeInWater == 1.
+vec3 traceUnderwaterGodrays(vec3 origin, vec3 dir, float maxDist, ivec2 px) {
+    #ifndef LUMITHOS_OVERWORLD
+        return vec3(0.0);
+    #else
+    const float range = 20.0;
+    float endLength = min(maxDist, range);
+    if (endLength <= 0.05) return vec3(0.0);
+
+    WaterMedium medium = cameraWaterMedium();
+    vec3 lightDir = medium.lightDir;
+    vec3 directCol = medium.direct;
+    if (lightDir.y <= 0.02 || maxOf(directCol) <= 1e-4) return vec3(0.0);
+
+    vec3 sun = -refract(-lightDir, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR);
+    float phase = atmoHGPhase(dot(dir, sun), 0.65);
+
+    #ifdef TAA_ENABLED
+        const int steps = 12;
+        float noise = sampleBlueNoiseRG(px, frameCounter).y;
+    #else
+        const int steps = 16;
+        float noise = (float(bayer256(px)) + 0.5) * (1.0 / 256.0);
     #endif
-    vec3 albedo = vec3(0.004, 0.012, 0.009) / medium.extinction;
-    vec3 before = vec3(1.0);
-    float start = 0.0;
-    float limit = min(d, deepWaterDistance);
-    float stride = mix(0.75, 5.0, smoothstep(16.0, 64.0, length(origin.xz)));
-    float transverse = length(dir.xz - dir.y * sun.xz / sun.y);
-    for (int i = 0; i < 36 && start < limit; ++i) {
-        float end = min(start + stride, limit);
-        float sampleDist = 0.5 * (start + end);
-        float depth = max(0.0, entryDepth - dir.y * sampleDist);
-        vec3 after = exp(-medium.extinction * end);
-        scatter += (before - after) * waterIncidentLight(origin + dir * sampleDist, depth, medium, beam, sun, (end - start) * transverse);
-        before = after;
-        start = end;
-        if (i >= 10) stride *= 1.22;
+
+    float rSteps = 1.0 / float(steps);
+    float rayIncrement = endLength * rSteps;
+    float rayLength = rayIncrement * noise;
+
+    float zScale = max(shadowScreenZPerBlock(), 1e-6);
+    float bias = max(0.015 * zScale, 2e-5);
+    float heightScale = max(lightDir.y, 0.0) / zScale;
+
+    #ifdef WATER_CAUSTICS
+        float eyeSurfaceY = noWaterHeight;
+        sampleWaterSurfaceY(origin.xz, origin.y, eyeSurfaceY);
+    #endif
+
+    vec3 beamSum = vec3(0.0);
+    for (int i = 0; i < steps; ++i, rayLength += rayIncrement) {
+        vec3 pos = origin + dir * rayLength;
+        float vis = 0.0;
+        float depth = 0.0;
+        float caustics = 0.28;
+        vec3 cloudQueryPos = pos;
+
+        #ifdef WATER_CAUSTICS
+            float localSurfaceY;
+            float localMask = sampleWaterSurfaceY(pos.xz, pos.y, localSurfaceY);
+            float estSurfaceY = localMask > 0.05 ? localSurfaceY : eyeSurfaceY;
+            if (estSurfaceY <= noWaterHeight + 1.0 || pos.y >= estSurfaceY + 0.05) continue;
+
+            // Trace back along the refracted sun ray to the water entry point so surface
+            // shadows (shorelines, bridges, trees, clouds) and wave caustics share the
+            // exact same refracted direction coming from the water surface.
+            depth = max(estSurfaceY - pos.y, 0.0);
+            vec2 entryXZ = pos.xz + sun.xz * (depth / max(sun.y, 0.2));
+            float entryY;
+            float entryMask = sampleWaterSurfaceY(entryXZ, pos.y, entryY);
+            if (entryMask <= 1e-4) continue;
+
+            depth = max(entryY - pos.y, 0.0);
+            entryXZ = pos.xz + sun.xz * (depth / max(sun.y, 0.2));
+            vec3 entryPos = vec3(entryXZ.x, entryY + 0.06, entryXZ.y);
+            cloudQueryPos = entryPos;
+
+            vec3 sp = waterShadowPosition(entryPos);
+            if (any(lessThan(sp, vec3(0.0))) || any(greaterThan(sp, vec3(1.0)))) continue;
+
+            vec2 gatherUV;
+            vec4 w = waterShadowWeights(sp.xy, gatherUV);
+            vec4 opaque = textureGather(shadowtex1, gatherUV, 0);
+            vis = entryMask * dot(w, step(vec4(sp.z - bias), opaque));
+            if (vis <= 1e-4) continue;
+
+            float fieldWeight = 0.0;
+            float gain = waterBeamGain(pos, sun, depth, fieldWeight);
+            float filament = clamp(max(gain - 0.55, 0.0) * 0.85 + 0.04, 0.0, 1.4);
+            caustics = mix(0.28, filament, fieldWeight);
+        #else
+            vec3 sp = waterShadowPosition(pos);
+            if (any(lessThan(sp, vec3(0.0))) || any(greaterThan(sp, vec3(1.0)))) continue;
+
+            float ref = sp.z - bias;
+            vec2 gatherUV;
+            vec4 w = waterShadowWeights(sp.xy, gatherUV);
+            vec4 opaque = textureGather(shadowtex1, gatherUV, 0);
+            vec4 entry = textureGather(shadowtex0, gatherUV, 0);
+            vec4 taggedWater = 1.0 - step(vec4(0.05), textureGather(shadowcolor0, gatherUV, 3));
+
+            vec4 wetMask = taggedWater * step(entry + 1e-7, vec4(ref));
+            vis = dot(w, wetMask * step(vec4(ref), opaque));
+            if (vis <= 1e-4) continue;
+
+            float wetWeight = dot(w, wetMask);
+            depth = wetWeight > 1e-4
+                ? max(0.0, dot(w * wetMask, (sp.z - entry) * heightScale) / wetWeight)
+                : 0.0;
+        #endif
+
+        #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
+            vis *= evalCloudShadow(cloudQueryPos, lightDir);
+        #endif
+
+        float rangeFade = 1.0 - smoothstep(range * 0.65, range, rayLength);
+        float kernel = (vis * caustics * rangeFade * rayIncrement) / (rayLength * 0.25 + 0.45);
+        vec3 atten = exp(-medium.extinction * (rayLength + depth / max(sun.y, 0.2)));
+        beamSum += atten * kernel;
     }
-    scatter *= albedo;
+
+    // Air-to-water Fresnel transmission reduces submerged sunlight smoothly near sunset.
+    float fresnelAir = 0.02 + 0.98 * pow(1.0 - saturate(lightDir.y), 5.0);
+    float surfaceTransmit = 1.0 - fresnelAir;
+    vec3 scatterAlbedo = vec3(0.0045, 0.0135, 0.0165) / max(medium.extinction, vec3(1e-4));
+    float globalCloudShadow = (1.0 - wetness * 0.85) * surfaceTransmit;
+    return directCol * scatterAlbedo * beamSum * (phase * 0.015 * globalCloudShadow);
+    #endif
 }
 
 // Fog each emitting/covering layer at its own distance. A fully transparent
@@ -164,7 +222,8 @@ void immerseWaterLayer(vec3 view, vec3 layerT, inout vec3 radiance) {
     vec3 eye = gbufferModelViewInverse[3].xyz;
     float depth = 0.0;
     #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
-        depth = max(0.0, waterColumnHeight(waterHeightCell(eye.xz)) - eye.y);
+        float surfaceY = waterColumnHeight(waterHeightCell(eye.xz));
+        if (surfaceY > noWaterHeight + 1.0) depth = max(0.0, surfaceY - eye.y);
     #endif
     waterSegment(eye, dir, d, depth, cameraWaterMedium(), T, L);
     radiance = radiance * T + (1.0 - layerT) * L;

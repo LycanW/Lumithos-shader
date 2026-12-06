@@ -1,7 +1,6 @@
 #include "/lib/DistantSurface.glsl"
 #include "/lib/DistantBlockLight.glsl"
 #include "/lib/WaterSurface.glsl"
-#include "/lib/WaterFog.glsl"
 
 in vec3 lodWorldPos;
 in vec4 lodColor;
@@ -89,10 +88,6 @@ void main() {
         vec3 airT, airL;
         evalAerialPerspective(lodWorldPos, eyeRay, lodLight.y, airT, airL);
         L = L * airT + airL * (1.0 - T);
-        #if defined(TERRAIN_FOG) && DEBUG_VIEW == 0
-            vec4 fog = translucentTerrainFog(water, eyeRay, view, length(view));
-            L = L * fog.a + fog.rgb * (1.0 - T);
-        #endif
     }
     // Only the coarse fluid can be replaced by native water. Keep glass on the
     // ordinary translucent layer even where it overlaps either water mesh.

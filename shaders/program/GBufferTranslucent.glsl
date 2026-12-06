@@ -48,12 +48,11 @@ void main() {
 //   colortex7.rgb = per-channel transmittance (multiplicative blend, clear = 1)
 //   colortex8.rg  = split depth of the world layer before first-person translucents draw
 // - Water: multi-octave anisotropic swells + wave relief parallax, crisp liquid Fresnel & Snell's window,
-//   Beer-Lambert volume attenuation and shadowed single scattering.
+//   analytical Beer-Lambert water fog & directional scattering.
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
 // - Reflections: current-frame SSR when enabled, with voxel PT for off-screen geometry.
 #include "/lib/WaterSurface.glsl"
 #include "/lib/MaterialMaps.glsl"
-#include "/lib/WaterFog.glsl"
 
 uniform sampler2D gtexture;
 uniform sampler2D normals;
@@ -286,10 +285,6 @@ void main() {
         vec3 apTrans, apInscatter;
         evalAerialPerspective(vWorldPos, -V, vSkyLight, apTrans, apInscatter);
         L = L * apTrans + apInscatter * (1.0 - T);
-        #if defined(TERRAIN_FOG) && DEBUG_VIEW == 0
-            vec4 fog = translucentTerrainFog(isWater, -V, viewPos, camDist);
-            L = L * fog.a + fog.rgb * (1.0 - T);
-        #endif
     }
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
 

@@ -2,7 +2,7 @@
 // Official AMD FidelityFX FSR 3.1.4 Pass 1: PrepareInputs (MIT).
 // Reference: ffx_fsr3upscaler_prepare_inputs.h
 // Runs at render resolution (renderRes).
-// - Resolves colortex0 + translucent layers (colortex6/7/8) + underwater fog -> scratchImg tile (0, 0).
+// - Resolves colortex0 + translucent layers (colortex6/7/8) + air volumetric fog / underwater fog & godrays -> scratchImg tile (0, 0).
 // - 3x3 FindDepthExtents (nearest + farthest depth, excluding first-person hand).
 // - DilateMotionVector (official FSR 3.1 sign: mv = prevUV - currUV) -> lightGuideImg (rgba32f).
 // - ReconstructPrevDepth via atomicMax into binding 7 SSBO.
@@ -11,6 +11,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "/lib/SurfaceCachePublish.glsl"
 #include "/lib/FSR3.glsl"
 #include "/lib/WaterVolume.glsl"
+#include "/lib/TerrainFog.glsl"
 
 
 uniform sampler2D colortex6;
@@ -41,7 +42,8 @@ float worldFrontDepth(ivec2 px) {
     return fsr3SceneDepth(px, depth, false);
 }
 
-vec3 resolveSceneColor(ivec2 q, out float transMask, out bool hasWorldTranslucent, out bool onlyLodWater) {
+vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth,
+                       out float transMask, out bool hasWorldTranslucent, out bool onlyLodWater) {
     transMask = 0.0;
     hasWorldTranslucent = false;
     onlyLodWater = false;
@@ -50,38 +52,81 @@ vec3 resolveSceneColor(ivec2 q, out float transMask, out bool hasWorldTranslucen
     vec4 nativeTransmission = texelFetch(colortex7, q, 0);
     vec3 T = nativeTransmission.rgb;
     vec3 L = texelFetch(colortex6, q, 0).rgb;
+    bool hasLodWater = false;
     #ifdef DISTANT_HORIZONS
         // DH draws before native translucency. A surviving native water fragment
         // owns this pixel; otherwise composite the LOD water behind foreground layers.
         if (nativeTransmission.a >= 0.5) {
             vec4 lodWater = texelFetch(colortex3, q, 0);
-            onlyLodWater = lodWater.a > 0.0 && T == vec3(1.0) && L == vec3(0.0);
+            hasLodWater = lodWater.a > 0.0;
+            onlyLodWater = hasLodWater && T == vec3(1.0) && L == vec3(0.0);
             L += T * lodWater.rgb;
             T *= texelFetch(colortex4, q, 0).rgb;
         }
     #endif
-    if (isEyeInWater == 1 && maxOf(T) > 0.0) {
-        // Attenuate the opaque ray even behind glass, particles or entities.
-        // Water exit faces resolve both secondary rays and have zero remaining T.
-        vec2 uv = (vec2(q) + 0.5) * texelSize();
-        float d = texelFetch(depthtex1, q, 0).r;
-        vec3 view;
-        bool hit = d < 0.999999;
-        if (hit) view = screenToView(vec3(uv, d));
-        #ifdef DISTANT_HORIZONS
-            else hit = distantViewAt(dhDepthTex1, q, view);
-        #endif
-        if (!hit) {
-            view = normalize(screenToView(vec3(uv, 0.5))) * deepWaterDistance;
-            bg = vec3(0.0);
-        }
-        immerseWaterLayer(view, vec3(0.0), bg);
-    }
+    bool isWaterPixel = (nativeTransmission.a < 0.5) || hasLodWater;
     float tMin = minOf(T);
     float lMax = maxOf(L);
-    if (tMin < 0.9999 || lMax > 0.0) {
-        hasWorldTranslucent = true;
-        bg = bg * T + L;
+    bool hasTranslucent = (tMin < 0.9999 || lMax > 0.0);
+    hasWorldTranslucent = hasTranslucent;
+
+    vec2 uv = (vec2(q) + 0.5) * texelSize();
+    vec3 unitViewRay = normalize(screenToView(vec3(uv, 0.5)));
+    vec3 worldDir = normalize(mat3(gbufferModelViewInverse) * unitViewRay);
+    #ifdef TERRAIN_FOG
+        float farDist = maxVolumetricFogDistance();
+    #else
+        float farDist = deepWaterDistance;
+    #endif
+    float frontDist = sceneSkyDepth(frontDepth) ? farDist : min(length(screenToSceneView(uv, frontDepth)), farDist);
+    float opaqueDist = sceneSkyDepth(opaqueDepth) ? farDist : min(length(screenToSceneView(uv, opaqueDepth)), farDist);
+
+    if (isEyeInWater == 1) {
+        if (maxOf(T) > 0.0) {
+            // Attenuate the opaque ray even behind glass, particles or entities.
+            // Water exit faces resolve both secondary rays and have zero remaining T.
+            float d = texelFetch(depthtex1, q, 0).r;
+            vec3 view;
+            bool hit = d < 0.999999;
+            if (hit) view = screenToView(vec3(uv, d));
+            #ifdef DISTANT_HORIZONS
+                else hit = distantViewAt(dhDepthTex1, q, view);
+            #endif
+            if (!hit) {
+                view = unitViewRay * deepWaterDistance;
+                bg = vec3(0.0);
+            } else if (isHand && !hasTranslucent) {
+                float vLen = length(view);
+                if (vLen > 0.5) view *= 0.5 / vLen;
+            }
+            immerseWaterLayer(view, vec3(0.0), bg);
+        }
+        if (hasTranslucent) {
+            bg = bg * T + L;
+        }
+        // Dedicated short-range underwater godrays (separate from air volumetric fog).
+        if (!isHand || hasTranslucent) {
+            bg += traceUnderwaterGodrays(gbufferModelViewInverse[3].xyz, worldDir, frontDist, q);
+        }
+    } else {
+        #ifdef TERRAIN_FOG
+            // Air behind non-water translucents (stained glass / particles), never inside water.
+            if (isEyeInWater == 0 && !isWaterPixel && hasTranslucent && !isHand && frontDist < opaqueDist - 0.05) {
+                applyVolumetricFog(bg, worldDir, frontDist, opaqueDist, q);
+            }
+        #endif
+        if (hasTranslucent) {
+            bg = bg * T + L;
+        }
+        #ifdef TERRAIN_FOG
+            // Full-res air volumetric fog stopping strictly at the front surface (water surface / terrain / glass).
+            if (isEyeInWater == 0 && (!isHand || hasTranslucent)) {
+                applyVolumetricFog(bg, worldDir, 0.0, frontDist, q);
+            }
+        #endif
+    }
+
+    if (hasTranslucent) {
         vec2 depth = texelFetch(colortex8, q, 0).rg;
         if (depth == vec2(0.0)) {
             transMask = clamp(1.0 - tMin, 0.25, 0.85);
@@ -138,16 +183,9 @@ void main() {
     ivec2 dRes = displayRes();
     ivec2 rawMaskOff = fsr3RawMaskTileOff(dRes);
 
-    float transMask = 0.0;
-    bool hasWorldTranslucent = false;
-    bool onlyLodWater;
-    vec3 currHdr = resolveSceneColor(px, transMask, hasWorldTranslucent, onlyLodWater);
-    float currLuma = fsr3RgbToLuma(currHdr);
-
     float centerDepth = texelFetch(depthtex1, px, 0).r;
     float centerDepth0 = worldFrontDepth(px);
     float opaqueTemporalDepth = fsr3SceneDepth(px, centerDepth, true);
-    bool isTranslucent = (centerDepth0 < opaqueTemporalDepth - 1e-7) || hasWorldTranslucent;
 
     bool centerHand = false;
     bool centerEntity = false;
@@ -161,6 +199,14 @@ void main() {
         readGBufferFlags(px, centerHand, centerEntity);
         readGBufferNormals(px, centerGeoN, centerShadeN);
     }
+
+    float transMask = 0.0;
+    bool hasWorldTranslucent = false;
+    bool onlyLodWater;
+    vec3 currHdr = resolveSceneColor(px, centerHand, centerDepth0, opaqueTemporalDepth,
+                                     transMask, hasWorldTranslucent, onlyLodWater);
+    float currLuma = fsr3RgbToLuma(currHdr);
+    bool isTranslucent = (centerDepth0 < opaqueTemporalDepth - 1e-7) || hasWorldTranslucent;
 
     if (centerHand && !isTranslucent) {
         imageStore(scratchImg, px, roundHalf(vec4(currHdr, -1.0)));
