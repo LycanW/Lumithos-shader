@@ -53,16 +53,16 @@ void main() {
 //   sparkling GGX sun glint, and screen-space refraction.
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
 // - Reflections: current-frame SSR when enabled, with voxel PT for off-screen geometry.
-#include "/lib/SpecularTrace.glsl"
+#include "/lib/TranslucentSSR.glsl"
 #include "/lib/Clouds.glsl"
 #include "/lib/MaterialMaps.glsl"
 #include "/lib/Water.glsl"
+#include "/lib/DistantDepth.glsl"
+#include "/lib/WaterFog.glsl"
 
 uniform sampler2D gtexture;
 uniform sampler2D normals;
 uniform sampler2D specular;
-uniform sampler2D prevGuideTex;
-layout(rgba16f) uniform readonly image2D colorimg0;
 
 in vec2  vTexCoord;
 in vec4  vColor;
@@ -84,113 +84,6 @@ layout(location = 1) out vec4 transmitOut;
 #ifndef TRANSLUCENT_ENTITY
 layout(location = 2) out vec4 refractOut;
 #endif
-
-// Current-frame SSR reads opaque depth and the lit scene after aerial perspective.
-// - Reconstructs the view-space surface normal from neighboring depth samples.
-// - Enforces front-to-back crossing + 6-step binary refinement + 3D plane distance + collinearity check;
-//   any miss falls back immediately to exact 3D voxel path-traced reflection!
-float traceTranslucentSSR(vec3 viewPos, vec3 viewR, float dither, out vec3 hitCol) {
-    hitCol = vec3(0.0);
-    float maxT = 2.0 * far;
-    if (viewR.z > 1e-5) maxT = min(maxT, (-near * 1.01 - viewPos.z) / viewR.z);
-    if (viewR.z < -1e-5) maxT = min(maxT, (-far - viewPos.z) / viewR.z);
-    if (maxT <= 0.1) return 0.0;
-
-    vec3 s0 = viewToScreen(viewPos);
-    if (any(lessThan(s0.xy, vec2(0.0))) || any(greaterThanEqual(s0.xy, vec2(1.0)))) return 0.0;
-    vec3 s1 = viewToScreen(viewPos + viewR * maxT);
-    vec3 delta = s1 - s0;
-    vec2 toEdge = mix(s0.xy, 1.0 - s0.xy, greaterThan(delta.xy, vec2(0.0)));
-    vec2 edgeT = toEdge / max(abs(delta.xy), vec2(1e-8));
-    delta *= min(1.0, min(edgeT.x, edgeT.y));
-
-    const int STEPS = 28;
-    vec3 stepV = delta / float(STEPS);
-    vec2 res = screenSize();
-    ivec2 maxPx = ivec2(res) - 1;
-    vec3 prevP = s0;
-    float prevRayZ = -viewPos.z;
-
-    for (int i = 0; i < STEPS; ++i) {
-        float stepIndex = (i == STEPS - 1) ? float(STEPS) : float(i) + 0.5 + 0.5 * dither;
-        vec3 p = s0 + stepV * stepIndex;
-        if (any(lessThan(p.xy, vec2(0.0))) || any(greaterThanEqual(p.xy, vec2(1.0))) || p.z <= 0.0 || p.z >= 1.0) return 0.0;
-        ivec2 px = clamp(ivec2(p.xy * res), ivec2(0), maxPx);
-        float sd = texelFetch(depthtex1, px, 0).r;
-        float rayZ = linearizeDepth(p.z);
-        if (sd >= 0.999999 || p.z <= sd) { prevP = p; prevRayZ = rayZ; continue; }
-
-        // Skip ultra-near first-person hand depth slab without needing G-buffer integer samplers.
-        if (sd < 0.56) { prevP = p; prevRayZ = rayZ; continue; }
-
-        float sceneZ = linearizeDepth(sd);
-        float stepDZ = rayZ - prevRayZ;
-        float diffZ0 = rayZ - sceneZ;
-        // Step-bracket crossing test only (zero artificial surface thickness!).
-        float stepBracket = max(0.10, abs(stepDZ) * 1.15);
-
-        if (prevRayZ <= sceneZ + 0.03 && diffZ0 > 0.0 && diffZ0 < stepBracket) {
-            vec3 a = prevP;
-            vec3 b = p;
-            for (int k = 0; k < 6; ++k) {
-                vec3 m = 0.5 * (a + b);
-                ivec2 mpx = clamp(ivec2(m.xy * res), ivec2(0), maxPx);
-                float md = texelFetch(depthtex1, mpx, 0).r;
-                if (md < 0.999999 && m.z > md) b = m; else a = m;
-            }
-            ivec2 bpx = clamp(ivec2(b.xy * res), ivec2(0), maxPx);
-            float bd = texelFetch(depthtex1, bpx, 0).r;
-            if (bd >= 0.56 && bd < 0.999999) {
-                vec3 bRayView = screenToView(b);
-                vec3 bHitView = screenToView(vec3(b.xy, bd));
-
-                // Reconstruct local 3D surface normal from neighboring depthtex1 taps (zero G-buffer dependency).
-                ivec2 rxPx = clamp(bpx + ivec2(bpx.x < maxPx.x ? 1 : -1, 0), ivec2(0), maxPx);
-                ivec2 ryPx = clamp(bpx + ivec2(0, bpx.y < maxPx.y ? 1 : -1), ivec2(0), maxPx);
-                float dX = texelFetch(depthtex1, rxPx, 0).r;
-                float dY = texelFetch(depthtex1, ryPx, 0).r;
-                vec3 vX = screenToView(vec3((vec2(rxPx) + 0.5) * texelSize(), dX));
-                vec3 vY = screenToView(vec3((vec2(ryPx) + 0.5) * texelSize(), dY));
-                vec3 rawN = cross(vX - bHitView, vY - bHitView);
-                float nLen = length(rawN);
-                vec3 hitViewN = (nLen > 1e-6) ? (rawN / nLen) : normalize(-bHitView);
-                if (dot(hitViewN, -bHitView) < 0.0) hitViewN = -hitViewN;
-
-                if (dot(hitViewN, viewR) < -0.02) {
-                    float planeDist = abs(dot(bRayView - bHitView, hitViewN));
-                    float planeTol  = max(0.025, 0.006 * (-bHitView.z));
-                    if (planeDist <= planeTol) {
-                        vec3 toHit = bHitView - viewPos;
-                        float d = length(toHit);
-                        if (d > 0.08 && dot(toHit / max(d, 1e-5), viewR) > 0.985) {
-                            // The opaque resolve has already published the reflection class in this frame's guide.
-                            vec4 guide = texelFetch(prevGuideTex, bpx + prevGuideOffset(frameCounter), 0);
-                            #if SPECULAR_BOUNCES > 1
-                                bool needsDirectionalTrace = guide.z < SPECULAR_ROUGH_CUTOFF || (uint(guide.x) & 65536u) != 0u;
-                            #else
-                                bool needsDirectionalTrace = usesMirrorDirection(guide.z);
-                            #endif
-                            if (guide.w > 0.0 && needsDirectionalTrace) {
-                                vec3 hitWorld = viewToWorld(bHitView - hitViewN * 0.004);
-                                if (hasReflectionVoxel(ivec3(floor(worldToVoxelPos(hitWorld))))) return 0.0;
-                            }
-                            // colortex5 marks opaque emitters whose emission is baked into the lit scene.
-                            if (beyondEmitterRange(d) && texelFetch(colortex5, bpx, 0).a > 0.0) return 0.0;
-                            hitCol = max(imageLoad(colorimg0, bpx).rgb, vec3(0.0));
-                            vec2 edge = min(b.xy, 1.0 - b.xy);
-                            if (!any(isnan(hitCol)) && !any(isinf(hitCol))) {
-                                return smoothstep(0.0, 0.03, min(edge.x, edge.y));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        prevP = p;
-        prevRayZ = rayZ;
-    }
-    return 0.0;
-}
 
 float screenEdgeFade(vec2 uv) {
     vec2 edge = min(uv, 1.0 - uv);
@@ -273,6 +166,15 @@ void main() {
         vec3 opaqueView = screenToView(vec3(uv, opaqueDepth));
         thickness = max(distance(opaqueView, viewPos), 0.0);
     }
+    #ifdef DISTANT_HORIZONS
+        else {
+            vec3 lodView;
+            if (distantViewAt(dhDepthTex1, fragPx, lodView)) {
+                if (viewPos.z < lodView.z) discard;
+                thickness = max(length(lodView) - camDist, 0.0);
+            }
+        }
+    #endif
 
     // ---- Material parameters ----
     bool viewFromInside = isWater && (isEyeInWater == 1);
@@ -343,15 +245,7 @@ void main() {
     vec3 sunSpec = vec3(0.0);
     float NdotL = dot(N, lightDir);
     if (!viewFromInside && NdotL > 0.0 && dot(geoN, lightDir) > 0.0 && maxOf(sunVis) > 0.0) {
-        vec3 H = normalize(lightDir + V);
-        float NdotH = saturate(dot(N, H));
-        float alpha = max(roughness * roughness, isWater ? 0.0008 : 0.002);
-        float a2 = alpha * alpha;
-        float dDenom = NdotH * NdotH * (a2 - 1.0) + 1.0;
-        float D = min(a2 / max(PI * dDenom * dDenom, 1e-6), isWater ? 4000.0 : 2000.0);
-        float Vis = visSmithGGX(max(NdotV, 1e-4), NdotL, alpha);
-        vec3 F = fresnelSchlick(F0, saturate(dot(V, H)));
-        sunSpec = directCol * sunVis * (F * D * Vis * NdotL);
+        sunSpec = directCol * sunVis * translucentSunGlint(N, V, lightDir, F0, roughness, isWater);
     }
 
     vec3 L = vec3(0.0);
@@ -413,11 +307,21 @@ void main() {
         vec3 apTrans, apInscatter;
         evalAerialPerspective(vWorldPos, -V, vSkyLight, apTrans, apInscatter);
         L = L * apTrans + apInscatter * (1.0 - T);
+        #if defined(TERRAIN_FOG) && DEBUG_VIEW == 0
+            vec4 fog = translucentTerrainFog(isWater, -V, viewPos, camDist);
+            L = L * fog.a + fog.rgb * (1.0 - T);
+        #endif
     }
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
 
     radianceOut = vec4(L, saturate(1.0 - luma(T)));
-    transmitOut = vec4(T, 1.0);
+    // Multiplication preserves the water claim through glass, rain and particles.
+    // At resolve this pixel can then choose just one representation of the fluid.
+    #ifdef DISTANT_HORIZONS
+        transmitOut = vec4(T, isWater ? 0.0 : 1.0);
+    #else
+        transmitOut = vec4(T, 1.0);
+    #endif
     #ifndef TRANSLUCENT_ENTITY
         // Split depth so a half-float target can still distinguish distant surfaces.
         float scaledDepth = max(gl_FragCoord.z, 1e-7) * 2048.0;

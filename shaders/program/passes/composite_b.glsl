@@ -49,7 +49,7 @@ float computeDisocclusions(vec2 uv, vec2 mv, float currentDepthViewSpace, ivec2 
         float w = weights[i];
         if (w > FSR3_RECON_DEPTH_BILINEAR_THRESH) {
             float prevRawDepth = fsr3DecodeDepth(fsr3ReconDepth.depthEnc[fsr3ReconDepthIndex(samplePos, rRes)]);
-            float prevNearestDepthViewSpace = linearizeDepth(prevRawDepth);
+            float prevNearestDepthViewSpace = sceneViewDepth(prevRawDepth);
             float fDepthDifference = currentDepthViewSpace - prevNearestDepthViewSpace;
 
             bPotentialDisocclusion = bPotentialDisocclusion && (fDepthDifference > FSR3_FP32_MIN);
@@ -79,8 +79,8 @@ float computeMotionDivergence(vec2 uv, vec2 mv, float currentDepthSample, ivec2 
     float currVelocity = fsr3Get4KVelocity(mv);
     if (currVelocity <= FSR3_FP32_MIN) return 0.0;
 
-    float nucleusDepthInMeters = linearizeDepth(reprojDepth);
-    float currentDepthInMeters = linearizeDepth(currentDepthSample);
+    float nucleusDepthInMeters = sceneViewDepth(reprojDepth);
+    float currentDepthInMeters = sceneViewDepth(currentDepthSample);
 
     float fDistanceFactor = fsr3MinDividedByMax(nucleusDepthInMeters, currentDepthInMeters);
     float fVelocityFactor = saturate(currVelocity / 10.0);
@@ -183,7 +183,7 @@ void main() {
     float dilatedDepth = mvAndDepth.b;
     vec4 rawMasks = texelFetch(scratchTex, px + rawMaskOff, 0);
 
-    float fDisocclusion = computeDisocclusions(uv, mv, linearizeDepth(dilatedDepth), rRes);
+    float fDisocclusion = computeDisocclusions(uv, mv, sceneViewDepth(dilatedDepth), rRes);
     fDisocclusion = max(fDisocclusion, rawMasks.a); // Include prev-hand & entity-reflection pose invalidation.
 
     // Official AMD FSR 3.1.4 3x3 DilateReactiveMasks.

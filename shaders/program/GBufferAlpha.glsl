@@ -20,6 +20,8 @@ void main() {
 #endif
 
 #ifdef FSH
+#include "/lib/TerrainFog.glsl"
+#include "/lib/DistantDepth.glsl"
 uniform sampler2D gtexture;
 uniform sampler2D lightmap;
 
@@ -41,6 +43,12 @@ void main() {
     float coverage = saturate(tex.a);
     if (coverage <= 1.0 / 255.0) discard;
 
+    #if defined(DISTANT_HORIZONS) && !defined(TRANSLUCENT_HAND)
+        ivec2 px = ivec2(gl_FragCoord.xy);
+        vec3 lodView;
+        if (texelFetch(depthtex1, px, 0).r >= 0.999999 && distantViewAt(dhDepthTex1, px, lodView)
+            && linearizeDepth(gl_FragCoord.z) > -lodView.z) discard;
+    #endif
     vec3 albedo = srgbToLinear(saturate(tex.rgb));
     vec3 lighting = srgbToLinear(texture(lightmap, clamp(vLightmap, vec2(0.03125), vec2(0.96875))).rgb);
     #ifdef TRANSLUCENT_HAND
@@ -49,7 +57,13 @@ void main() {
         radianceOut = vec4(albedo * lighting * diffuseOpacity, 1.0 - luma(T));
         transmitOut = vec4(T, 1.0);
     #else
-        radianceOut = vec4(albedo * lighting * coverage, coverage);
+        vec3 radiance = albedo * lighting;
+        #if defined(TERRAIN_FOG) && DEBUG_VIEW == 0
+            vec3 view = screenToView(vec3(gl_FragCoord.xy * texelSize(), gl_FragCoord.z));
+            vec4 fog = traceTerrainFog(normalize(mat3(gbufferModelViewInverse) * view), length(view), 0.5, 12);
+            radiance = radiance * fog.a + fog.rgb;
+        #endif
+        radianceOut = vec4(radiance * coverage, coverage);
         transmitOut = vec4(vec3(1.0 - coverage), 1.0);
     #endif
 }

@@ -1,7 +1,7 @@
 #ifndef LIB_RASTER_LIGHTING_GLSL
 #define LIB_RASTER_LIGHTING_GLSL
 
-#include "/lib/Resources.glsl"
+#include "/lib/DistantDepth.glsl"
 
 uniform sampler2D handSkyIrradianceTex;
 
@@ -86,10 +86,16 @@ float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterN
                 float offset = max(1.0, u * u * radiusPx);
                 ivec2 q = px + ivec2(round(float(side) * screenAxis * offset));
                 if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, res))) break;
-                float depth = texelFetch(depthtex1, q, 0).r;
-                if (depth >= 0.999999) continue;
-                vec2 ndc = (vec2(q) + 0.5) * (2.0 / vec2(res)) - 1.0 - jitterNdc;
-                vec3 delta = fastScreenToViewNdc(ndc, depth) - viewPos;
+                vec3 samplePos;
+                #ifdef DISTANT_HORIZONS
+                    if (!opaqueSceneView(q, samplePos)) continue;
+                #else
+                    float depth = texelFetch(depthtex1, q, 0).r;
+                    if (depth >= 0.999999) continue;
+                    vec2 ndc = (vec2(q) + 0.5) * (2.0 / vec2(res)) - 1.0 - jitterNdc;
+                    samplePos = fastScreenToViewNdc(ndc, depth);
+                #endif
+                vec3 delta = samplePos - viewPos;
                 float distanceToTap = length(delta);
                 if (distanceToTap >= radius || dot(delta, normal) <= 0.02) continue;
                 if ((texelFetch(colortex1, q, 0).g & (1u << 24u)) != 0u) continue;

@@ -6,12 +6,24 @@
 #include "/lib/RadianceCache.glsl"
 #include "/lib/Water.glsl"
 #include "/lib/RasterLighting.glsl"
+#include "/lib/DistantBlockLight.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(rgba16f) uniform writeonly image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
 layout(rgba32f) uniform writeonly image2D prevGuideImg;
+
+#ifdef DISTANT_HORIZONS
+layout(rgba16f) uniform writeonly image2D colorimg3;
+layout(rgba16f) uniform writeonly image2D colorimg4;
+
+// After lighting, these same pixels can store LOD water. Mirrors still need 4.a.
+void prepareDistantWater(ivec2 px, float specularDistance) {
+    imageStore(colorimg3, px, vec4(0.0));
+    imageStore(colorimg4, px, vec4(1.0, 1.0, 1.0, specularDistance));
+}
+#endif
 
 uniform ivec2 eyeBrightness;
 uniform ivec2 eyeBrightnessSmooth;
@@ -234,10 +246,16 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
         if (any(lessThan(sampleUV, vec2(0.001))) || any(greaterThanEqual(sampleUV, vec2(0.999)))) break;
 
         ivec2 q = ivec2(sampleUV * res);
-        float sd = texelFetch(depthtex1, q, 0).r;
-        if (sd >= 0.999999) continue;
-
-        float sampleViewZ = linearizeDepth(sd);
+        float sampleViewZ;
+        #ifdef DISTANT_HORIZONS
+            vec3 sampledView;
+            if (!opaqueSceneView(q, sampledView)) continue;
+            sampleViewZ = -sampledView.z;
+        #else
+            float sd = texelFetch(depthtex1, q, 0).r;
+            if (sd >= 0.999999) continue;
+            sampleViewZ = linearizeDepth(sd);
+        #endif
         float depthDiff = sampleClip.z - sampleViewZ;
         if (depthDiff > 0.0) {
             uint w1 = texelFetch(colortex1, q, 0).g;
@@ -267,8 +285,12 @@ void main() {
 
     vec2 uv = (vec2(px) + 0.5) * texelSize();
     float depth = texelFetch(depthtex1, px, 0).r;
-
-    if (depth >= 0.999999) {
+    vec3 viewPos;
+    bool distant = false;
+    #ifdef DISTANT_HORIZONS
+        if (depth >= 0.999999) distant = distantViewAt(dhDepthTex0, px, viewPos);
+    #endif
+    if (depth >= 0.999999 && !distant) {
         vec3 skyDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
         #if defined(VOLUMETRIC_CLOUDS) && DEBUG_VIEW == 0
             // The active cloud renderer composites against the primary depth.
@@ -281,6 +303,9 @@ void main() {
         imageStore(colorimg0, px, vec4(sky, 1.0));
         imageStore(colorimg5, px, vec4(sky, 1.0));
         imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), vec4(0.0));
+        #ifdef DISTANT_HORIZONS
+            prepareDistantWater(px, 0.0);
+        #endif
         return;
     }
 
@@ -293,20 +318,27 @@ void main() {
                      * vec2(greaterThan(eyeBrightness, ivec2(0)));
     }
     // gbuffers_hand does NOT apply TAA jitter, so never subtract taaJitter when unprojecting hand pixels!
-    vec3 viewPos;
     if (mat.isHand) {
         vec4 vp = gbufferProjectionInverse * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
         viewPos = vp.xyz / vp.w;
-    } else {
+    } else if (!distant) {
         viewPos = screenToView(vec3(uv, depth));
     }
     vec3 worldPos = viewToWorld(viewPos);
+    #if defined(DISTANT_HORIZONS) && defined(TERRAIN_FOG)
+        if (distant && ((px.x | px.y) & 3) == 0 && !mat.isFoliage && mat.geoNormal.y > 0.75 && mat.skyLight > 0.45)
+            captureFogGround(worldPos, true);
+    #endif
     vec3 viewDir  = normalize(mat3(gbufferModelViewInverse) * (-viewPos));
     vec2 rasterWeights = mat.isHand ? vec2(0.0) : rasterDiffuseWeights(worldPos);
+    if (distant) rasterWeights = vec2(1.0);
     vec2 jitterNdc = currentTaaJitterNdc();
     vec2 lightmap = vec2(mat.blockLight, mat.skyLight);
     if (rasterWeights.x > 0.0)
         lightmap = rasterFaceLightmap(mat, worldPos, viewPos, res, jitterNdc);
+    #ifdef DISTANT_HORIZONS
+        if (distant) lightmap.x = distantBlockLightAt(worldPos, mat.geoNormal, lightmap.x);
+    #endif
     float skyLight = mat.isHand ? handLightmap.y : mix(mat.skyLight, lightmap.y, rasterWeights.x);
     vec3 diffuseNormal = mat.shadeNormal;
 
@@ -357,11 +389,13 @@ void main() {
         if (!mat.isHand && (shadowCoverage < 0.99 || maxOf(smVis) > 0.01)) {
             vec3 viewGeoN = normalize(mat3(gbufferModelView) * mat.geoNormal);
             vec3 viewLightDir = normalize(mat3(gbufferModelView) * lightDir);
-            ssSun = traceSunScreenSpaceShadow(viewPos, viewGeoN, viewLightDir, shadowCoverage, mat.isHand, mat.isFoliage, shNoise.y);
+            // The shadow map contains vanilla casters only. A LOD receiver
+            // inside its footprint still needs the longer terrain-depth trace.
+            ssSun = traceSunScreenSpaceShadow(viewPos, viewGeoN, viewLightDir, distant ? 0.0 : shadowCoverage, mat.isHand, mat.isFoliage, shNoise.y);
         }
 
         vec3 distantVis = vec3(distantSky * ssSun);
-        vec3 nearVis    = smVis * ssSun;
+        vec3 nearVis    = smVis * ssSun * (distant ? distantSky : 1.0);
         shadowVis = mix(distantVis, nearVis, shadowCoverage) * geoHorizon;
 
         #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
@@ -437,7 +471,11 @@ void main() {
             diffuseGI += rasterWeights.y * rasterBlockLighting(lightmap.x);
         }
     }
-    vec3 specularGI = max(texelFetch(colortex4, px, 0).rgb, vec3(0.0));
+    vec4 specularSample = distant ? vec4(diffuseGI, 0.0) : texelFetch(colortex4, px, 0);
+    vec3 specularGI = max(specularSample.rgb, vec3(0.0));
+    #ifdef DISTANT_HORIZONS
+        prepareDistantWater(px, specularSample.a);
+    #endif
     vec3 emissive   = (mat.emission > 0.0) ? (mat.albedo * (mat.emission * EMISSIVE_SCALE)) : vec3(0.0);
 
     // Apply the preintegrated BRDF strength to the filtered reflection lighting.

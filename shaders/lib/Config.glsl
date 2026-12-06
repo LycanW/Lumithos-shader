@@ -83,6 +83,7 @@
 #define WATER_CAUSTICS
 #define WAVE_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 //#define AERIAL_PERSPECTIVE
+#define TERRAIN_FOG
 #define FOG_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0]
 #define STAR_INTENSITY 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define VOLUMETRIC_CLOUDS
@@ -95,6 +96,7 @@
 // Keep the settings shared, but never run the Overworld cloud renderer in a
 // dimension without its atmosphere. The shadow pass still captures geometry.
 #ifndef LUMITHOS_OVERWORLD
+    #undef TERRAIN_FOG
     #undef VOLUMETRIC_CLOUDS
     #undef CLOUD_SHADOWS
 #endif
@@ -125,11 +127,11 @@ const bool  shadowcolor0Nearest = true;
     const int colortex0Format = RGBA16F;  // lit scene / final
     const int colortex1Format = RG32UI;   // G-Buffer 0: albedoRGB8+sky8, pbr+flags+sss+ao
     const int colortex2Format = RG32UI;   // Packed normals; lightmap, vertex AO and grid face flag
-    const int colortex3Format = RGBA16F;  // Diffuse GI (raw -> denoised)
-    const int colortex4Format = RGBA16F;  // Specular GI (raw -> denoised)
+    const int colortex3Format = RGBA16F;  // Diffuse GI, then LOD water radiance
+    const int colortex4Format = RGBA16F;  // Specular GI, then LOD water transmission (alpha retains mirror hit distance)
     const int colortex5Format = RGBA16F;  // Previous frame lit color (for SSRT/SSR reuse)
     const int colortex6Format = RGBA16F;  // Translucent in-scattered + reflected radiance (rgb), layer opacity (a)
-    const int colortex7Format = RGBA16F;  // Translucent per-channel transmittance (multiplicative, clear = 1)
+    const int colortex7Format = RGBA16F;  // Transmittance (RGB); zero alpha where native water survived with DH
     const int colortex8Format = RGBA16F;  // World translucent refraction offset and depth
     const int colortex9Format = RGBA16F;  // First-person translucent radiance and coverage
     const int colortex10Format = RGBA16F; // 128x64 cloud reflection dome

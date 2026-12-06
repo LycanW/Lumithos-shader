@@ -6,6 +6,27 @@
 
 #include "/lib/Reprojection.glsl"
 #include "/lib/Camera.glsl"
+#include "/lib/DistantDepth.glsl"
+
+float fsr3SceneDepth(ivec2 px, float nativeDepth, bool opaqueOnly) {
+    #ifdef DISTANT_HORIZONS
+        bool native = nativeDepth < 0.999999;
+        float z = native ? linearizeDepth(nativeDepth) : 0.0;
+        if (opaqueOnly && native) return extendedDepth(z);
+        vec3 lodView;
+        bool hasLod = opaqueOnly ? distantViewAt(dhDepthTex1, px, lodView) : distantViewAt(dhDepthTex0, px, lodView);
+        if (hasLod && (!native || -lodView.z < z)) {
+            // Native opaque fragments own overlap pixels. Only a visible LOD
+            // translucent in front of them can supply a nearer motion depth.
+            vec3 lodOpaque;
+            if (!native || !distantViewAt(dhDepthTex1, px, lodOpaque) || lodView.z > lodOpaque.z)
+                z = -lodView.z;
+        }
+        return z > 0.0 ? extendedDepth(z) : 1.0;
+    #else
+        return nativeDepth;
+    #endif
+}
 
 // ---- Official AMD FSR 3.1.4 Constants ----
 const float FSR3_FP16_MIN                    = 6.10e-05;

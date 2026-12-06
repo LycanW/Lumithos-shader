@@ -111,12 +111,14 @@ vec3 evalWaterParallax(vec3 absPos, vec3 viewDirWorld, float NdotU, float noise,
 vec3 evalWaterNormal(vec3 absPos, vec3 geoN, float camDist) {
     if (abs(geoN.y) < 0.5) return geoN;
     const float eps = 0.09;
-    float h0 = evalWaterHeight(absPos, true, true);
-    float hx = evalWaterHeight(absPos + vec3(eps, 0.0, 0.0), true, true);
-    float hz = evalWaterHeight(absPos + vec3(0.0, 0.0, eps), true, true);
+    vec3 h;
+    for (int i = 0; i < 3; ++i) {
+        vec3 offset = vec3(i == 1 ? eps : 0.0, 0.0, i == 2 ? eps : 0.0);
+        h[i] = evalWaterHeight(absPos + offset, true, true);
+    }
 
     float strength = 2.6 * float(WAVE_STRENGTH);
-    vec3 n = normalize(vec3((h0 - hx) * strength, 1.0, (h0 - hz) * strength));
+    vec3 n = normalize(vec3((h.x - h.y) * strength, 1.0, (h.x - h.z) * strength));
     // Smoothly attenuate high-frequency ripples at far grazing distances to prevent shimmering.
     float distFade = smoothstep(28.0, 128.0, camDist);
     return sign(geoN.y) * normalize(mix(n, vec3(0.0, 1.0, 0.0), distFade * 0.85));
@@ -143,6 +145,19 @@ float evalSnellInternalFresnel(float NdotV) {
     float rs = (WATER_IOR * NdotV - cosT) / max(WATER_IOR * NdotV + cosT, 1e-5);
     float rp = (NdotV - WATER_IOR * cosT) / max(NdotV + WATER_IOR * cosT, 1e-5);
     return saturate(0.5 * (rs * rs + rp * rp));
+}
+
+// Height-correlated GGX for sun or moon glints on native and LOD surfaces.
+vec3 translucentSunGlint(vec3 N, vec3 V, vec3 lightDir, vec3 F0, float roughness, bool water) {
+    float NdotL = max(dot(N, lightDir), 0.0);
+    vec3 H = normalize(lightDir + V);
+    float NdotH = saturate(dot(N, H));
+    float alpha = max(roughness * roughness, water ? 0.0008 : 0.002);
+    float a2 = alpha * alpha;
+    float denominator = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = min(a2 / max(PI * denominator * denominator, 1e-6), water ? 4000.0 : 2000.0);
+    float visibility = visSmithGGX(max(dot(N, V), 1e-4), NdotL, alpha);
+    return fresnelSchlick(F0, saturate(dot(V, H))) * (D * visibility * NdotL);
 }
 
 // Horizontal travel to the receiver plane for light entering the very same

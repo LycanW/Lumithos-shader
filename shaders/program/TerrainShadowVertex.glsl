@@ -5,6 +5,7 @@
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/SceneGeo.glsl"
 #include "/lib/ShadowVertex.glsl"
+#include "/lib/TerrainGrid.glsl"
 
 uniform sampler2D gtexture;
 uniform int renderStage;
@@ -45,6 +46,11 @@ void main() {
     uint last = quad | ((lane + 2u) & 3u);
     vec3 p1 = subgroupShuffle(p0, next);
     vec3 p2 = subgroupShuffle(p0, last);
+    #ifdef TERRAIN_FOG
+        if ((lane & 3u) == 0u && gl_Normal.y > 0.75 && sky > 0.45 &&
+            (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID || gIsWater != 0) && material != 10002)
+            captureFogGround(voxelToWorldPos((p0 + p2) * 0.5), false);
+    #endif
     vec3 lo, hi;
     bool owner = (lane & 1u) == 0u;
     bool overlaps = triangleOverlapsVoxelGrid(p0, p1, p2, lo, hi);

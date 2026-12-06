@@ -5,6 +5,7 @@
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/Resources.glsl"
 #include "/lib/RenderScale.glsl"
+#include "/lib/TerrainGrid.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160
@@ -13,6 +14,17 @@ void main() {
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
     uint slot = voxelLinearIndex(v);
+    #ifdef DISTANT_HORIZONS
+        if (slot < lodLightSlots) LOD_LIGHT_SAMPLE(slot) = 0;
+        if (slot < lodRegionWords) LOD_LIGHT_REGION(slot) = 0;
+    #endif
+    #ifdef TERRAIN_FOG
+        if (slot < uint(fogCellCount)) FOG_HEIGHT(slot) = fogMissing;
+        if (slot == 0u) {
+            FOG_BOTTOM = -fogMissing;
+            FOG_TOP = fogMissing;
+        }
+    #endif
 
     if (v == ivec3(0)) {
         updateRenderDispatch();

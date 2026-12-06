@@ -26,11 +26,21 @@ layout(rgba32f) uniform writeonly image2D lightGuideImg;
 
 float worldFrontDepth(ivec2 px) {
     float depth = texelFetch(depthtex0, px, 0).r;
-    if (texelFetch(colortex9, px, 0).a <= 0.0) return depth;
-    vec2 worldDepth = texelFetch(colortex8, px, 0).ba;
-    float opaqueDepth = texelFetch(depthtex1, px, 0).r;
-    if (worldDepth == vec2(0.0)) return opaqueDepth;
-    return min(opaqueDepth, (worldDepth.x + worldDepth.y) * (1.0 / 2048.0));
+    bool handOverlay = texelFetch(colortex9, px, 0).a > 0.0;
+    #ifdef DISTANT_HORIZONS
+        bool nativeWater = texelFetch(colortex7, px, 0).a < 0.5;
+    #else
+        const bool nativeWater = false;
+    #endif
+    if (handOverlay || nativeWater) {
+        vec2 worldDepth = texelFetch(colortex8, px, 0).ba;
+        if (handOverlay) depth = texelFetch(depthtex1, px, 0).r;
+        if (worldDepth != vec2(0.0)) depth = min(depth, (worldDepth.x + worldDepth.y) * (1.0 / 2048.0));
+    }
+    #ifdef DISTANT_HORIZONS
+        if (nativeWater && depth < 0.999999) return extendedDepth(linearizeDepth(depth));
+    #endif
+    return fsr3SceneDepth(px, depth, false);
 }
 
 vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, vec3 uwSkyUp,
@@ -39,8 +49,17 @@ vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, ve
     hasWorldTranslucent = false;
     vec3 bg = texelFetch(colortex0, q, 0).rgb;
     #if DEBUG_VIEW == 0
-    vec3 T = texelFetch(colortex7, q, 0).rgb;
+    vec4 nativeTransmission = texelFetch(colortex7, q, 0);
+    vec3 T = nativeTransmission.rgb;
     vec3 L = texelFetch(colortex6, q, 0).rgb;
+    #ifdef DISTANT_HORIZONS
+        // DH draws before native translucency. A surviving native water fragment
+        // owns this pixel; otherwise composite the LOD water behind foreground layers.
+        if (nativeTransmission.a >= 0.5) {
+            L += T * texelFetch(colortex3, q, 0).rgb;
+            T *= texelFetch(colortex4, q, 0).rgb;
+        }
+    #endif
     float tMin = minOf(T);
     float lMax = maxOf(L);
     if (tMin < 0.9999 || lMax > 0.0) {
@@ -52,7 +71,7 @@ vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, ve
         if (hasRefract) {
             ivec2 rq = clamp(q + ivec2(round(off * vec2(res))), ivec2(0), res - 1);
             float surfDepth = worldFrontDepth(q);
-            if (texelFetch(depthtex1, rq, 0).r > surfDepth && texelFetch(colortex7, rq, 0).r < 0.9999) {
+            if (fsr3SceneDepth(rq, texelFetch(depthtex1, rq, 0).r, true) > surfDepth && texelFetch(colortex7, rq, 0).r < 0.9999) {
                 bg = texelFetch(colortex0, rq, 0).rgb;
             }
         }
@@ -68,13 +87,18 @@ vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, ve
         float d1 = texelFetch(depthtex1, q, 0).r;
         vec3 worldDir;
         float waterDist;
-        if (d1 >= 0.999999) {
-            worldDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(qUV, 1.0)));
-            waterDist = 48.0;
-        } else {
-            vec3 vp = screenToView(vec3(qUV, d1));
+        vec3 vp;
+        bool hit = d1 < 0.999999;
+        if (hit) vp = screenToView(vec3(qUV, d1));
+        #ifdef DISTANT_HORIZONS
+            else hit = distantViewAt(dhDepthTex1, q, vp);
+        #endif
+        if (hit) {
             waterDist = length(vp);
             worldDir = normalize(mat3(gbufferModelViewInverse) * vp);
+        } else {
+            worldDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(qUV, 1.0)));
+            waterDist = 48.0;
         }
         vec3 Tvol, inscatter;
         float localSky = saturate(float(eyeBrightnessSmooth.y) / 240.0);
@@ -90,7 +114,7 @@ vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, ve
 
 // Official AMD FSR 3.1.4 ReconstructPrevDepth (ffx_fsr3upscaler_prepare_inputs.h).
 void reconstructPrevDepth(ivec2 px, ivec2 rRes, float nearestDepth, vec2 mv) {
-    float nearestDepthInMeters = min(linearizeDepth(nearestDepth), FSR3_FP16_MAX);
+    float nearestDepthInMeters = min(sceneViewDepth(nearestDepth), FSR3_FP16_MAX);
     float reconMvThresh = fsr3ReconDepthMvPxThreshold(nearestDepthInMeters);
 
     mv *= float(fsr3Get4KVelocity(mv) > reconMvThresh);
@@ -141,7 +165,8 @@ void main() {
 
     float centerDepth = texelFetch(depthtex1, px, 0).r;
     float centerDepth0 = worldFrontDepth(px);
-    bool isTranslucent = (centerDepth0 < centerDepth - 1e-7) || hasWorldTranslucent;
+    float opaqueTemporalDepth = fsr3SceneDepth(px, centerDepth, true);
+    bool isTranslucent = (centerDepth0 < opaqueTemporalDepth - 1e-7) || hasWorldTranslucent;
 
     bool centerHand = false;
     bool centerEntity = false;
@@ -203,7 +228,7 @@ void main() {
     vec2 mv = vec2(0.0);
     bool validMotion = false;
 
-    if (nearestDepth >= 0.999999) {
+    if (sceneSkyDepth(nearestDepth)) {
         vec3 skyDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
         vec4 currClip = gbufferProjection * vec4(mat3(gbufferModelView) * skyDir, 1.0);
         vec4 prevClip = gbufferPreviousProjection * vec4(mat3(gbufferPreviousModelView) * skyDir, 1.0);
@@ -214,11 +239,11 @@ void main() {
             validMotion = true;
         }
     } else {
-        vec3 reprojTarget = viewToWorld(screenToView(vec3(nearestUV, nearestDepth)));
+        vec3 reprojTarget = viewToWorld(screenToSceneView(nearestUV, nearestDepth));
         vec2 refUV = nearestUV;
 
         // Metal-only planar mirror virtual reflection reprojection.
-        if (!isTranslucent && !centerEntity && centerDepth < 0.999999 && abs(centerDepth - nearestDepth) < 0.002
+        if (!isTranslucent && !centerEntity && centerDepth < 0.999999 && abs(opaqueTemporalDepth - nearestDepth) < 0.002
             && centerRough < 0.08 && dot(centerShadeN, centerGeoN) > 0.998 && isLabPBRMetal(centerF0)) {
             vec3 centerView = screenToView(vec3(uv, centerDepth));
             vec3 centerWorld = viewToWorld(centerView);
@@ -256,7 +281,7 @@ void main() {
         #endif
     }
 
-    float farthestDepthInMeters = min(linearizeDepth(farthestDepth), FSR3_FP16_MAX);
+    float farthestDepthInMeters = min(sceneViewDepth(farthestDepth), FSR3_FP16_MAX);
     float reactiveMask = 0.0;
     float transCompMask = max(transMask, centerEntity ? 0.65 : 0.0);
 
