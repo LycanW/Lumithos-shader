@@ -366,22 +366,31 @@ vec4 scSampleSurfaceLod(vec3 worldPos, vec3 normal, uint faceIdx, uint lod) {
 }
 
 vec3 queryRadianceCacheSmooth(vec3 worldPos, vec3 normal) {
-    uint lod = scSelectLod(worldPos);
+    uint firstLod = scSelectLod(worldPos);
+    uint lastLod = firstLod;
     uint face = scNormalToFace(normal);
-    vec4 fine = scSampleSurfaceLod(worldPos, normal, face, lod);
-    vec3 radiance = fine.w > 0.0 ? fine.rgb / fine.w : vec3(0.0);
-    if (lod == 3u) return radiance;
+    float blend = 0.0;
+    if (firstLod < 3u) {
+        float start = scLodBoundary[firstLod] - 2.0 * scCellSize(firstLod + 1u);
+        float d2 = dot(worldPos, worldPos);
+        if (d2 > start * start) {
+            lastLod += 1u;
+            blend = smoothstep(start * start, scLodBoundarySq[firstLod], d2);
+        }
+    }
 
-    // Warm the next level over two of its cell widths before the handoff.
-    float start = scLodBoundary[lod] - 2.0 * scCellSize(lod + 1u);
-    float d2 = dot(worldPos, worldPos);
-    if (d2 <= start * start) return radiance;
-
-    vec4 coarse = scSampleSurfaceLod(worldPos, normal, face, lod + 1u);
-    if (coarse.w == 0.0) return radiance;
-    vec3 parent = coarse.rgb / coarse.w;
-    if (fine.w == 0.0) return parent;
-    return mix(radiance, parent, smoothstep(start * start, scLodBoundarySq[lod], d2));
+    // Warm both levels at a boundary, even if one has no published radiance yet.
+    vec3 radiance = vec3(0.0);
+    bool hasFine = false;
+    for (uint lod = firstLod; lod <= lastLod; ++lod) {
+        vec4 sum = scSampleSurfaceLod(worldPos, normal, face, lod);
+        if (sum.w > 0.0) {
+            vec3 value = sum.rgb / sum.w;
+            radiance = hasFine ? mix(radiance, value, blend) : value;
+            hasFine = true;
+        }
+    }
+    return radiance;
 }
 
 // Native Surface-Hemisphere vMF Path Guiding lookup (reads 8-bit tangent-plane dominant direction + concentration).

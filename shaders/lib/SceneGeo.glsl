@@ -13,7 +13,7 @@ uint normalToFaceIndex(vec3 n) {
 }
 
 vec3 faceIndexToNormal(uint faceIdx) {
-    const vec3 normals[6] = vec3[6](
+    const vec3 cubeFaceNormals[6] = vec3[6](
         vec3( 1.0,  0.0,  0.0),
         vec3(-1.0,  0.0,  0.0),
         vec3( 0.0,  1.0,  0.0),
@@ -21,7 +21,7 @@ vec3 faceIndexToNormal(uint faceIdx) {
         vec3( 0.0,  0.0,  1.0),
         vec3( 0.0,  0.0, -1.0)
     );
-    return normals[faceIdx];
+    return cubeFaceNormals[faceIdx];
 }
 
 void faceBasis(uint faceIdx, out vec3 tangent, out vec3 bitangent) {

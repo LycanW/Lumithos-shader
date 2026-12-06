@@ -217,12 +217,16 @@ vec2 nubisSampleWeather(vec2 xz) {
     vec2 grid = xz / nubisWeatherSpacing + nubisWeatherFraction;
     float edge = max(abs(grid.x + 0.5), abs(grid.y + 0.5));
     float outer = float(nubisWeatherSide / 2) - 0.5;
-    if (edge >= outer) return nubisWeatherAt(xz);
-    ivec2 cell = (nubisWeatherCenter + ivec2(floor(grid))) & (nubisWeatherSide - 1);
-    vec2 uv = (vec2(cell) + fract(grid) + 0.5) / float(nubisWeatherSide + 1);
-    vec2 weather = textureLod(colortex11, uv, 0.0).rg;
-    if (edge > outer - 1.0) weather = mix(weather, nubisWeatherAt(xz), edge - (outer - 1.0));
-    return weather;
+    vec2 cached = vec2(0.0);
+    if (edge < outer) {
+        ivec2 cell = (nubisWeatherCenter + ivec2(floor(grid))) & (nubisWeatherSide - 1);
+        vec2 uv = (vec2(cell) + fract(grid) + 0.5) / float(nubisWeatherSide + 1);
+        cached = textureLod(colortex11, uv, 0.0).rg;
+        if (edge <= outer - 1.0) return cached;
+    }
+    // The border and the uncached exterior use the same procedural evaluation.
+    vec2 weather = nubisWeatherAt(xz);
+    return edge >= outer ? weather : mix(cached, weather, edge - (outer - 1.0));
 }
 
 vec3 nubisWeather(vec2 xz) {
@@ -376,10 +380,15 @@ vec4 nubisMarch(vec3 origin, vec3 ray, vec2 span, int stepCap, float jitter) {
 }
 
 vec4 nubisTraceSpans(vec3 origin, vec3 ray, vec2 first, vec2 second, int steps, float jitter) {
-    vec4 cloud = nubisMarch(origin, ray, first, steps, jitter);
-    if (cloud.a <= nubisTraceMinT || second.y <= second.x) return cloud;
-    vec4 back = nubisMarch(origin, ray, second, steps, jitter);
-    return vec4(cloud.rgb + cloud.a * back.rgb, cloud.a * back.a);
+    vec4 cloud = nubisClear;
+    int spans = second.y > second.x ? 2 : 1;
+    for (int i = 0; i < spans; ++i) {
+        vec4 layer = nubisMarch(origin, ray, i == 0 ? first : second, steps, jitter);
+        cloud.rgb += cloud.a * layer.rgb;
+        cloud.a *= layer.a;
+        if (cloud.a <= nubisTraceMinT) break;
+    }
+    return cloud;
 }
 
 vec4 traceClouds(vec3 ray, float maxDistance, int maxSteps) {
@@ -405,7 +414,11 @@ float nubisShadowTransmittance(vec3 origin, vec3 sun) {
     if (sun.y <= 0.045) return 1.0;
     vec2 first, second;
     nubisViewSpans(origin, sun, nubisTraceDistance, first, second);
-    return exp(-nubisShadowDepth(origin, sun, first) - nubisShadowDepth(origin, sun, second));
+    float depth = 0.0;
+    int spans = second.y > second.x ? 2 : 1;
+    for (int i = 0; i < spans; ++i)
+        depth += nubisShadowDepth(origin, sun, i == 0 ? first : second);
+    return exp(-depth);
 }
 
 #ifndef STAGE_CLOUD_LIGHT_WRITE

@@ -485,8 +485,8 @@ uvec2 packGBuffer0(vec3 albedoSrgb, float roughness, float f0, float emission, f
 // Keep both lightmap channels beside the normal for the face reconstruction:
 // neighbours need only a depth fetch and a single surface fetch.
 uvec2 packGBuffer1(vec3 geoNormal, vec3 shadeNormal, vec2 lightmap, float vertexAO, bool gridFace) {
-    uint normals = packNormal16(geoNormal) | (packNormal16(shadeNormal) << 16u);
-    return uvec2(normals, packUnorm4x8(vec4(lightmap, vertexAO, float(gridFace))));
+    uint packedNormals = packNormal16(geoNormal) | (packNormal16(shadeNormal) << 16u);
+    return uvec2(packedNormals, packUnorm4x8(vec4(lightmap, vertexAO, float(gridFace))));
 }
 
 GBufferMat readGBuffer(ivec2 pixel) {

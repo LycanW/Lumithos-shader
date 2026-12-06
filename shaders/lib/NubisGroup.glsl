@@ -82,11 +82,22 @@ vec4 nubisGroupTrace(vec3 ray, int cap, float jitter, out float mean) {
     vec3 origin = nubisCamera();
     vec2 first, second;
     nubisViewSpans(origin, ray, nubisTraceDistance, first, second);
-    vec4 front = nubisGroupMarch(origin, ray, first, cap, jitter);
-    mean = first.y > first.x && front.a < 1.0 ? integral.y : 0.0;
-    if (second.y <= second.x || (first.y > first.x && integral.x <= nubisTraceMinT)) return front;
-    vec4 back = nubisGroupMarch(origin, ray, second, cap, jitter);
-    float w = front.a * (1.0 - back.a);
-    mean = (mean * (1.0 - front.a) + integral.y * w) / max(1.0 - front.a * back.a, 1e-20);
-    return vec4(front.rgb + front.a * back.rgb, front.a * back.a);
+    int spans = second.y > second.x ? 2 : 1;
+    vec4 front = nubisClear;
+    mean = 0.0;
+    // The whole workgroup marches the same span and reads the same shared
+    // transmittance before deciding whether the far span contributes.
+    for (int i = 0; i < spans; ++i) {
+        vec4 layer = nubisGroupMarch(origin, ray, i == 0 ? first : second, cap, jitter);
+        if (i == 0) {
+            front = layer;
+            mean = first.y > first.x && front.a < 1.0 ? integral.y : 0.0;
+            if (first.y > first.x && integral.x <= nubisTraceMinT) break;
+        } else {
+            float w = front.a * (1.0 - layer.a);
+            mean = (mean * (1.0 - front.a) + integral.y * w) / max(1.0 - front.a * layer.a, 1e-20);
+            front = vec4(front.rgb + front.a * layer.rgb, front.a * layer.a);
+        }
+    }
+    return front;
 }

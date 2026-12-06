@@ -87,36 +87,33 @@ void main() {
     vec3 surfaceNormal;
     vec3 rayOrig = scSurfaceOrigin(slot, patchWorld, surfaceNormal);
 
-    bool useNEE = (lightList.lightCount > 0u);
-
-    // Keep ordinary lights on one NEE draw; average four draws of the
-    // material-light part to suppress rare bright cache updates.
-    vec2 surfaceRandom = stbn3D(modCell, updateSeq, faceIdx + 18u).xy;
-    vec3 firstDir = surfaceNormal;
-    bool firstMaterial = false;
-    vec3 first = useNEE ? sampleDirectLightsNEE(rayOrig, surfaceNormal, 24,
-                                                 uNee3.xy, surfaceRandom, firstDir, firstMaterial) : vec3(0.0);
-    if (any(isnan(first)) || any(isinf(first))) first = vec3(0.0);
-    first = max(first, vec3(0.0));
-    vec3 ordinaryRad = firstMaterial ? vec3(0.0) : min(first, vec3(16.0));
-    vec3 ordinaryGuide = firstMaterial ? vec3(0.0) : firstDir * luma(ordinaryRad);
-    vec3 materialSum = firstMaterial ? first : vec3(0.0);
-    vec3 materialGuide = firstMaterial ? firstDir * luma(first) : vec3(0.0);
+    // Count ordinary lights only on the first draw. Material lights use all
+    // four draws from the original distribution (including zero-valued draws).
     const int materialSamples = 4;
-    if (lightList.hasMaterialLight != 0u) {
-        // Draw from the original light distribution, counting ordinary/occluded
-        // choices as zero; conditional resampling would bias the material energy.
-        for (int i = 1; i < materialSamples; ++i) {
-            vec2 lightUV = fract(uNee3.xy + vec2(float(i) * 0.25, float((i * 3) % 4) * 0.25));
-            vec2 faceUV = fract(surfaceRandom + float(i) * vec2(0.754877666, 0.569840296));
-            vec3 drawDir = surfaceNormal;
-            bool material = false;
-            vec3 draw = sampleDirectLightsNEE(rayOrig, surfaceNormal, 24,
-                                               lightUV, faceUV, drawDir, material);
-            if (!material || any(isnan(draw)) || any(isinf(draw))) continue;
+    int draws = lightList.hasMaterialLight != 0u ? materialSamples : 1;
+    vec3 ordinaryRad = vec3(0.0), ordinaryGuide = vec3(0.0);
+    vec3 materialSum = vec3(0.0), materialGuide = vec3(0.0);
+    vec2 surfaceRandom = stbn3D(modCell, updateSeq, faceIdx + 18u).xy;
+    if (lightList.lightCount > 0u) {
+        for (int i = 0; i < draws; ++i) {
+            vec2 lightUV = uNee3.xy;
+            vec2 faceUV = surfaceRandom;
+            if (i > 0) {
+                lightUV = fract(lightUV + vec2(float(i) * 0.25, float((i * 3) % 4) * 0.25));
+                faceUV = fract(faceUV + float(i) * vec2(0.754877666, 0.569840296));
+            }
+            vec3 drawDir;
+            bool material;
+            vec3 draw = sampleDirectLightsNEE(rayOrig, surfaceNormal, 24, lightUV, faceUV, drawDir, material);
+            if (any(isnan(draw)) || any(isinf(draw))) continue;
             draw = max(draw, vec3(0.0));
-            materialSum += draw;
-            materialGuide += drawDir * luma(draw);
+            if (material) {
+                materialSum += draw;
+                materialGuide += drawDir * luma(draw);
+            } else if (i == 0) {
+                ordinaryRad = min(draw, vec3(16.0));
+                ordinaryGuide = drawDir * luma(ordinaryRad);
+            }
         }
     }
     vec3 rawMaterial = materialSum / float(materialSamples);
