@@ -1,2 +1,2 @@
 #define SHADOW_ENTITY_PROGRAM
-#include "/program/ShadowGeometry.glsl"
+#include "/fx/program/ShadowGeometry.glsl"

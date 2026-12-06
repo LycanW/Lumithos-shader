@@ -4,6 +4,8 @@
 #include "/fx/lib/Dimension.glsl"
 
 // ---- Direct-Addressed Voxel Grid & 64-Way Occupancy Hierarchy ----
+#define VOXEL_SCENE_ACTIVE
+#define VOXEL_EMITTER_LIST
 #define VOXEL_RES_XZ 160
 #define VOXEL_RES_Y  96
 #define BRICK_RES_XZ 40

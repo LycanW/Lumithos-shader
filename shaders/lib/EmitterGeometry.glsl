@@ -1,7 +1,7 @@
 #ifndef LIB_EMITTER_GEOMETRY_GLSL
 #define LIB_EMITTER_GEOMETRY_GLSL
 
-#include "/lib/SceneGeo.glsl"
+#include "/fx/lib/SceneGeo.glsl"
 
 const int EMITTER_TRIANGLE_LIMIT = 160;
 const uint EMITTER_CUBE = 0x80000000u;

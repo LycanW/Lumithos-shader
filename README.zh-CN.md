@@ -158,8 +158,8 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 这里挑几处与画面特色有关的实现：
 
 - **两条几何轨道**：完整方块使用紧凑的六面描述符，非完整方块使用三角形记录，保留仅用立方体表示场景时会丢失的形状。地形在阴影顶点阶段以无几何着色器（Non-GS）方式捕获，实体通过三角形捕获；追踪时利用 **16³ → 4³ → 1³** 层级跳过空区域。
-  - 地形捕获：[`TerrainShadowVertex.glsl`](shaders/program/TerrainShadowVertex.glsl)、[`SceneVoxelization.glsl`](shaders/lib/SceneVoxelization.glsl)。
-  - 几何与追踪：[`SceneGeo.glsl`](shaders/lib/SceneGeo.glsl)、[`Raytrace.glsl`](shaders/lib/Raytrace.glsl)。实体捕获使用 [`ShadowGeometry.glsl`](shaders/program/ShadowGeometry.glsl)。
+  - 地形捕获：[`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl)、[`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl)。
+  - 几何与追踪：[`SceneGeo.glsl`](shaders/fx/lib/SceneGeo.glsl)、[`Raytrace.glsl`](shaders/lib/Raytrace.glsl)。实体捕获使用 [`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl)。
 - **把光照缓存到表面上**：缓存采样点放在实际表面，而非空中探针，用世界空间哈希缓存按表面位置和朝向保存 RGB 辐照度。更新从实际命中点和法线发起追踪，借助四档细节层级与粗层混合复用不同距离的光照，并提供 vMF 路径引导。
   - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl)、[`prepare3.glsl`](shaders/program/passes/prepare3.glsl)、[`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl)。
 - **共享 `Lumi-FX` 视觉核心**：体积云、大气透视、银河、末地星云、方块视差、水体光学、FSR 3.1 TAAU 与相机测光均通过 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）提供：

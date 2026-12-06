@@ -158,8 +158,8 @@ Update your graphics driver, check the requirements for your chosen backend, and
 A few implementation choices behind the visuals:
 
 - **Two geometry tracks**: full cubes use compact six-face descriptors; non-cube models use triangle records, preserving shapes that a cube-only scene would lose. Terrain is captured in the shadow vertex stage without a geometry shader, while entities use triangle capture. A **16³ → 4³ → 1³** hierarchy skips empty space during tracing.
-  - Terrain capture: [`TerrainShadowVertex.glsl`](shaders/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/lib/SceneVoxelization.glsl).
-  - Geometry and tracing: [`SceneGeo.glsl`](shaders/lib/SceneGeo.glsl), [`Raytrace.glsl`](shaders/lib/Raytrace.glsl). Entity capture uses [`ShadowGeometry.glsl`](shaders/program/ShadowGeometry.glsl).
+  - Terrain capture: [`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl).
+  - Geometry and tracing: [`SceneGeo.glsl`](shaders/fx/lib/SceneGeo.glsl), [`Raytrace.glsl`](shaders/lib/Raytrace.glsl). Entity capture uses [`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl).
 - **Lighting cached on surfaces**: a world-space hash cache stores RGB irradiance by surface location and orientation instead of placing its cache samples in empty space. Updates trace from observed hit points and normals; four LODs and coarser-level blending reuse lighting at different distances. The cache also supplies vMF path guiding.
   - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl), [`prepare3.glsl`](shaders/program/passes/prepare3.glsl), [`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl).
 - **Shared `Lumi-FX` visual core**: clouds, atmosphere, Milky Way, End nebulae, block relief, water optics, FSR 3.1 TAAU, and camera metering live in `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)):
