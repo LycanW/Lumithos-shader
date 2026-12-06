@@ -23,11 +23,12 @@ bool hasReflectionVoxel(ivec3 voxel) {
 }
 
 vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx, int smoothSteps,
-                          bool includeSkyDisc, out float hitDist, out uint entityPose) {
+                          out float hitDist, out uint entityPose, out vec3 skyThroughput) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
     hitDist = 0.0; // No measured geometry distance for a cache fallback.
     entityPose = 0u;
+    skyThroughput = vec3(0.0);
     vec3 lightDir = getShadowLightDir();
     for (int bounce = 0; bounce < SPECULAR_BOUNCES; ++bounce) {
         float specLod = roughness < 0.25 ? 0.0 : 1.0;
@@ -40,11 +41,14 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
         // The spatial filter reconstructs the first hit position along the original ray.
         if (bounce == 0) hitDist = hit.hit ? hit.dist : (hit.exitedGrid ? 65504.0 : 0.0);
         if (!hit.hit) {
-            // Sun and moon visibility at a surface hit is evaluated by the direct-light term.
-            vec3 incoming = hit.exitedGrid
-                ? evalSky(rayDir, bounce == 0 && includeSkyDisc)
-                : queryRadianceCache(hit.worldPos, -rayDir, 0u, false);
-            radiance += throughput * incoming;
+            // Only an unobstructed first ray can reuse the visible sky. Keep
+            // any glass/water transmission it accumulated on the way out.
+            if (!hit.exitedGrid)
+                radiance += throughput * queryRadianceCache(hit.worldPos, -rayDir, 0u, false);
+            else if (bounce == 0)
+                skyThroughput = throughput;
+            else
+                radiance += throughput * evalSky(rayDir, false);
             break;
         }
         if (hit.dist <= 0.0) break;

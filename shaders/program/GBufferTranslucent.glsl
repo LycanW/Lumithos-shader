@@ -106,7 +106,7 @@ vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
         #ifdef SPECULAR_SSR
             if (vMatId == 1 || roughness >= 0.25) {
                 screenWeight = traceTranslucentSSR(viewPos + mat3(gbufferModelView) * geoN * 0.04,
-                    mat3(gbufferModelView) * R, stbn2D(px, frameCounter, 12u).x, screenColor);
+                     mat3(gbufferModelView) * R, true, screenColor);
             }
         #endif
         vec3 radiance = screenColor;
@@ -116,7 +116,10 @@ vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
             vec3 origin = makeCornerSafeRayOrigin(vWorldPos, geoN, V, length(viewPos));
             // A grazing ray can traverse a whole row of occupied water cells without hitting land.
             int smoothSteps = vMatId == 1 ? 2 * VOXEL_RES_XZ + VOXEL_RES_Y : SPECULAR_MAX_STEPS;
-            vec3 voxelColor = traceVoxelReflection(origin, R, roughness, px, smoothSteps, false, hitDist, entityPose);
+            vec3 skyThroughput;
+            vec3 voxelColor = traceVoxelReflection(origin, R, roughness, px, smoothSteps, hitDist, entityPose, skyThroughput);
+            if (maxOf(skyThroughput) > 0.0)
+                voxelColor += skyThroughput * (vMatId == 1 ? waterReflectionSky(R) : evalSky(R, false));
             radiance = mix(voxelColor, screenColor, screenWeight);
         }
         vec3 weight = useOverrideFresnel ? overrideFresnel : fresnelSchlick(F0, saturate(dot(V, H)));
@@ -130,6 +133,7 @@ vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
 }
 
 void main() {
+    float waterFootprint = max(length(dFdx(vWorldPos.xz)), length(dFdy(vWorldPos.xz)));
     if (renderScaleFactor < 1.0 && any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
     // Keep the atlas footprint for visible fragments at coverage and depth edges.
     vec2 uvDx = dFdx(vTexCoord);
@@ -192,9 +196,10 @@ void main() {
     float waterPath = viewFromInside ? min(camDist, 64.0) : min(thickness, 64.0);
 
     if (isWater) {
-        vec3 absPos = vWorldPos + cameraPositionFract + vec3(cameraPositionInt % 4096);
-        vec3 wavePos = evalWaterParallax(absPos, -V, geoN.y, stbn2D(fragPx, frameCounter, 15u).x, waterPath);
-        vec3 waveN = evalWaterNormal(wavePos, geoN, camDist);
+        vec3 absPos = waterWorldPosition(vWorldPos);
+        waterFootprint = waterWaveFootprint(waterFootprint, camDist, dot(geoN, V));
+        vec3 wavePos = evalWaterParallax(absPos, -V, geoN.y, waterFootprint, waterPath);
+        vec3 waveN = evalWaterNormal(wavePos, geoN, camDist, waterFootprint);
         N = stabilizeWaterNormal(waveN, geoN, V);
     } else {
         vec4 normTex = textureGrad(normals, vTexCoord, uvDx, uvDy);
@@ -244,7 +249,12 @@ void main() {
     // ---- GGX sun glint (Height-Correlated Smith) ----
     vec3 sunSpec = vec3(0.0);
     float NdotL = dot(N, lightDir);
-    if (!viewFromInside && NdotL > 0.0 && dot(geoN, lightDir) > 0.0 && maxOf(sunVis) > 0.0) {
+    bool analyticGlint = !viewFromInside;
+    #if defined(SPECULAR_REFLECTIONS) && defined(LUMITHOS_OVERWORLD)
+        // The sky ray already carries the visible sun/moon disc through the clouds.
+        analyticGlint = !isWater;
+    #endif
+    if (analyticGlint && NdotL > 0.0 && dot(geoN, lightDir) > 0.0 && maxOf(sunVis) > 0.0) {
         sunSpec = directCol * sunVis * translucentSunGlint(N, V, lightDir, F0, roughness, isWater);
     }
 

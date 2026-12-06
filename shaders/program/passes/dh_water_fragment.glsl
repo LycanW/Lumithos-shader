@@ -5,7 +5,7 @@
 #include "/lib/Water.glsl"
 #include "/lib/RasterLighting.glsl"
 #include "/lib/WaterFog.glsl"
-#if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
+#ifdef SPECULAR_REFLECTIONS
     #include "/lib/TranslucentSSR.glsl"
 #endif
 
@@ -21,6 +21,7 @@ layout(location = 2) out vec4 otherRadianceOut;
 layout(location = 3) out vec4 otherTransmitOut;
 
 void main() {
+    float waterFootprint = max(length(dFdx(lodWorldPos.xz)), length(dFdy(lodWorldPos.xz)));
     ivec2 px = ivec2(gl_FragCoord.xy);
     if (any(greaterThanEqual(px, renderRes()))) discard;
     bool water = lodMaterial == DH_BLOCK_WATER;
@@ -56,8 +57,9 @@ void main() {
             path = clamp(length(bottom) - dist, 0.0, 64.0);
         }
         if (inside) path = min(dist, 64.0);
-        vec3 wavePos = lodWorldPos + cameraPositionFract + vec3(cameraPositionInt % 4096);
-        N = stabilizeWaterNormal(evalWaterNormal(wavePos, N, dist), N, -eyeRay);
+        vec3 wavePos = waterWorldPosition(lodWorldPos);
+        waterFootprint = waterWaveFootprint(waterFootprint, dist, dot(geoNormal, -eyeRay));
+        N = stabilizeWaterNormal(evalWaterNormal(wavePos, N, dist, waterFootprint), N, -eyeRay);
         float cosV = saturate(dot(N, -eyeRay));
         float F = inside ? evalSnellInternalFresnel(cosV) : fresnelSchlick(vec3(0.02), cosV).r;
         vec3 waterT, scatter;
@@ -65,13 +67,13 @@ void main() {
         evalWaterVolume(path, eyeRay, N, lightDir, direct, vis, skyUp, lodLight.y, surfaceColor, inside, waterT, scatter);
         #ifdef SPECULAR_REFLECTIONS
             vec3 R = reflect(eyeRay, N);
-            vec3 incoming = evalSky(R, false);
+            vec3 incoming = vec3(0.0);
+            float weight = 0.0;
             #ifdef SPECULAR_SSR
-                vec3 hit;
-                float weight = traceTranslucentSSR(view + mat3(gbufferModelView) * geoNormal * 0.04,
-                    mat3(gbufferModelView) * R, stbn2D(px, frameCounter, 12u).x, hit);
-                incoming = mix(incoming, hit, weight);
+                weight = traceTranslucentSSR(view + mat3(gbufferModelView) * geoNormal * 0.04,
+                    mat3(gbufferModelView) * R, false, incoming);
             #endif
+            if (weight < 1.0) incoming = mix(waterReflectionSky(R), incoming, weight);
             vec3 reflected = F * clamp(incoming, vec3(0.0), vec3(32.0));
         #else
             vec3 envWeight = inside ? vec3(F) : evalEnvBRDF(vec3(0.02), cosV, 0.018);
@@ -79,8 +81,10 @@ void main() {
         #endif
         T = (1.0 - F) * waterT;
         L = inside ? reflected * waterT + scatter : reflected + (1.0 - F) * scatter;
-        if (!inside && dot(geoNormal, lightDir) > 0.0 && dot(N, lightDir) > 0.0)
-            L += direct * vis * translucentSunGlint(N, -eyeRay, lightDir, vec3(0.02), 0.018, true);
+        #if !defined(SPECULAR_REFLECTIONS) || !defined(LUMITHOS_OVERWORLD)
+            if (!inside && dot(geoNormal, lightDir) > 0.0 && dot(N, lightDir) > 0.0)
+                L += direct * vis * translucentSunGlint(N, -eyeRay, lightDir, vec3(0.02), 0.018, true);
+        #endif
     } else {
         float coverage = saturate(lodColor.a);
         T = (1.0 - coverage) * evalGlassTransmittance(surfaceColor, coverage);

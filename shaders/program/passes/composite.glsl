@@ -44,9 +44,10 @@ float worldFrontDepth(ivec2 px) {
 }
 
 vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, vec3 uwSkyUp,
-                       out float transMask, out bool hasWorldTranslucent) {
+                       out float transMask, out bool hasWorldTranslucent, out bool onlyLodWater) {
     transMask = 0.0;
     hasWorldTranslucent = false;
+    onlyLodWater = false;
     vec3 bg = texelFetch(colortex0, q, 0).rgb;
     #if DEBUG_VIEW == 0
     vec4 nativeTransmission = texelFetch(colortex7, q, 0);
@@ -56,7 +57,9 @@ vec3 resolveSceneColor(ivec2 q, ivec2 res, vec3 uwLightDir, vec3 uwDirectCol, ve
         // DH draws before native translucency. A surviving native water fragment
         // owns this pixel; otherwise composite the LOD water behind foreground layers.
         if (nativeTransmission.a >= 0.5) {
-            L += T * texelFetch(colortex3, q, 0).rgb;
+            vec4 lodWater = texelFetch(colortex3, q, 0);
+            onlyLodWater = lodWater.a > 0.0 && T == vec3(1.0) && L == vec3(0.0);
+            L += T * lodWater.rgb;
             T *= texelFetch(colortex4, q, 0).rgb;
         }
     #endif
@@ -160,7 +163,8 @@ void main() {
 
     float transMask = 0.0;
     bool hasWorldTranslucent = false;
-    vec3 currHdr = resolveSceneColor(px, rRes, uwLightDir, uwDirectCol, uwSkyUp, transMask, hasWorldTranslucent);
+    bool onlyLodWater;
+    vec3 currHdr = resolveSceneColor(px, rRes, uwLightDir, uwDirectCol, uwSkyUp, transMask, hasWorldTranslucent, onlyLodWater);
     float currLuma = fsr3RgbToLuma(currHdr);
 
     float centerDepth = texelFetch(depthtex1, px, 0).r;
@@ -283,6 +287,15 @@ void main() {
 
     float farthestDepthInMeters = min(sceneViewDepth(farthestDepth), FSR3_FP16_MAX);
     float reactiveMask = 0.0;
+    #ifdef DISTANT_HORIZONS
+        // Deep water can be almost opaque yet its distant reflection is stable.
+        // Let TAA accumulate the subpixel shore while the receiver is stationary.
+        if (onlyLodWater && isEyeInWater == 0 && validMotion && !sceneSkyDepth(centerDepth0)) {
+            float distant = smoothstep(64.0, 128.0, sceneViewDepth(centerDepth0));
+            float stationary = 1.0 - smoothstep(0.1, 0.75, length(mv * vec2(rRes)));
+            transMask = mix(transMask, min(transMask, 0.08), distant * stationary);
+        }
+    #endif
     float transCompMask = max(transMask, centerEntity ? 0.65 : 0.0);
 
     imageStore(scratchImg, px, roundHalf(vec4(currHdr, currLuma)));

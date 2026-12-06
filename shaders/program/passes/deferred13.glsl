@@ -406,7 +406,7 @@ void main() {
 
         // Projected chromatic underwater caustics on sunlit submerged geometry (both above-water & underwater views).
         if (!mat.isHand && waterPath > 0.02 && maxOf(shadowVis) > 1e-4) {
-            vec3 absPos = worldPos + cameraPositionFract + vec3(cameraPositionInt % 4096);
+            vec3 absPos = waterWorldPosition(worldPos);
             vec3 caustics = evalWaterCaustics(absPos, lightDir, waterPath);
             shadowVis *= mix(vec3(1.0), caustics, shadowCoverage);
         }

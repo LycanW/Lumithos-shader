@@ -111,7 +111,9 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
 
     if (!ssrHit) {
         vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, viewDir, camDist);
-        radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, SPECULAR_MAX_STEPS, true, hitDist, entityPose);
+        vec3 skyThroughput;
+        radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, SPECULAR_MAX_STEPS, hitDist, entityPose, skyThroughput);
+        if (maxOf(skyThroughput) > 0.0) radiance += skyThroughput * evalSky(rayDir, true);
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             originOffset = rayOrig - worldPos;
         #endif
