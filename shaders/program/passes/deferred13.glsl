@@ -473,9 +473,9 @@ void main() {
             vec3 tiltAxis = cross(mat.geoNormal, bentNormal);
             vec3 tilt = cross(tiltAxis, diffuseNormal);
             vec3 skyNormal = diffuseNormal + tilt + cross(tiltAxis, tilt) / (1.0 + dot(mat.geoNormal, bentNormal));
-            float visibility = min(mat.vertexAO, horizonVisibility);
-            diffuseGI += rasterWeights.x * gtaoMultiBounce(visibility, mat.albedo) * rasterSkyLighting(skyNormal, lightmap.y);
-            diffuseGI += rasterWeights.y * rasterBlockLighting(lightmap.x);
+            vec3 aoBounce = gtaoMultiBounce(horizonVisibility, mat.albedo);
+            diffuseGI += rasterWeights.x * aoBounce * rasterSkyLighting(skyNormal, lightmap.y);
+            diffuseGI += rasterWeights.y * mix(vec3(1.0), aoBounce, 0.55) * rasterBlockLighting(lightmap.x);
         }
     }
     vec4 specularSample = distant ? vec4(diffuseGI, 0.0) : texelFetch(colortex4, px, 0);
