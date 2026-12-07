@@ -184,40 +184,50 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
     return traceTranslucentSSR(viewPos, viewR, voxelFallback, hitCol, hitDist);
 }
 
+float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol, out float hitDist) {
+    return traceTranslucentSSR(viewPos, viewR, false, hitCol, hitDist);
+}
+
 float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol) {
     return traceTranslucentSSR(viewPos, viewR, false, hitCol);
 }
 #endif
 
-vec3 waterReflectionSky(vec3 dir) {
+vec3 waterReflectionSkyEx(vec3 dir, bool useMirrorCache, bool includeDisc) {
     vec3 screenSky = vec3(0.0);
     float coverage = 0.0;
     #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
-        // Sky is at infinity. Project its direction, not the last march
-        // sample. Reuse the current sky/cloud render only on unobstructed taps.
-        vec4 clip = gbufferProjection * vec4(mat3(gbufferModelView) * dir, 0.0);
-        if (clip.w > 1e-5) {
-            vec2 uv = 0.5 + 0.5 * (clip.xy / clip.w + currentTaaJitterNdc());
-            vec2 res = screenSize();
-            vec2 pos = uv * res - 0.5;
-            ivec2 p = ivec2(floor(pos));
-            if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p + 1, ivec2(res)))) {
-                vec2 edge = min(pos, res - 1.0 - pos);
-                float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
-                vec2 f = fract(pos);
-                for (int i = 0; i < 4; ++i) {
-                    ivec2 corner = ivec2(i & 1, i >> 1);
-                    ivec2 q = p + corner;
-                    if (texelFetch(prevGuideTex, q + prevGuideOffset(frameCounter), 0).w != 0.0) continue;
-                    vec2 w = mix(1.0 - f, f, vec2(corner));
-                    float weight = edgeFade * w.x * w.y;
-                    screenSky += weight * texelFetch(colortex5, q, 0).rgb;
-                    coverage += weight;
+        if (useMirrorCache) {
+            // Sky is at infinity. Project its direction, not the last march
+            // sample. Reuse the current sky/cloud render only on unobstructed taps.
+            vec4 clip = gbufferProjection * vec4(mat3(gbufferModelView) * dir, 0.0);
+            if (clip.w > 1e-5) {
+                vec2 uv = 0.5 + 0.5 * (clip.xy / clip.w + currentTaaJitterNdc());
+                vec2 res = screenSize();
+                vec2 pos = uv * res - 0.5;
+                ivec2 p = ivec2(floor(pos));
+                if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p + 1, ivec2(res)))) {
+                    vec2 edge = min(pos, res - 1.0 - pos);
+                    float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
+                    vec2 f = fract(pos);
+                    for (int i = 0; i < 4; ++i) {
+                        ivec2 corner = ivec2(i & 1, i >> 1);
+                        ivec2 q = p + corner;
+                        if (texelFetch(prevGuideTex, q + prevGuideOffset(frameCounter), 0).w != 0.0) continue;
+                        vec2 w = mix(1.0 - f, f, vec2(corner));
+                        float weight = edgeFade * w.x * w.y;
+                        screenSky += weight * texelFetch(colortex5, q, 0).rgb;
+                        coverage += weight;
+                    }
+                    if (coverage >= 0.99999) return screenSky;
                 }
-                if (coverage >= 0.99999) return screenSky;
             }
         }
     #endif
-    return screenSky + (1.0 - coverage) * evalMirrorSky(dir, true);
+    return screenSky + (1.0 - coverage) * evalMirrorSkyEx(dir, useMirrorCache, includeDisc);
+}
+
+vec3 waterReflectionSky(vec3 dir) {
+    return waterReflectionSkyEx(dir, true, true);
 }
 #endif

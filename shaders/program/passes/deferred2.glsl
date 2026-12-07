@@ -113,11 +113,11 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
         radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, SPECULAR_MAX_STEPS, hitDist, entityPose, skyThroughput);
         if (maxOf(skyThroughput) > 0.0) {
             #ifdef LUMITHOS_END
-                vec3 roughSky = evalSky(rayDir, true);
+                vec3 skyCol = evalMirrorSkyEx(rayDir, !roughReflection, true);
             #else
-                vec3 roughSky = evalSky(rayDir, false);
+                vec3 skyCol = evalMirrorSkyEx(rayDir, !roughReflection, !roughReflection);
             #endif
-            radiance += skyThroughput * (roughReflection ? roughSky : evalMirrorSky(rayDir, true));
+            radiance += skyThroughput * skyCol;
         }
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             originOffset = rayOrig - worldPos;
@@ -173,7 +173,7 @@ void main() {
         // Single call-site loop prevents compiler double-inlining of traceScene (keeps GRF registers & I-cache tight!):
         // - slot 0 (active checkerboard pixel): always traces within specular cutoff (zero SIMD warp divergence!).
         // - slot 1: trace deterministic mirrors at full resolution. RELAX takes checkerboarded rough reflections.
-        for (int slot = 0; slot < 2; ++slot) {
+        for (int slot = min(frameCounter, 0); slot < 2; ++slot) {
             ivec2 px = (slot == 0) ? pxA : pxB;
             if (px.x >= res.x) continue;
 

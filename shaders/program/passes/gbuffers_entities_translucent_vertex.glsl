@@ -1,3 +1,3 @@
 #define VSH
 #define TRANSLUCENT_ENTITY
-#include "/program/GBufferTranslucent.glsl"
+#include "/program/GBufferTranslucentVertex.glsl"

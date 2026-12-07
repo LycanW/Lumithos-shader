@@ -130,7 +130,7 @@ vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNorm
     // Total internal reflection leaves only the ray that stays in water.
     int rayCount = F < 1.0 ? 2 : 1;
     vec3 boundary = vec3(0.0);
-    for (int i = 0; i < rayCount; ++i) {
+    for (int i = min(frameCounter, 0); i < rayCount; ++i) {
         bool reflected = i == 0;
         vec3 dir = reflected ? reflect(eyeRay, normal) : refract(eyeRay, normal, WATER_IOR);
         vec3 side = reflected ? geoNormal : -geoNormal;
