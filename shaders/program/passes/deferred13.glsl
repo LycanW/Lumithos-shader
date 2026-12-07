@@ -122,8 +122,8 @@ float traceHeldLightShadow(vec3 viewPos, vec3 viewGeoN, vec3 lightViewPos, vec3 
 }
 
 void evalHeldHandLight(int lightVal, int itemId, int hand, GBufferMat mat, vec3 viewPos, vec3 viewDir,
-                       vec3 F0_rgb, bool isMetal, float NdotV, vec3 viewGeoN, float dither,
-                       inout vec3 outDiffuse, inout vec3 outSpec) {
+                       vec3 F0_rgb, bool isMetal, vec3 viewGeoN, float dither,
+                       inout vec3 outDiffuse) {
     if (lightVal <= 0) return;
 
     vec3 handViewPos = vec3(hand == 0 ? 0.45 : -0.45, 0.0, 0.0);
@@ -177,16 +177,10 @@ void evalHeldHandLight(int lightVal, int itemId, int hand, GBufferMat mat, vec3 
 
     if (vis > 1e-4) {
         vec3 H = normalize(L + viewDir);
-        float NdotH = max(dot(mat.shadeNormal, H), 0.0);
-        float VdotH = saturate(dot(viewDir, H));
-        vec3 F = fresnelSchlick(F0_rgb, VdotH);
+        vec3 F = fresnelSchlick(F0_rgb, saturate(dot(viewDir, H)));
         vec3 kD = isMetal ? vec3(0.0) : (1.0 - F);
-
+        // Reflections only show real geometry (such as captured entity torch models), never a virtual point disc.
         outDiffuse += mat.albedo * INV_PI * kD * lightRad * (NdotL * vis);
-        // Mirror rays already see the torch's emitting pixels.
-        if (!fromModel || mat.isHand || !usesMirrorDirection(mat.roughness)) {
-            outSpec += F * directGGXLobe(NdotV, NdotL, NdotH, mat.roughness) * lightRad * (NdotL * vis);
-        }
     }
 
     if (backNL > 0.0) {
@@ -401,21 +395,22 @@ void main() {
         shadowVis = mix(distantVis, nearVis, shadowCoverage) * geoHorizon;
 
         #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
-            if (!mat.isHand && maxOf(shadowVis) > 1e-4) {
-                shadowVis *= evalCloudShadow(worldPos, lightDir);
+            if (maxOf(shadowVis) > 1e-4) {
+                shadowVis *= evalCloudShadow(mat.isHand ? vec3(0.0) : worldPos, lightDir);
             }
         #endif
 
         // A near receiver intersects the same focused beam that lit the water
         // immediately above it. Retain the procedural projection farther out.
-        if (!mat.isHand && waterPath > 0.02 && maxOf(shadowVis) > 1e-4) {
+        if (waterPath > 0.02 && maxOf(shadowVis) > 1e-4) {
+            vec3 causticPos = mat.isHand ? vec3(0.0) : worldPos;
             float fieldWeight = 0.0, gain = 1.0;
             #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
                 vec3 sunInWater = -refract(-lightDir, vec3(0, 1, 0), 1.0 / WATER_IOR);
-                gain = waterBeamGain(worldPos, sunInWater, waterPath * max(lightDir.y, 0.0), fieldWeight);
+                gain = waterBeamGain(causticPos, sunInWater, waterPath * max(lightDir.y, 0.0), fieldWeight);
             #endif
             if (fieldWeight < 1.0) {
-                float distantGain = evalWaterCaustics(waterWorldPosition(worldPos), lightDir, waterPath).r;
+                float distantGain = evalWaterCaustics(waterWorldPosition(causticPos), lightDir, waterPath).r;
                 gain = mix(distantGain, gain, fieldWeight);
             }
             shadowVis *= mix(1.0, gain, shadowCoverage);
@@ -441,24 +436,30 @@ void main() {
     float NdotV = max(dot(mat.shadeNormal, viewDir), 1e-4);
     vec3 directSpec = vec3(0.0);
     vec3 kD_direct = isMetal ? vec3(0.0) : (1.0 - evalEnvBRDF(F0_rgb, NdotV, mat.roughness));
-    if (NdotL > 0.0 && maxOf(shadowVis) > 0.0) {
-        vec3 H = normalize(lightDir + viewDir);
-        float NdotH = max(dot(mat.shadeNormal, H), 0.0);
-        float VdotH = saturate(dot(viewDir, H));
-        vec3 F = fresnelSchlick(F0_rgb, VdotH);
-        directSpec = F * directGGXLobe(NdotV, NdotL, NdotH, mat.roughness) * directCol * (NdotL * shadowVis);
-        if (!isMetal) kD_direct = 1.0 - F;
-    }
+    #ifdef LUMITHOS_OVERWORLD
+        // Only Overworld has a visible solar/lunar disc in the sky. Smooth mirrors with
+        // traced reflections already reflect that real disc via evalMirrorSky, so skip
+        // the analytic lobe on them to avoid double-drawing.
+        bool mirrorReflectsSkyDisc = false;
+        #ifdef SPECULAR_REFLECTIONS
+            mirrorReflectsSkyDisc = !mat.isHand && !distant && usesMirrorDirection(mat.roughness);
+        #endif
+        if (NdotL > 0.0 && maxOf(shadowVis) > 0.0) {
+            vec3 H = normalize(lightDir + viewDir);
+            float VdotH = saturate(dot(viewDir, H));
+            vec3 F = fresnelSchlick(F0_rgb, VdotH);
+            if (!mirrorReflectsSkyDisc) {
+                float NdotH = max(dot(mat.shadeNormal, H), 0.0);
+                directSpec = F * directGGXLobe(NdotV, NdotL, NdotH, mat.roughness) * directCol * (NdotL * shadowVis);
+            }
+            if (!isMetal) kD_direct = 1.0 - F;
+        }
+    #endif
 
     vec3 diffuseGI;
     if (mat.isHand) {
         #ifdef DIFFUSE_PATH_TRACING
-            const float handBlockLightScale = 0.25;
-            diffuseGI = vec3(handBlockLightScale * handLightmap.x * handLightmap.x);
-            #ifdef LUMITHOS_OVERWORLD
-                if (skyLight > 0.0)
-            #endif
-                diffuseGI += diffuseSkyForNormal(mat.shadeNormal, 0);
+            diffuseGI = diffuseSkyForNormal(mat.shadeNormal, 2);
         #else
             diffuseGI = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(diffuseNormal, handLightmap.y);
         #endif
@@ -490,7 +491,32 @@ void main() {
     vec3 envBrdf = evalEnvBRDF(F0_rgb, NdotV, mat.roughness);
     vec3 kD_env  = isMetal ? vec3(0.0) : (1.0 - envBrdf);
     float specTraceFade = isMetal ? 1.0 : smoothstep(SPECULAR_ROUGH_CUTOFF, 0.50, mat.roughness);
-    vec3 specEnv = mat.isHand ? diffuseGI : mix(diffuseGI, specularGI, specTraceFade);
+    vec3 specEnv;
+    if (mat.isHand) {
+        vec3 reflDir = reflect(-viewDir, mat.shadeNormal);
+        #ifdef DIFFUSE_PATH_TRACING
+            vec3 dirProbe = diffuseSkyForNormal(reflDir, 2);
+            float dirSkyVis = skyVisForNormal(reflDir);
+        #else
+            vec3 dirProbe = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(reflDir, handLightmap.y);
+            #ifdef LUMITHOS_END
+                float dirSkyVis = 1.0;
+            #elif defined(LUMITHOS_NETHER)
+                float dirSkyVis = 0.0;
+            #else
+                float dirSkyVis = smoothstep(0.0, 1.0, skyLight) * smoothstep(-0.15, 0.20, reflDir.y);
+            #endif
+        #endif
+        #ifdef LUMITHOS_END
+            vec3 skyRefl = evalSky(reflDir, true);
+        #else
+            vec3 skyRefl = evalSky(reflDir, false);
+        #endif
+        vec3 smoothEnv = dirProbe * (1.0 - dirSkyVis) + skyRefl * dirSkyVis;
+        specEnv = mix(smoothEnv, dirProbe, saturate(mat.roughness * mat.roughness));
+    } else {
+        specEnv = mix(diffuseGI, specularGI, specTraceFade);
+    }
 
     // LabPBR material AO (normals.b) on indirect diffuse + Lagarde specular occlusion on indirect specular.
     float specOcc = saturate(pow(NdotV + mat.ao, exp2(-16.0 * mat.roughness - 1.0)) - 1.0 + mat.ao);
@@ -498,7 +524,6 @@ void main() {
     // Handheld dynamic lighting (main hand + off-hand) with perspective-exact screen-space contact shadows.
     // Uniform early-out costs 0.00ms whenever neither hand holds an emissive item!
     vec3 heldDiffuse = vec3(0.0);
-    vec3 heldSpec    = vec3(0.0);
     if (heldBlockLightValue > 0 || heldBlockLightValue2 > 0) {
         vec3 viewGeoN = normalize(mat3(gbufferModelView) * mat.geoNormal);
         float heldDither = stbn2D(px, mat.isHand ? 0 : frameCounter, 14u).x;
@@ -507,12 +532,12 @@ void main() {
             int item = hand == 0 ? heldItemId : heldItemId2;
             float dither = hand == 0 ? heldDither : fract(heldDither + 0.5);
             evalHeldHandLight(light, item, hand, mat, viewPos, viewDir,
-                              F0_rgb, isMetal, NdotV, viewGeoN, dither, heldDiffuse, heldSpec);
+                              F0_rgb, isMetal, viewGeoN, dither, heldDiffuse);
         }
     }
 
     vec3 diffuseLit = directDiffuse * kD_direct + sssLight * kD_direct + heldDiffuse + (diffuseGI * mat.albedo) * (kD_env * mat.ao) + emissive;
-    vec3 finalLit   = diffuseLit + directSpec + heldSpec + specEnv * envBrdf * specOcc;
+    vec3 finalLit   = diffuseLit + directSpec + specEnv * envBrdf * specOcc;
 
     // A screen hit sees the metal from another direction. Store its local, angularly averaged response.
     vec3 localHit = diffuseLit;

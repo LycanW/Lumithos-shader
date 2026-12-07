@@ -74,9 +74,13 @@ vec3 secondaryHitLighting(TraceHit hit, vec3 rayDir, vec3 lightDir, vec3 direct,
         float nl = max(dot(hit.normal, lightDir), 0.0);
         vec3 response;
         if (mirrorPath) {
-            vec3 h = normalize(lightDir - rayDir);
-            vec3 F = fresnelSchlick(F0, saturate(dot(-rayDir, h)));
-            response = F * directGGXLobe(nv, nl, saturate(dot(hit.normal, h)), hit.roughness);
+            #ifdef LUMITHOS_OVERWORLD
+                vec3 h = normalize(lightDir - rayDir);
+                vec3 F = fresnelSchlick(F0, saturate(dot(-rayDir, h)));
+                response = F * directGGXLobe(nv, nl, saturate(dot(hit.normal, h)), hit.roughness);
+            #else
+                response = vec3(0.0);
+            #endif
         } else {
             // Last stochastic bounce: distribute the GGX directional-hemispherical reflectance over outgoing directions.
             response = evalEnvBRDF(F0, nl, hit.roughness) * INV_PI;

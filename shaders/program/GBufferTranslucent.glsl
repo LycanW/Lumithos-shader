@@ -107,8 +107,14 @@ vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
             int smoothSteps = vMatId == 1 ? 2 * VOXEL_RES_XZ + VOXEL_RES_Y : SPECULAR_MAX_STEPS;
             vec3 skyThroughput;
             vec3 voxelColor = traceVoxelReflection(origin, R, roughness, px, smoothSteps, hitDist, entityPose, skyThroughput);
-            if (maxOf(skyThroughput) > 0.0)
-                voxelColor += skyThroughput * (vMatId == 1 ? waterReflectionSky(R) : evalSky(R, false));
+            if (maxOf(skyThroughput) > 0.0) {
+                #ifdef LUMITHOS_END
+                    vec3 glassSky = evalSky(R, true);
+                #else
+                    vec3 glassSky = usesMirrorDirection(roughness) ? waterReflectionSky(R) : evalSky(R, false);
+                #endif
+                voxelColor += skyThroughput * (vMatId == 1 ? waterReflectionSky(R) : glassSky);
+            }
             radiance = mix(voxelColor, screenColor, screenWeight);
         }
         vec3 weight = useOverrideFresnel ? overrideFresnel : fresnelSchlick(F0, saturate(dot(V, H)));
@@ -207,9 +213,15 @@ void main() {
     // ---- Lighting environment ----
     vec3 lightDir = getShadowLightDir();
     vec3 directCol = getDirectLightColor();
-    bool analyticGlint = !viewFromInside;
-    #if defined(SPECULAR_REFLECTIONS) && defined(LUMITHOS_OVERWORLD)
-        analyticGlint = !isWater; // The reflected sky already contains the disc.
+    #ifdef LUMITHOS_OVERWORLD
+        #ifdef SPECULAR_REFLECTIONS
+            // Water and mirror-smooth glass already reflect the real sky disc via waterReflectionSky.
+            bool analyticGlint = !viewFromInside && !isWater && !usesMirrorDirection(roughness);
+        #else
+            bool analyticGlint = !viewFromInside;
+        #endif
+    #else
+        bool analyticGlint = false;
     #endif
     vec3 sunVis = (!isWater || analyticGlint) && maxOf(directCol) > 1e-4 && dot(geoN, lightDir) > 0.0
         ? sampleShadowPCSS(vWorldPos, geoN, stbn2D(fragPx, frameCounter, 13u).x)

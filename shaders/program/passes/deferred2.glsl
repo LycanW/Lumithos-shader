@@ -111,7 +111,14 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
         vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, viewDir, camDist);
         vec3 skyThroughput;
         radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, SPECULAR_MAX_STEPS, hitDist, entityPose, skyThroughput);
-        if (maxOf(skyThroughput) > 0.0) radiance += skyThroughput * (roughReflection ? evalSky(rayDir, true) : evalMirrorSky(rayDir, true));
+        if (maxOf(skyThroughput) > 0.0) {
+            #ifdef LUMITHOS_END
+                vec3 roughSky = evalSky(rayDir, true);
+            #else
+                vec3 roughSky = evalSky(rayDir, false);
+            #endif
+            radiance += skyThroughput * (roughReflection ? roughSky : evalMirrorSky(rayDir, true));
+        }
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             originOffset = rayOrig - worldPos;
         #endif
