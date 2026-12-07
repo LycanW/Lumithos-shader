@@ -18,7 +18,7 @@ struct EmitterSample {
 EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 random) {
     EmitterSample samplePoint;
     samplePoint.inverseAreaPdf = 0.0;
-    uvec2 shape = emitterGeometry.shapes[index];
+    uvec2 shape = lightList.shapes[index];
     if (shape.x == 0u) return samplePoint;
     vec3 voxelOrigin = vec3(voxel);
     samplePoint.triangle = (shape.x & EMITTER_CUBE) == 0u;
@@ -32,7 +32,7 @@ EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 
         float lower = 0.0;
         while (lo < hi) {
             uint mid = (lo + hi) >> 1u;
-            float upper = uintBitsToFloat(emitterGeometry.triangles[first + mid].y);
+            float upper = uintBitsToFloat(emitterTriangleRead(first + mid).y);
             if (draw < upper) {
                 hi = mid;
             } else {
@@ -41,7 +41,7 @@ EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 
             }
         }
 
-        uvec2 entry = emitterGeometry.triangles[first + lo];
+        uvec2 entry = emitterTriangleRead(first + lo);
         float triangleArea = uintBitsToFloat(entry.y) - lower;
         if (triangleArea <= 0.0) return samplePoint;
         vec3 p0, e1, e2;
@@ -193,7 +193,7 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
 
     // Classify the RIS draw before geometry/visibility rejection: zero-valued
     // material draws still count toward the material sub-estimator's PDF.
-    uvec2 selectedShape = emitterGeometry.shapes[selected];
+    uvec2 selectedShape = lightList.shapes[selected];
     selectedMaterial = (selectedShape.x & EMITTER_CUBE) != 0u && selectedShape.y == 1u;
     ivec3 voxel = ivec3(floor(lightList.lights[selected].posAndPower.xyz));
     EmitterSample point = sampleEmitterSurface(selected, voxel, vPos, surfaceRandom);

@@ -20,7 +20,7 @@ const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 
 #include "/lib/EmitterAtlas.glsl"
 
 void main() {
-    if (all(equal(gl_GlobalInvocationID, uvec3(0)))) emitterAtlas.atlasLayout = ivec4(0);
+    if (all(equal(gl_GlobalInvocationID, uvec3(0)))) lightList.atlasLayout = ivec4(0);
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
 
@@ -47,8 +47,8 @@ void main() {
     #endif
 
     if (slot < SC_TOTAL_SLOTS) {
-        scTable.entries[slot] = SurfaceCacheEntry(0u, 0u, uvec2(0u));
-        scWork.words[slot] = 0u;
+        scClearEntry(slot);
+        SC_WORK_WORD(slot) = 0u;
     }
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
     if (slot < 2u * uint(cloudPageCount)) cloudTiles.words[slot] = 0u;

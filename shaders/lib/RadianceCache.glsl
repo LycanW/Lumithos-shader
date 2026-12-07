@@ -92,15 +92,15 @@ void scStoreSurface(uint slot, uint key, vec3 worldPos, vec3 normal) {
     scUnpackKey(key, cell, face, lod);
     vec3 offset = worldPos - scCellCenter(cell, lod);
     uint addr = scSurfaceAddress(slot);
-    scWork.words[addr] = packHalf2x16(offset.xy);
-    scWork.words[addr + 1u] = packHalf2x16(vec2(offset.z, 0.0)) | (packNormal16(normal) << 16u);
+    SC_WORK_WORD(addr) = packHalf2x16(offset.xy);
+    SC_WORK_WORD(addr + 1u) = packHalf2x16(vec2(offset.z, 0.0)) | (packNormal16(normal) << 16u);
 }
 
 vec3 scSurfaceOrigin(uint slot, vec3 center, out vec3 normal) {
     uint addr = scSurfaceAddress(slot);
-    uint zn = scWork.words[addr + 1u];
+    uint zn = SC_WORK_WORD(addr + 1u);
     normal = unpackNormal16(zn >> 16u);
-    vec3 offset = vec3(unpackHalf2x16(scWork.words[addr]), unpackHalf2x16(zn & 65535u).x);
+    vec3 offset = vec3(unpackHalf2x16(SC_WORK_WORD(addr)), unpackHalf2x16(zn & 65535u).x);
     return center + offset + normal * 0.003;
 }
 
@@ -167,7 +167,7 @@ uint scFindSlot(uint key, out uint emptyMask) {
     emptyMask = 0u;
     for (uint i = 0u; i < SC_BUCKET_SIZE; ++i) {
         uint slot = base + i;
-        uint stored = scTable.entries[slot].key;
+        uint stored = scReadKey(slot);
         if (stored == key) return slot;
         if (stored == 0u) emptyMask |= 1u << i;
     }
@@ -178,14 +178,14 @@ uint scRequestSurface(uint key, vec3 worldPos, vec3 normal) {
     uint emptyMask;
     uint slot = scFindSlot(key, emptyMask);
     if (slot != SC_TOTAL_SLOTS) {
-        if (atomicExchange(scWork.words[slot], key) == 0u) scStoreSurface(slot, key, worldPos, normal);
+        if (atomicExchange(SC_WORK_WORD(slot), key) == 0u) scStoreSurface(slot, key, worldPos, normal);
         return slot;
     }
     // Competing keys claim the immutable set of empty slots in the same order.
     uint base = scHashBucket(key) * SC_BUCKET_SIZE;
     while (emptyMask != 0u) {
         slot = base + uint(findLSB(emptyMask));
-        uint claimed = atomicCompSwap(scWork.words[slot], 0u, key);
+        uint claimed = atomicCompSwap(SC_WORK_WORD(slot), 0u, key);
         if (claimed == 0u) scStoreSurface(slot, key, worldPos, normal);
         if (claimed == 0u || claimed == key) break;
         emptyMask &= emptyMask - 1u;
@@ -199,8 +199,8 @@ bool scLoadSlot(uint slot, out vec3 rad, out uint accum, out uint guideUV, out f
     guideUV = 0x77u;
     guideRho = 0.0;
     if (slot == SC_TOTAL_SLOTS) return false;
-    uint meta = scTable.entries[slot].meta;
-    uvec2 words = scTable.entries[slot].rad;
+    uint meta = scReadMeta(slot);
+    uvec2 words = scReadRad(slot);
     accum = meta & 1023u;
     guideUV = meta >> 24u;
     vec2 bg = unpackHalf2x16(words.y);

@@ -20,8 +20,8 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
     hitCol = vec3(0.0);
     hitDist = 0.0;
     float farZ = far;
-    #ifdef DISTANT_HORIZONS
-        farZ = max(farZ, dhFarPlane);
+    #ifdef LOD_MOD_ACTIVE
+        farZ = max(farZ, lodFarPlane());
     #endif
     float maxDist = 2.0 * farZ;
     if (viewR.z > 1e-5) maxDist = min(maxDist, (-near * 1.01 - viewPos.z) / viewR.z);
@@ -182,6 +182,10 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
 float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3 hitCol) {
     float hitDist;
     return traceTranslucentSSR(viewPos, viewR, voxelFallback, hitCol, hitDist);
+}
+
+float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol) {
+    return traceTranslucentSSR(viewPos, viewR, false, hitCol);
 }
 #endif
 

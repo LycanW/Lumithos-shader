@@ -35,10 +35,10 @@ void main() {
     uint slot = gl_GlobalInvocationID.x * 2u + (uint(frameCounter) & 1u);
     if (slot >= SC_TOTAL_SLOTS) return;
 
-    uint key = scTable.entries[slot].key;
+    uint key = scReadKey(slot);
     if (key == 0u) return;
 
-    uint meta  = scTable.entries[slot].meta;
+    uint meta  = scReadMeta(slot);
     uint currF = scCurrFrame14();
     uint lastF = (meta >> 10u) & 16383u;
     uint frameAge = (currF - lastF) & 16383u;
@@ -140,7 +140,7 @@ void main() {
     indGuide /= float(bounceSamples);
 
     // Decode previous full-RGB irradiance + dominant incoming guide direction.
-    uvec2 prevPack = scTable.entries[slot].rad;
+    uvec2 prevPack = scReadRad(slot);
     vec2 pRG = unpackHalf2x16(prevPack.x);
     vec2 pBG = unpackHalf2x16(prevPack.y);
     vec3 prevRad = (accum > 0u) ? max(vec3(pRG, pBG.x), vec3(0.0)) : vec3(0.0);
@@ -213,7 +213,7 @@ void main() {
     uint nextGuideUV = scPackGuideUV(nextGuideDir, faceIdx);
 
     uint pair = gl_GlobalInvocationID.x;
-    scWork.words[2u * pair] = scPackMeta(uint(round(nextAccum)), lastF, nextGuideUV);
-    scWork.words[2u * pair + 1u] = packHalf2x16(nextRad.rg);
-    scWork.words[SC_TOTAL_SLOTS + pair] = packHalf2x16(vec2(nextRad.b, nextRho));
+    SC_WORK_WORD(2u * pair) = scPackMeta(uint(round(nextAccum)), lastF, nextGuideUV);
+    SC_WORK_WORD(2u * pair + 1u) = packHalf2x16(nextRad.rg);
+    SC_WORK_WORD(SC_TOTAL_SLOTS + pair) = packHalf2x16(vec2(nextRad.b, nextRho));
 }

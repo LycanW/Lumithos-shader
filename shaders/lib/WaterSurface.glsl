@@ -3,6 +3,14 @@
 #include "/fx/lib/WaterVolume.glsl"
 #include "/lib/TranslucentSSR.glsl"
 
+float waterSampleFootprint(vec3 viewPos, vec3 eyeRay, vec3 geoNormal) {
+    float pxStep = max(abs(gbufferProjectionInverse[0][0]) * texelSize().x,
+                       abs(gbufferProjectionInverse[1][1]) * texelSize().y) * 2.0;
+    float width = pxStep * (-viewPos.z) / max(abs(dot(eyeRay, geoNormal)), 0.05);
+    return 1.0 - smoothstep(0.25, 2.0, width);
+}
+
+#ifndef STAGE_COMPUTE
 // Position/w and 1/w are linear on the triangle. Sample the wave at the
 // unjittered pixel centre; coverage and scene depth retain their AA samples.
 vec3 waterSamplePosition(vec3 pos, out float detailWeight) {
@@ -23,6 +31,7 @@ vec3 waterSamplePosition(vec3 pos, out float detailWeight) {
     detailWeight = 1.0 - smoothstep(0.25, 2.0, width);
     return pos;
 }
+#endif
 
 vec3 waterSurfaceNormal(vec3 surface, vec3 geoNormal, vec3 toEye, float detailWeight) {
     vec3 eyeRay = normalize(surface - gbufferModelViewInverse[3].xyz);
@@ -134,5 +143,9 @@ vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNorm
     float depth = geoNormal.y < -0.5 ? max(pos.y - eye.y, 0.0) : 0.0;
     waterSegment(eye, eyeRay, length(view), depth, medium, T, L);
     return boundary * T + L;
+}
+
+vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNormal) {
+    return waterLookingOut(pos, view, eyeRay, normal, geoNormal, false, ivec2(0));
 }
 #endif

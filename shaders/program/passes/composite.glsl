@@ -26,7 +26,7 @@ layout(rgba32f) uniform writeonly image2D lightGuideImg;
 float worldFrontDepth(ivec2 px) {
     float depth = texelFetch(depthtex0, px, 0).r;
     bool handOverlay = texelFetch(colortex9, px, 0).a > 0.0;
-    #ifdef DISTANT_HORIZONS
+    #ifdef LOD_MOD_ACTIVE
         bool nativeWater = texelFetch(colortex7, px, 0).a < 0.5;
     #else
         const bool nativeWater = false;
@@ -36,7 +36,7 @@ float worldFrontDepth(ivec2 px) {
         if (handOverlay) depth = texelFetch(depthtex1, px, 0).r;
         if (worldDepth != vec2(0.0)) depth = min(depth, (worldDepth.x + worldDepth.y) * (1.0 / 2048.0));
     }
-    #ifdef DISTANT_HORIZONS
+    #ifdef LOD_MOD_ACTIVE
         if (nativeWater && depth < 0.999999) return extendedDepth(linearizeDepth(depth));
     #endif
     return fsr3SceneDepth(px, depth, false);
@@ -53,8 +53,8 @@ vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth
     vec3 T = nativeTransmission.rgb;
     vec3 L = texelFetch(colortex6, q, 0).rgb;
     bool hasLodWater = false;
-    #ifdef DISTANT_HORIZONS
-        // DH draws before native translucency. A surviving native water fragment
+    #ifdef LOD_MOD_ACTIVE
+        // DH/Voxy water draws before native translucency. A surviving native water fragment
         // owns this pixel; otherwise composite the LOD water behind foreground layers.
         if (nativeTransmission.a >= 0.5) {
             vec4 lodWater = texelFetch(colortex3, q, 0);
@@ -89,8 +89,8 @@ vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth
             vec3 view;
             bool hit = d < 0.999999;
             if (hit) view = screenToView(vec3(uv, d));
-            #ifdef DISTANT_HORIZONS
-                else hit = distantViewAt(dhDepthTex1, q, view);
+            #ifdef LOD_MOD_ACTIVE
+                else hit = distantViewAt(LOD_DEPTH_OPAQUE, q, view);
             #endif
             if (!hit) {
                 view = unitViewRay * deepWaterDistance;
@@ -310,7 +310,7 @@ void main() {
 
     float farthestDepthInMeters = min(sceneViewDepth(farthestDepth), FSR3_FP16_MAX);
     float reactiveMask = 0.0;
-    #ifdef DISTANT_HORIZONS
+    #ifdef LOD_MOD_ACTIVE
         // Deep water can be almost opaque yet its distant reflection is stable.
         // Let TAA accumulate the subpixel shore while the receiver is stationary.
         if (onlyLodWater && isEyeInWater == 0 && validMotion && !sceneSkyDepth(centerDepth0)) {

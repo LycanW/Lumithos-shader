@@ -1,0 +1,3 @@
+// Shader stage entry point.
+#define LUMITHOS_NETHER
+#include "/fx/program/voxy/voxy_opaque.glsl"

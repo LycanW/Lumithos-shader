@@ -8,11 +8,7 @@
 const int EMITTER_ATLAS_GRID = 512;
 const float EMITTER_ATLAS_SCALE = 16383.0;
 
-layout(std430, binding = 11) buffer EmitterAtlas {
-    uvec4 buildGroups; // Indirect dispatch for the two prefix-sum passes.
-    ivec4 atlasLayout; // Atlas dimensions and texels per integral cell.
-    uvec4 sums[];     // Integrated RGB, and emitting-texel occupancy.
-} emitterAtlas;
+#define EMITTER_ATLAS_SUM(i) lightList.tail[EMITTER_ATLAS_TAIL_BASE + uint(i)]
 
 vec4 emissiveAtlasTexel(ivec2 p) {
     float emission = decodeLabPBREmission(texelFetch(colortex15, p, 0).a);
@@ -31,7 +27,7 @@ void cubeEmitterBounds(uint desc, ivec2 atlasPixels, out ivec2 lo, out ivec2 hi)
 
 uvec4 emitterAtlasPrefix(ivec2 corner) {
     if (any(lessThanEqual(corner, ivec2(0)))) return uvec4(0u);
-    return emitterAtlas.sums[corner.x - 1 + (corner.y - 1) * EMITTER_ATLAS_GRID];
+    return EMITTER_ATLAS_SUM(corner.x - 1 + (corner.y - 1) * EMITTER_ATLAS_GRID);
 }
 
 uvec4 emitterAtlasRect(ivec2 lo, ivec2 hi) {
@@ -40,22 +36,22 @@ uvec4 emitterAtlasRect(ivec2 lo, ivec2 hi) {
 }
 
 bool cubeAtlasMayEmit(uint desc, ivec2 atlasPixels) {
-    if (any(notEqual(atlasPixels, emitterAtlas.atlasLayout.xy))) return false;
+    if (any(notEqual(atlasPixels, lightList.atlasLayout.xy))) return false;
     ivec2 lo, hi;
     cubeEmitterBounds(desc, atlasPixels, lo, hi);
     if (any(greaterThanEqual(lo, hi))) return false;
-    ivec2 cell = emitterAtlas.atlasLayout.zw;
+    ivec2 cell = lightList.atlasLayout.zw;
     // The coarse cells can include adjacent sprites; prepare2 checks the
     // exact rectangle before publishing a light.
     return emitterAtlasRect(lo / cell, (hi + cell - 1) / cell).w != 0u;
 }
 
 vec4 cubeEmitterMoment(uint desc, ivec2 atlasPixels) {
-    if (any(notEqual(atlasPixels, emitterAtlas.atlasLayout.xy))) return vec4(0.0);
+    if (any(notEqual(atlasPixels, lightList.atlasLayout.xy))) return vec4(0.0);
     ivec2 lo, hi;
     cubeEmitterBounds(desc, atlasPixels, lo, hi);
     if (any(greaterThanEqual(lo, hi))) return vec4(0.0);
-    ivec2 cell = emitterAtlas.atlasLayout.zw;
+    ivec2 cell = lightList.atlasLayout.zw;
     ivec2 start = lo / cell, end = (hi + cell - 1) / cell;
     uvec4 moment = emitterAtlasRect(start, end);
     if (moment.w == 0u) return vec4(0.0);

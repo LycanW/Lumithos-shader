@@ -12,10 +12,10 @@ void main() {
     uvec4 rowSums[4];
     uvec4 localSum = uvec4(0u);
     for (int i = 0; i < 4; ++i) {
-        localSum += emitterAtlas.sums[column + (first + i) * EMITTER_ATLAS_GRID];
+        localSum += EMITTER_ATLAS_SUM(column + (first + i) * EMITTER_ATLAS_GRID);
         rowSums[i] = localSum;
     }
     uvec4 prefix = emitterAtlasExclusiveScan(localSum);
     for (int i = 0; i < 4; ++i)
-        emitterAtlas.sums[column + (first + i) * EMITTER_ATLAS_GRID] = rowSums[i] + prefix;
+        EMITTER_ATLAS_SUM(column + (first + i) * EMITTER_ATLAS_GRID) = rowSums[i] + prefix;
 }

@@ -3,14 +3,8 @@
 
 #include "/fx/lib/SceneGeo.glsl"
 
-const int EMITTER_TRIANGLE_LIMIT = 160;
 const uint EMITTER_CUBE = 0x80000000u;
 const float EMITTER_CELL_EPSILON = 1e-4;
-
-layout(std430, binding = 4) buffer EmitterGeometry {
-    uvec2 shapes[MAX_SCENE_LIGHTS]; // Cube face mask, or triangle count and total area.
-    uvec2 triangles[]; // EMITTER_TRIANGLE_LIMIT entries per light: primitive index and cumulative area.
-} emitterGeometry;
 
 bool beyondEmitterRange(float distance) {
     return EMITTER_RANGE > 0 && distance > float(EMITTER_RANGE);

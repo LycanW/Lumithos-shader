@@ -107,7 +107,7 @@ float sampledEmitterShare(ivec3 voxel, vec3 receiver, vec3 normal, out uvec2 sha
     ivec3 cell = voxel / 32;
     uint id = uint(cell.x + LIGHT_CELL_XZ * (cell.z + LIGHT_CELL_XZ * cell.y));
     uint index = lightList.cellLights[id * LIGHT_CELL_CAP + slot - 1u];
-    shape = emitterGeometry.shapes[index];
+    shape = lightList.shapes[index];
     if ((shape.x & EMITTER_CUBE) != 0u) {
         shape.x = EMITTER_CUBE | frontEmitterFaces(shape.x, receiver - vec3(voxel));
     }

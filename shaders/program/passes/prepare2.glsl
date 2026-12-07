@@ -31,7 +31,7 @@ void main() {
     uint idx = gl_GlobalInvocationID.x;
     uint lCount = min(lightList.lightCount, MAX_SCENE_LIGHTS);
     if (idx < lCount) {
-        emitterGeometry.shapes[idx] = uvec2(0u);
+        lightList.shapes[idx] = uvec2(0u);
         vec4 pAndP = lightList.lights[idx].posAndPower;
         ivec3 v = ivec3(floor(pAndP.xyz));
         if (!inVoxelBounds(v)) {
@@ -72,7 +72,7 @@ void main() {
             vec3 finalPos = vec3(v) + 0.5;
             lightList.lights[idx].posAndPower  = vec4(finalPos, emitStr);
             lightList.lights[idx].colorAndMeta = vec4(albLin, 0.5);
-            emitterGeometry.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 0u);
+            lightList.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 0u);
             binLight(v, sv.primHead, idx, emitStr, albLin);
             return;
         }
@@ -97,7 +97,7 @@ void main() {
             vec3 color = cubeMoment.rgb / strength;
             lightList.lights[idx].posAndPower = vec4(vec3(v) + 0.5, strength);
             lightList.lights[idx].colorAndMeta = vec4(color, 0.5);
-            emitterGeometry.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 1u);
+            lightList.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 1u);
             if (strength > 1e-4) atomicOr(lightList.hasMaterialLight, 1u);
             binLight(v, sv.primHead, idx, strength, color);
             return;
@@ -135,7 +135,7 @@ void main() {
                 if (area > 0.0) {
                     totalArea += area;
                     uint entry = idx * EMITTER_TRIANGLE_LIMIT + triangleCount;
-                    emitterGeometry.triangles[entry] = uvec2(primIdx, floatBitsToUint(totalArea));
+                    emitterTriangleWrite(entry, uvec2(primIdx, floatBitsToUint(totalArea)));
                     ++triangleCount;
                 }
                 for (int s = 0; s < 4; ++s) {
@@ -169,7 +169,7 @@ void main() {
         lightList.lights[idx].posAndPower  = vec4(bestPos, bestStr);
         lightList.lights[idx].colorAndMeta = vec4(bestCol, 0.18);
         if (triangleCount > 0u) {
-            emitterGeometry.shapes[idx] = uvec2(triangleCount, floatBitsToUint(totalArea));
+            lightList.shapes[idx] = uvec2(triangleCount, floatBitsToUint(totalArea));
             binLight(v, sv.primHead, idx, bestStr, bestCol);
         }
     }

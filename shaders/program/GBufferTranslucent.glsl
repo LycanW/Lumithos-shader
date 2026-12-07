@@ -160,10 +160,10 @@ void main() {
         vec3 opaqueView = screenToView(vec3(uv, opaqueDepth));
         thickness = max(distance(opaqueView, viewPos), 0.0);
     }
-    #ifdef DISTANT_HORIZONS
+    #ifdef LOD_MOD_ACTIVE
         else {
             vec3 lodView;
-            if (distantViewAt(dhDepthTex1, fragPx, lodView)) {
+            if (distantViewAt(LOD_DEPTH_OPAQUE, fragPx, lodView)) {
                 if (viewPos.z < lodView.z) discard;
                 thickness = max(length(lodView) - camDist, 0.0);
             }

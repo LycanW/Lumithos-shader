@@ -7,8 +7,8 @@ layout(local_size_x = 128) in;
 const ivec3 workGroups = ivec3(512, 1, 1);
 
 void main() {
-    ivec2 pixels = emitterAtlas.atlasLayout.xy;
-    ivec2 cell = emitterAtlas.atlasLayout.zw;
+    ivec2 pixels = lightList.atlasLayout.xy;
+    ivec2 cell = lightList.atlasLayout.zw;
     int row = int(gl_WorkGroupID.x);
     int first = 4 * int(gl_LocalInvocationIndex);
     uvec4 rowSums[4];
@@ -29,5 +29,5 @@ void main() {
     }
     uvec4 prefix = emitterAtlasExclusiveScan(localSum);
     for (int i = 0; i < 4; ++i)
-        emitterAtlas.sums[first + i + row * EMITTER_ATLAS_GRID] = rowSums[i] + prefix;
+        EMITTER_ATLAS_SUM(first + i + row * EMITTER_ATLAS_GRID) = rowSums[i] + prefix;
 }
