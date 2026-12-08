@@ -96,7 +96,6 @@
 #define DEBUG_VIEW 0 // [0 1 2 3 4 5 6]
 
 #if defined(TAA_ENABLED) && DEBUG_VIEW == 0
-    #define LUMI_FSR_STATIC_HISTORY_TAPS
     // PrepareInputs keeps rawMasks.r zero; transparency and pose rejection use g/a.
     #define LUMI_FSR_ZERO_RAW_REACTIVE_MASK
     #if RENDER_SCALE == 0
