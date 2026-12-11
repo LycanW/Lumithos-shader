@@ -5,7 +5,9 @@
 #include "/lib/Raytrace.glsl"
 #include "/fx/lib/SkyShadow.glsl"
 #ifdef DIFFUSE_SSRT
-    #include "/lib/ScreenTrace.glsl"
+    #define LUMI_SSR_SAMPLE_DEPTH
+    #include "/fx/lib/ScreenReflectionTrace.glsl"
+    #undef LUMI_SSR_SAMPLE_DEPTH
 #endif
 #include "/lib/RadianceCache.glsl"
 

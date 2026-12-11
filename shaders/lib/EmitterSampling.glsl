@@ -47,7 +47,7 @@ EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 
         vec3 p0, e1, e2;
         vec2 uv0, uv1, uv2;
         uint nextIndex;
-        ScenePrim prim = primPool.prims[entry.x];
+        ScenePrim prim = readScenePrimitive(entry.x);
         unpackScenePrim(prim, p0, e1, e2, uv0, uv1, uv2, samplePoint.tint,
                         samplePoint.blockEmission, samplePoint.translucent, nextIndex);
         // Reuse the residual within the selected CDF interval as a uniform draw.

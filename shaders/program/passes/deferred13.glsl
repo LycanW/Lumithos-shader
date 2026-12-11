@@ -490,7 +490,7 @@ void main() {
     // Metals use the traced signal at all roughnesses. Rough dielectrics blend toward diffuse GI.
     vec3 envBrdf = evalEnvBRDF(F0_rgb, NdotV, mat.roughness);
     vec3 kD_env  = isMetal ? vec3(0.0) : (1.0 - envBrdf);
-    float specTraceFade = isMetal ? 1.0 : smoothstep(SPECULAR_ROUGH_CUTOFF, 0.50, mat.roughness);
+    float specTraceFade = isMetal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, mat.roughness);
     vec3 specEnv;
     if (mat.isHand) {
         vec3 reflDir = reflect(-viewDir, mat.shadeNormal);
@@ -582,5 +582,6 @@ void main() {
         ));
     #endif
 
-    imageStore(colorimg0, px, vec4(finalLit, 1.0));
+    // Preserve analytic highlight peaks through lighting and keep the RGBA16F store finite.
+    imageStore(colorimg0, px, vec4(min(finalLit, vec3(65504.0)), 1.0));
 }

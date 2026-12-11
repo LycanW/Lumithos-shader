@@ -9,6 +9,7 @@
 // - Reflections: current-frame SSR when enabled, with voxel PT for off-screen geometry.
 #include "/lib/WaterSurface.glsl"
 #include "/fx/lib/MaterialMaps.glsl"
+#include "/lib/AirSideWaterReflection.glsl"
 
 uniform sampler2D gtexture;
 uniform sampler2D normals;
@@ -126,6 +127,17 @@ void main() {
 
     vec3 surfaceFresnel = fresnelSchlick(F0, NdotV);
     vec3 transmittedFraction = metal ? vec3(0.0) : (1.0 - surfaceFresnel);
+
+    #ifdef LUMI_AIR_SIDE_WATER
+        if (isWater && isEyeInWater != 1) {
+            shadeAirSideWater(vWorldPos, viewPos, N, geoN, V, camDist, thickness, vColor.rgb, albedo,
+                surfaceFresnel, transmittedFraction, vSkyLight, vBlockEmit, fragPx, radianceOut, transmitOut);
+            float scaledDepth = max(gl_FragCoord.z, 1e-7) * 2048.0;
+            float depthHigh = round(scaledDepth);
+            layerDepthOut = vec2(depthHigh, scaledDepth - depthHigh);
+            return;
+        }
+    #endif
 
     // ---- Lighting environment ----
     vec3 lightDir = getShadowLightDir();

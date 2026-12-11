@@ -175,7 +175,7 @@ void main() {
             vec2 virtualPixel=projectPrevious(receiver+normalize(direction)*imageDistance,jitter);
             float virtualParallax=length(virtualPixel-surfacePixel);
             // Only smooth glossy lobes carry a coherent virtual image; rougher surfaces stay on surface reprojection to avoid streaking.
-            float virtualCoherence=smoothstep(0.32,0.10,s.rough);
+            float virtualCoherence = 1.0 - smoothstep(0.10, 0.32, s.rough);
             History virt=real;
             if(valid && virtualCoherence>0.01 && virtualParallax>0.01) virt=lookup(glossHistoryTex,previousFootprint(virtualPixel,receiver,s,jitter,0.0),true);
             float aperture=max(0.005,s.rough*s.rough);

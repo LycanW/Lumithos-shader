@@ -121,10 +121,11 @@ void main() {
             vec3(0.1667, 0.1667, 0.6666)
         );
         for (int guard = 0; guard < EMITTER_TRIANGLE_LIMIT && primIdx != PRIM_END; ++guard) {
-            ScenePrim pr = primPool.prims[primIdx];
-            uint nextIdx = pr.meta.x;
-            uint e4 = (pr.meta.y >> 24u) & 15u;
-            if (e4 > 0u && (pr.meta.y & (1u << 29u)) == 0u) {
+            ScenePrim pr = readScenePrimitive(primIdx);
+            uint nextIdx = pr.traversal.y;
+            uint materialFlags = pr.material.w;
+            uint e4 = (materialFlags >> 24u) & 15u;
+            if (e4 > 0u && (materialFlags & (1u << 29u)) == 0u) {
                 vec3 p0, e1, e2, tintSrgb;
                 vec2 uv0, uv1, uv2;
                 float primEmit;

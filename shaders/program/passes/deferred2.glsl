@@ -1,7 +1,11 @@
+#define LUMI_READONLY_REFLECTION_GEOMETRY
+#define LUMI_OPAQUE_TERRAIN_TRACE
 
 // Pass: Specular Reflection (one path sample, configurable bounce limit)
 #include "/lib/SpecularTrace.glsl"
-#include "/lib/ScreenTrace.glsl"
+#define LUMI_SSR_SAMPLE_DEPTH
+#include "/fx/lib/ScreenReflectionTrace.glsl"
+#undef LUMI_SSR_SAMPLE_DEPTH
 #include "/fx/lib/MirrorSky.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

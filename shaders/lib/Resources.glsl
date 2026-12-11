@@ -135,7 +135,9 @@ struct SurfaceVoxel {
     uint primHead;   // Low 21 bits: primitive head or PRIM_END. High bits: one-based light slot within the cell.
 };
 
-layout(std430, binding = 0) coherent buffer SurfacePoolBuffer {
+#include "/fx/lib/VoxelSceneAccess.glsl"
+
+layout(std430, binding = 0) REFLECTION_GEOMETRY_ACCESS buffer SurfacePoolBuffer {
     SurfaceVoxel surfaces[];
 } surfacePool;
 
@@ -149,24 +151,7 @@ uint voxelLinearIndex(ivec3 v) {
     return uint(v.x) + uint(v.z) * uint(VOXEL_RES_XZ) + uint(v.y) * uint(VOXEL_RES_XZ * VOXEL_RES_XZ);
 }
 
-// ---- Track 2: Non-Cube Compact Primitive Pool (48 bytes/prim) ----
-struct ScenePrim {
-    uvec4 geo;  // x: packSnorm2x16(p0.xy*0.5), y: packSnorm2x16(p0.z*0.5, e1.x*0.5), z: packSnorm2x16(e1.yz*0.5), w: packSnorm2x16(e2.xy*0.5)
-    uvec4 uv;   // x: packSnorm2x16(e2.z*0.5, 0), y: packUnorm2x16(uv0), z: packUnorm2x16(uv1), w: packUnorm2x16(uv2)
-    uvec4 meta; // x: next, y: tintRgb8 | (emissive4 << 24) | (flags4 << 28), z: group skip link and high bound bits, w: packed group bounds
-};
-
-layout(std430, binding = 1) coherent buffer PrimPoolBuffer {
-    uint primCount;
-    uint entityPrimCount;
-    uint pad1;
-    uint pad2;
-    ScenePrim prims[];
-} primPool;
-
-uint primitiveCapacity() {
-    return min(uint(primPool.prims.length()), PRIM_END);
-}
+#include "/fx/lib/VoxelPrimitivePool.glsl"
 
 // Iris discovers boolean shader options through #ifdef and #ifndef.
 #ifdef ENTITY_REFLECTIONS
@@ -185,7 +170,7 @@ const uint ENTITY_SUPER_WORDS = (SUPER_RES_XZ * SUPER_RES_XZ * SUPER_RES_Y + 31)
     const uint ENTITY_POSE_WORDS = 1u << (ENTITY_POSE_BITS - 5u);
 #endif
 
-layout(std430, binding = 5) coherent buffer EntityPoolBuffer {
+layout(std430, binding = 5) REFLECTION_GEOMETRY_ACCESS buffer EntityPoolBuffer {
     ivec4 heldLightMoments[2]; // View-space first moment and emitting weight, in fixed point.
     uint texelCount;
     uint words[];
