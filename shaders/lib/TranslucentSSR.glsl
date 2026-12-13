@@ -4,7 +4,6 @@
 #include "/fx/lib/MirrorSky.glsl"
 #include "/fx/lib/DistantDepth.glsl"
 
-#include "/fx/lib/ScreenReflectionTrace.glsl"
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
 layout(rgba16f) uniform readonly image2D colorimg0;
 

@@ -26,6 +26,7 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
                           out float hitDist, out uint entityPose, out vec3 skyThroughput) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
+    float bounceSkyLight = 0.0;
     hitDist = 0.0; // No measured geometry distance for a cache fallback.
     entityPose = 0u;
     skyThroughput = vec3(0.0);
@@ -47,8 +48,10 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
                 radiance += throughput * queryRadianceCache(hit.worldPos, -rayDir, 0u, false);
             else if (bounce == 0)
                 skyThroughput = throughput;
-            else
-                radiance += throughput * evalSky(rayDir, false);
+            else {
+                float visibility = reflectionSkyVisibility(bounceSkyLight);
+                if (visibility > 0.0) radiance += throughput * visibility * evalSky(rayDir, false);
+            }
             break;
         }
         if (hit.dist <= 0.0) break;
@@ -117,6 +120,7 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
             throughput *= share * nextWeight;
             rayOrig = makeCornerSafeRayOrigin(hit.worldPos, hit.normal, view, hit.dist);
             rayDir = nextDir;
+            bounceSkyLight = hit.skyLight;
             roughness = max(roughness, hit.roughness);
             smoothSteps = SPECULAR_MAX_STEPS;
         #endif

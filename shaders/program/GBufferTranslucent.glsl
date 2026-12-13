@@ -131,7 +131,7 @@ void main() {
     #ifdef LUMI_AIR_SIDE_WATER
         if (isWater && isEyeInWater != 1) {
             shadeAirSideWater(vWorldPos, viewPos, N, geoN, V, camDist, thickness, vColor.rgb, albedo,
-                surfaceFresnel, transmittedFraction, vSkyLight, vBlockEmit, fragPx, radianceOut, transmitOut);
+                surfaceFresnel, vSkyLight, vBlockEmit, fragPx, radianceOut, transmitOut);
             float scaledDepth = max(gl_FragCoord.z, 1e-7) * 2048.0;
             float depthHigh = round(scaledDepth);
             layerDepthOut = vec2(depthHigh, scaledDepth - depthHigh);
@@ -144,7 +144,7 @@ void main() {
     vec3 directCol = getDirectLightColor();
     #ifdef LUMITHOS_OVERWORLD
         #ifdef SPECULAR_REFLECTIONS
-            // Water and mirror-smooth glass already reflect the real sky disc via waterReflectionSky.
+            // Water and mirror-smooth glass already reflect the real sky disc via reflectionSky.
             bool analyticGlint = !viewFromInside && !isWater && !usesMirrorDirection(roughness);
         #else
             bool analyticGlint = !viewFromInside;
@@ -162,13 +162,13 @@ void main() {
     #endif
 
     float skyFactor = smoothstep(0.35, 0.95, vSkyLight);
-    vec3 rcUp = queryRadianceCache(vWorldPos + geoN * 0.3, geoN, 0u, false);
-    vec3 skyDirAmb = evalSky(geoN, false) * (0.15 + 0.85 * vSkyLight);
+    vec3 rcUp = waterLocalLighting(vWorldPos, geoN);
+    vec3 skyDirAmb = ambientReflectionSky(geoN, vSkyLight);
     vec3 ambient = (luma(rcUp) > 1e-5) ? mix(rcUp, max(rcUp, skyDirAmb), skyFactor) : skyDirAmb;
 
     float traceWeight = metal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, roughness);
     vec3 envWeight = isWater ? surfaceFresnel : evalEnvBRDF(F0, NdotV, roughness);
-    vec3 env = envWeight * ambient;
+    vec3 env = envWeight * (isWater ? skyDirAmb : ambient);
     vec3 reflected = env;
     bool doAirTrace = false;
     vec3 airR = vec3(0.0);
@@ -203,6 +203,7 @@ void main() {
         int rayCount = doAirTrace ? 1 : 0;
     #endif
     vec3 rayResult = vec3(0.0);
+    vec3 unresolved = vec3(0.0);
     for (int rayIdx = min(frameCounter, 0); rayIdx < rayCount; ++rayIdx) {
         #ifndef TRANSLUCENT_ENTITY
             bool submergedRay = viewFromInside && (rayIdx == 0);
@@ -265,12 +266,8 @@ void main() {
             #endif
             if (maxOf(skyThroughput) > 0.0) {
                 bool mirrorSky = viewFromInside || isWater || usesMirrorDirection(roughness);
-                #ifdef LUMITHOS_END
-                    vec3 skyCol = waterReflectionSkyEx(dir, mirrorSky, true);
-                #else
-                    vec3 skyCol = waterReflectionSkyEx(dir, mirrorSky, mirrorSky);
-                #endif
-                local += skyThroughput * skyCol;
+                local += translucentReflectionSky(dir, mirrorSky, reflectionSkyVisibility(vSkyLight),
+                    skyThroughput, screenWeight, unresolved);
             }
             radiance = mix(local, screenColor, screenWeight);
         }
@@ -299,8 +296,13 @@ void main() {
     if (isWater) {
         if (!viewFromInside) {
             waterLookingIn(vWorldPos, -V, thickness, waterMedium(vColor.rgb, vSkyLight), T, L);
-            L = transmittedFraction * L + reflected + sunSpec;
-            T *= transmittedFraction;
+            #ifdef SPECULAR_REFLECTIONS
+                if (!doAirTrace) unresolved = vec3(1.0);
+            #else
+                unresolved = vec3(1.0 - reflectionSkyVisibility(vSkyLight));
+            #endif
+            vec3 localLight = rcUp;
+            composeWaterReflection(T, L, surfaceFresnel, reflected + sunSpec, unresolved, localLight);
         } else {
             float depth = geoN.y < -0.5 ? max(vWorldPos.y - eyePos.y, 0.0) : 0.0;
             vec3 wT, wL;

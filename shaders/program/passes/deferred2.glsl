@@ -116,12 +116,9 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
         vec3 skyThroughput;
         radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, SPECULAR_MAX_STEPS, hitDist, entityPose, skyThroughput);
         if (maxOf(skyThroughput) > 0.0) {
-            #ifdef LUMITHOS_END
-                vec3 skyCol = evalMirrorSkyEx(rayDir, !roughReflection, true);
-            #else
-                vec3 skyCol = evalMirrorSkyEx(rayDir, !roughReflection, !roughReflection);
-            #endif
-            radiance += skyThroughput * skyCol;
+            // This pass runs before the current frame's sky is available.
+            float visibility = reflectionSkyVisibility(readGBuffer(px).skyLight);
+            radiance += skyThroughput * sampleReflectionSky(rayDir, !roughReflection, false, visibility);
         }
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             originOffset = rayOrig - worldPos;

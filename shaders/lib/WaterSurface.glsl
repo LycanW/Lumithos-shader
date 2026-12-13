@@ -3,7 +3,7 @@
 #include "/fx/lib/WaterSurface.glsl"
 
 // At a submerged interface, only the ray transmitted into air can see the sky.
-vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, bool useVoxels, ivec2 px, WaterMedium medium) {
+vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, float skyLight, bool useVoxels, ivec2 px, WaterMedium medium) {
     vec3 start = pos + 0.04 * side;
     vec3 view = (gbufferModelView * vec4(start, 1.0)).xyz;
     vec3 screenCol = vec3(0.0);
@@ -30,11 +30,11 @@ vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, bool use
         }
     #endif
     if (submergedRay) local = immersedRayColor(local, pos, dir, hitDist, medium);
-    else if (maxOf(skyThroughput) > 0.0) local += skyThroughput * waterReflectionSky(dir);
+    else if (maxOf(skyThroughput) > 0.0) local += skyThroughput * reflectionSky(dir, true, skyLight);
     return mix(local, screenCol, weight);
 }
 
-vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNormal, bool useVoxels, ivec2 px) {
+vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNormal, float skyLight, bool useVoxels, ivec2 px) {
     WaterMedium medium = cameraWaterMedium();
     float F = evalSnellInternalFresnel(saturate(dot(-eyeRay, normal)));
     // Total internal reflection leaves only the ray that stays in water.
@@ -44,7 +44,7 @@ vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNorm
         bool reflected = i == 0;
         vec3 dir = reflected ? reflect(eyeRay, normal) : refract(eyeRay, normal, WATER_IOR);
         vec3 side = reflected ? geoNormal : -geoNormal;
-        vec3 color = waterBoundaryRay(pos, side, dir, reflected, useVoxels, px, medium);
+        vec3 color = waterBoundaryRay(pos, side, dir, reflected, skyLight, useVoxels, px, medium);
         boundary = reflected ? color : mix(color, boundary, F);
     }
 
@@ -55,7 +55,7 @@ vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNorm
     return boundary * T + L;
 }
 
-vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNormal) {
-    return waterLookingOut(pos, view, eyeRay, normal, geoNormal, false, ivec2(0));
+vec3 waterLookingOut(vec3 pos, vec3 view, vec3 eyeRay, vec3 normal, vec3 geoNormal, float skyLight) {
+    return waterLookingOut(pos, view, eyeRay, normal, geoNormal, skyLight, false, ivec2(0));
 }
 #endif
