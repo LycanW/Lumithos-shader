@@ -1,8 +1,8 @@
 
 // Pass: Pure Indirect Diffuse GI (1 SPP + L1 SH vMF Path Guiding + Hybrid 64-Way Trace)
 // Direct block-light NEE runs in dedicated lightweight deferred1.csh to eliminate GRF register spilling!
-#define TRACE_TERRAIN_GROUPS
 #include "/lib/Raytrace.glsl"
+#include "/lib/EmitterContribution.glsl"
 #include "/fx/lib/SkyShadow.glsl"
 #ifdef DIFFUSE_SSRT
     #define LUMI_SSR_SAMPLE_DEPTH

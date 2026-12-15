@@ -2,8 +2,8 @@
 #define LIB_SPECULAR_TRACE_GLSL
 
 #define TRACE_HIGH_PRIM_GUARD
-#define TRACE_TERRAIN_GROUPS
 #include "/lib/Raytrace.glsl"
+#include "/lib/EmitterContribution.glsl"
 #include "/fx/lib/SkyShadow.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/GlossLobe.glsl"
