@@ -51,6 +51,16 @@ float coveredHitEmission(TraceHit hit, vec3 receiver) {
     return emission;
 }
 
+// Mirrors see the emitting surface. Rough reflections receive held light
+// through the direct lobe instead. Neither uses the diffuse NEE share.
+float specularHitEmission(TraceHit hit, vec3 receiver, float roughness) {
+    float emission = coveredHitEmission(hit, receiver);
+    #ifdef ENTITY_REFLECTIONS_ENABLED
+        if (usesMirrorDirection(roughness)) emission += hit.heldEmission;
+    #endif
+    return emission;
+}
+
 vec3 indirectHitEmission(TraceHit hit, vec3 receiver, vec3 normal) {
     float emission = coveredHitEmission(hit, receiver);
     if (emission <= 0.0) return vec3(0.0);

@@ -116,11 +116,10 @@ void main() {
         TraceHit hit = traceScene(vec3(0.0), direction, DIFFUSE_MAX_STEPS, 1.0, true);
         vec3 gi = vec3(0.0);
         if (hit.hit) {
-            gi += indirectHitEmission(hit, vec3(0.0), direction);
             vec3 lightDir = getShadowLightDir();
             vec3 direct = evaluateHitDirect(hit, direction, lightDir);
             vec3 bounce = (hit.dist > 0.0) ? readRadianceCache(hit.worldPos, hit.normal) : vec3(0.0);
-            gi += secondaryHitLighting(hit, direction, lightDir, direct, bounce, false);
+            gi = evaluateDiffuseHit(hit, direction, vec3(0.0), direction, lightDir, direct, bounce);
             gi *= hit.throughput;
         } else if (hit.exitedGrid) {
             #ifdef LUMITHOS_OVERWORLD

@@ -12,10 +12,9 @@ vec3 sampleCacheBounce(vec3 rayOrig, vec3 surfaceNormal, vec3 rayDir, vec3 light
     TraceHit hit = traceScene(rayOrig, rayDir, RC_MAX_STEPS, 1.0, true);
     vec3 incoming;
     if (hit.hit) {
-        incoming = indirectHitEmission(hit, rayOrig, surfaceNormal);
         vec3 direct = evaluateHitDirect(hit, rayDir, lightDir, true, directCol);
         vec3 bounce = readRadianceCache(hit.worldPos, hit.normal);
-        incoming += secondaryHitLighting(hit, rayDir, lightDir, direct, bounce, false);
+        incoming = evaluateDiffuseHit(hit, rayDir, rayOrig, surfaceNormal, lightDir, direct, bounce);
     } else if (hit.exitedGrid) {
         incoming = evalSky(rayDir, false);
     } else {

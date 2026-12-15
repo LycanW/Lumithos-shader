@@ -2,7 +2,6 @@
 #define LIB_SPECULAR_TRACE_GLSL
 
 #include "/lib/Raytrace.glsl"
-#include "/lib/EmitterContribution.glsl"
 #include "/lib/HitLighting.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/GlossLobe.glsl"
@@ -55,11 +54,7 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
         }
         if (hit.dist <= 0.0) break;
 
-        float emission = coveredHitEmission(hit, rayOrig);
-        #ifdef ENTITY_REFLECTIONS_ENABLED
-            // Smooth mirrors see the finite emitting surface. Rough surfaces use their direct-light lobe.
-            if (usesMirrorDirection(roughness)) emission += hit.heldEmission;
-        #endif
+        float emission = specularHitEmission(hit, rayOrig, roughness);
         radiance += throughput * hit.albedo * (emission * EMISSIVE_SCALE);
 
         vec3 direct = evaluateHitDirect(hit, rayDir, lightDir);

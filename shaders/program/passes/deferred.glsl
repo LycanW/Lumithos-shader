@@ -4,7 +4,6 @@
 #define VOXEL_TRACE_REGROUP
 #include "/lib/Raytrace.glsl"
 #undef VOXEL_TRACE_REGROUP
-#include "/lib/EmitterContribution.glsl"
 #include "/lib/HitLighting.glsl"
 #ifdef DIFFUSE_SSRT
     #define LUMI_SSR_SAMPLE_DEPTH
@@ -98,15 +97,13 @@ void main() {
         TraceHit hit = traceScene(rayOrig, rayDir, DIFFUSE_MAX_STEPS, 1.0, true);
         if (hit.hit) {
             hitDist = hit.dist;
-            radiance += indirectHitEmission(hit, rayOrig, shadeNormal);
-
             vec3 lightDir = getShadowLightDir();
             vec3 direct = evaluateHitDirect(hit, rayDir, lightDir);
 
             // A zero-distance solid-start guard carries no measured surface.
             vec3 bounce = vec3(0.0);
             if (hit.dist > 0.0) bounce = sampleRadianceCacheStochastic(hit.worldPos, hit.normal, stbn2D(bnPx, bnSeq, 5u));
-            radiance += secondaryHitLighting(hit, rayDir, lightDir, direct, bounce, false);
+            radiance = evaluateDiffuseHit(hit, rayDir, rayOrig, shadeNormal, lightDir, direct, bounce);
             radiance *= hit.throughput;
         } else if (hit.exitedGrid) {
             radiance = evalSky(rayDir, false) * hit.throughput;
