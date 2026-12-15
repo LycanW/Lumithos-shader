@@ -4,57 +4,22 @@
 #include "/lib/EmitterSampling.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#if DEBUG_VIEW == 1 || DIFFUSE_TRACE_RES == 2
-    #define DIFFUSE_MODE 2
-#elif DIFFUSE_TRACE_RES == 1
-    #define DIFFUSE_MODE 1
-#else
-    #define DIFFUSE_MODE 0
-#endif
+#include "/lib/DiffuseReceiver.glsl"
 
 layout(rgba16f) uniform image2D colorimg3;
 
 void main() {
     if (lightList.lightCount == 0u) return;
 
-    ivec2 tid = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 bnPx = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 px = diffusePixel(bnPx);
     ivec2 res = ivec2(screenSize());
-    #if DIFFUSE_MODE == 0
-        int f4 = frameCounter & 3;
-        ivec2 qOff = ivec2(((f4 >> 1) ^ (f4 & 1)) & 1, f4 & 1);
-        ivec2 px = tid * 2 + qOff;
-        ivec2 bnPx = tid;
-        int bnSeq = (frameCounter >> 2) + f4 * 197;
-    #elif DIFFUSE_MODE == 1
-        ivec2 px = ivec2(tid.x * 2 + ((tid.y ^ frameCounter) & 1), tid.y);
-        ivec2 bnPx = tid;
-        int bnSeq = (frameCounter >> 1) + (frameCounter & 1) * 197;
-    #else
-        ivec2 px = tid;
-        ivec2 bnPx = px;
-        int bnSeq = frameCounter;
-    #endif
     if (any(greaterThanEqual(px, res))) return;
-
-    float depth = texelFetch(depthtex1, px, 0).r;
-    if (depth >= 0.999999) return;
-
-    float rough;
-    bool isHand;
-    readGBufferRoughHand(px, rough, isHand);
-    if (isHand) return;
-
-    vec3 geoNormal, shadeNormal;
-    readGBufferNormals(px, geoNormal, shadeNormal);
-
-    vec2 uv = (vec2(px) + 0.5) * texelSize();
-    vec3 viewPos = screenToView(vec3(uv, depth));
-    vec3 worldPos = viewToWorld(viewPos);
+    int bnSeq = diffuseNoiseIndex();
+    vec3 viewPos, worldPos, geoNormal, shadeNormal;
+    if (!loadDiffuseReceiver(px, viewPos, worldPos, geoNormal, shadeNormal)) return;
     if (rasterDiffuseWeights(worldPos).y >= 1.0) return;
-    vec3 eyeToSurf = mat3(gbufferModelViewInverse) * viewPos;
-    float camDist = length(eyeToSurf);
-    vec3 toCam = -eyeToSurf / max(camDist, 1e-4);
-    vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, toCam, camDist);
+    vec3 rayOrig = diffuseRayOrigin(viewPos, worldPos, geoNormal);
 
     vec3 neeDir = vec3(0.0, 1.0, 0.0);
     vec2 lightRandom = sampleBlueNoiseRG(bnPx + ivec2(0, 64), bnSeq);

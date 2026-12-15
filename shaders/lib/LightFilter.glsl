@@ -1,7 +1,7 @@
 #ifndef LIB_LIGHT_FILTER_GLSL
 #define LIB_LIGHT_FILTER_GLSL
 
-#include "/lib/Resources.glsl"
+#include "/lib/DiffuseSampling.glsl"
 
 uniform sampler2D lightGuideTex;
 uniform sampler2D diffuseWorkTex;
@@ -31,17 +31,6 @@ FilterSurface filterSurface(ivec2 p) {
 // Four full-resolution tiles: slow/intermediate, fast, prepared sample, spatial result.
 ivec2 workPixel(ivec2 p, int tile) {
     return p + ivec2(tile & 1, tile >> 1) * ivec2(screenSize());
-}
-
-bool diffuseTraced(ivec2 p) {
-    #if DIFFUSE_TRACE_RES == 0
-        int y = frameCounter & 1;
-        return all(equal(p & 1, ivec2(((frameCounter >> 1) ^ y) & 1, y)));
-    #elif DIFFUSE_TRACE_RES == 1
-        return ((p.x ^ p.y ^ frameCounter) & 1) == 0;
-    #else
-        return true;
-    #endif
 }
 
 bool glossTraced(ivec2 p) {
@@ -89,15 +78,6 @@ float glossWeight(float a, float b, float cosine) {
 float reflectionFraction(float distance, float eyeDistance) {
     if (distance >= 65504.0) return 1.0;
     return distance / max(distance + eyeDistance, 1e-5);
-}
-
-// Checkerboard reconstruction and temporal history have different clocks.
-bool diffuseField(ivec2 p) {
-    #if DIFFUSE_TRACE_RES == 0
-        return ((p.x ^ p.y ^ (frameCounter >> 1)) & 1) == 0;
-    #else
-        return diffuseTraced(p);
-    #endif
 }
 
 float nextHistoryAge(float previousAge, float coverage, float maxAge) {

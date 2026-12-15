@@ -1,7 +1,9 @@
 
 // Pass: Pure Indirect Diffuse GI (1 SPP + L1 SH vMF Path Guiding + Hybrid 64-Way Trace)
 // Direct block-light NEE runs in dedicated lightweight deferred1.csh to eliminate GRF register spilling!
+#define VOXEL_TRACE_REGROUP
 #include "/lib/Raytrace.glsl"
+#undef VOXEL_TRACE_REGROUP
 #include "/lib/EmitterContribution.glsl"
 #include "/fx/lib/SkyShadow.glsl"
 #ifdef DIFFUSE_SSRT
@@ -12,55 +14,21 @@
 #include "/lib/RadianceCache.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#if DEBUG_VIEW == 1 || DIFFUSE_TRACE_RES == 2
-    #define DIFFUSE_MODE 2
-#elif DIFFUSE_TRACE_RES == 1
-    #define DIFFUSE_MODE 1
-#else
-    #define DIFFUSE_MODE 0
-#endif
+#include "/lib/DiffuseReceiver.glsl"
 
 layout(rgba16f) uniform writeonly image2D colorimg3;
 
 void main() {
-    ivec2 tid = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 bnPx = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 px = diffusePixel(bnPx);
     ivec2 res = ivec2(screenSize());
-    #if DIFFUSE_MODE == 0
-        int f4 = frameCounter & 3;
-        ivec2 qOff = ivec2(((f4 >> 1) ^ (f4 & 1)) & 1, f4 & 1);
-        ivec2 px = tid * 2 + qOff;
-        ivec2 bnPx = tid;
-        int bnSeq = (frameCounter >> 2) + f4 * 197;
-    #elif DIFFUSE_MODE == 1
-        ivec2 px = ivec2(tid.x * 2 + ((tid.y ^ frameCounter) & 1), tid.y);
-        ivec2 bnPx = tid;
-        int bnSeq = (frameCounter >> 1) + (frameCounter & 1) * 197;
-    #else
-        ivec2 px = tid;
-        ivec2 bnPx = px;
-        int bnSeq = frameCounter;
-    #endif
     if (any(greaterThanEqual(px, res))) return;
-
-    float depth = texelFetch(depthtex1, px, 0).r;
-    if (depth >= 0.999999) {
+    int bnSeq = diffuseNoiseIndex();
+    vec3 viewPos, worldPos, geoNormal, shadeNormal;
+    if (!loadDiffuseReceiver(px, viewPos, worldPos, geoNormal, shadeNormal)) {
         imageStore(colorimg3, px, vec4(0.0));
         return;
     }
-
-    float rough;
-    bool isHand;
-    readGBufferRoughHand(px, rough, isHand);
-    if (isHand) {
-        imageStore(colorimg3, px, vec4(0.0));
-        return;
-    }
-    vec3 geoNormal, shadeNormal;
-    readGBufferNormals(px, geoNormal, shadeNormal);
-
-    vec2 uv = (vec2(px) + 0.5) * texelSize();
-    vec3 viewPos  = screenToView(vec3(uv, depth));
-    vec3 worldPos = viewToWorld(viewPos);
     vec2 traceWeights = 1.0 - rasterDiffuseWeights(worldPos);
     if (traceWeights.x <= 0.0) {
         imageStore(colorimg3, px, vec4(0.0, 0.0, 0.0, 64.0));
@@ -70,9 +38,9 @@ void main() {
     // Register each visible pixel's exact cache cell once per 16 frames.
     // Lower frame bits have already selected the traced pixel in each tile.
     #if DIFFUSE_MODE == 0
-        bool registerSurface = ((tid.x ^ (frameCounter >> 2)) & 1) == 0 && ((tid.y ^ (frameCounter >> 3)) & 1) == 0;
+        bool registerSurface = ((bnPx.x ^ (frameCounter >> 2)) & 1) == 0 && ((bnPx.y ^ (frameCounter >> 3)) & 1) == 0;
     #elif DIFFUSE_MODE == 1
-        bool registerSurface = ((tid.x ^ (frameCounter >> 1)) & 3) == 0 && ((tid.y ^ (frameCounter >> 3)) & 1) == 0;
+        bool registerSurface = ((bnPx.x ^ (frameCounter >> 1)) & 3) == 0 && ((bnPx.y ^ (frameCounter >> 3)) & 1) == 0;
     #else
         bool registerSurface = ((px.x ^ frameCounter) & 3) == 0 && ((px.y ^ (frameCounter >> 2)) & 3) == 0;
     #endif
@@ -105,7 +73,7 @@ void main() {
     bool ssrtHit = false;
 
     #ifdef DIFFUSE_SSRT
-        if (!isHand && frameCounter > 1) {
+        if (frameCounter > 1) {
             vec2 prevHitUV;
             float ssDist;
             ivec3 hitVoxel;
@@ -126,10 +94,7 @@ void main() {
     #endif
 
     if (!ssrtHit) {
-        vec3 eyeToSurf = mat3(gbufferModelViewInverse) * viewPos;
-        float camDist = length(eyeToSurf);
-        vec3 toCam = -eyeToSurf / max(camDist, 1e-4);
-        vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, toCam, camDist);
+        vec3 rayOrig = diffuseRayOrigin(viewPos, worldPos, geoNormal);
         TraceHit hit = traceScene(rayOrig, rayDir, DIFFUSE_MAX_STEPS, 1.0, true);
         if (hit.hit) {
             hitDist = hit.dist;
