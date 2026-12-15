@@ -20,7 +20,7 @@
 #define LIGHT_CELL_XZ      (VOXEL_RES_XZ / LIGHT_CELL_SIZE)
 #define LIGHT_CELL_Y       (VOXEL_RES_Y / LIGHT_CELL_SIZE)
 #define LIGHT_CELL_TOTAL   uint(LIGHT_CELL_XZ * LIGHT_CELL_XZ * LIGHT_CELL_Y)
-#define LIGHT_CELL_CAP     256u
+#define LOCAL_LIGHT_MAX_REACH (0.5 * float(LIGHT_CELL_SIZE))
 
 // ---- World-Space 4-Way Set-Associative Surface Hash Cache (262,144 directed patches = 4.0 MB) ----
 #define SC_NUM_BUCKETS      65536u

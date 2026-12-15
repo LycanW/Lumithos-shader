@@ -1,5 +1,5 @@
-#ifndef LIB_EMITTERSTORAGE_GLSL
-#define LIB_EMITTERSTORAGE_GLSL
+#ifndef LIB_EMITTER_STORAGE_GLSL
+#define LIB_EMITTER_STORAGE_GLSL
 
 struct SceneLight {
     vec4 posAndPower;  // xyz: voxel-space emitter center, w: block emission level (0..1)
@@ -10,20 +10,17 @@ struct SceneLight {
 const int EMITTER_TRIANGLE_LIMIT = TERRAIN_TRACE_MAX_PRIMITIVES;
 const uint EMITTER_ATLAS_TAIL_BASE = (MAX_SCENE_LIGHTS * uint(EMITTER_TRIANGLE_LIMIT)) / 2u;
 
-// Unified Emitter & Direct-Light SSBO (binding 3, 12,823,904 B):
-//   [0..15]          16 B     : buildGroups (indirect.prepare1_c/d = 3 0)
-//   [16..31]         16 B     : atlasLayout (atlas dimensions and integral cell size)
-//   [32..240991]    240,960 B : lightCount, cellCount[76], cellLights[19200], lights[4096], shapes[4096]
-//   [240992..]      tail[]    : emitter triangles (524,288 uvec4s) + emitter atlas sums (262,144 uvec4s)
+// Binding 3, std430: dispatch at 0, atlas layout at 16, counters at 32.
+// Cells at 40, pending at 640, indices at 17024, lights at 33408,
+// shapes at 164480, triangle/atlas tail at 197248. Total 12,780,160 bytes.
 layout(std430, binding = 3) coherent buffer LightListBuffer {
     uvec4 buildGroups;
     ivec4 atlasLayout;
     uint lightCount;
     uint hasMaterialLight; // Nonzero if this frame registered a material-only cube emitter.
-    uint pad1;
-    uint pad2;
-    uint cellCount[76];                                 // 5x3x5 = 75 macro-cells (32^3 voxels each) + 1 pad
-    uint cellLights[LIGHT_CELL_TOTAL * LIGHT_CELL_CAP]; // O(1) flat light indices per macro-cell
+    uvec2 cells[LIGHT_CELL_TOTAL];   // x = compact base, y = accepted count
+    uint pending[MAX_SCENE_LIGHTS]; // one cell/rank pair per candidate, zero if rejected
+    uint cellLights[MAX_SCENE_LIGHTS];
     SceneLight lights[MAX_SCENE_LIGHTS];                // 4096 * 32B
     uvec2 shapes[MAX_SCENE_LIGHTS];                     // Cube face mask, or triangle count and total area.
     uvec4 tail[];                                       // Emitter triangles + summed-area atlas table.
@@ -39,7 +36,6 @@ void emitterTriangleWrite(uint index, uvec2 value) {
     else                    lightList.tail[index >> 1u].zw = value;
 }
 
-
 uint emitterCandidateCount() {
     return min(lightList.lightCount, MAX_SCENE_LIGHTS);
 }
@@ -53,15 +49,34 @@ void resetEmitterIndex(uint slot) {
         lightList.lightCount = 0u;
         lightList.hasMaterialLight = 0u;
     }
-    if (slot < LIGHT_CELL_TOTAL) lightList.cellCount[slot] = 0u;
+    if (slot < LIGHT_CELL_TOTAL) lightList.cells[slot] = uvec2(0u);
 }
 
 uint emitterCellId(ivec3 cell) {
     return uint(cell.x + LIGHT_CELL_XZ * (cell.z + LIGHT_CELL_XZ * cell.y));
 }
 
-uint emitterCellBase(uint id) {
-    return id * LIGHT_CELL_CAP;
+// The 21-bit primitive head leaves 11 bits. Use two spare tint flags
+// for the rest of the one-based global index. Bit 28 belongs to capture.
+uvec2 encodeEmitterReference(uint index) {
+    uint ref = index + 1u;
+    return uvec2(ref << 21u, (ref >> 11u) << 30u);
+}
+
+uint emitterReference(uint address) {
+    uint lo = surfacePool.surfaces[address].primHead >> 21u;
+    uint hi = surfacePool.surfaces[address].tintAndSky >> 30u;
+    return (hi << 11u) | lo;
+}
+
+// prepare2 records the local rank before the compact bases are known.
+// Zero is reserved for candidates that failed material/geometry filtering.
+uint emitterTicket(uint id, uint rank) {
+    return ((id + 1u) << 16u) | rank;
+}
+
+uvec2 decodeEmitterTicket(uint ticket) {
+    return uvec2((ticket >> 16u) - 1u, ticket & 0xffffu);
 }
 
 #endif

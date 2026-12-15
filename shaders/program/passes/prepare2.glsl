@@ -20,6 +20,7 @@ void main() {
     uint idx = gl_GlobalInvocationID.x;
     uint lCount = emitterCandidateCount();
     if (idx < lCount) {
+        lightList.pending[idx] = 0u;
         lightList.shapes[idx] = uvec2(0u);
         vec4 pAndP = lightList.lights[idx].posAndPower;
         ivec3 v = ivec3(floor(pAndP.xyz));

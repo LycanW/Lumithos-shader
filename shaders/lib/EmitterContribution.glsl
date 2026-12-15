@@ -7,7 +7,7 @@
 
 // Direct samples and indirect emitter hits share the same distance and coverage window.
 float localLightWindow(float dist2, float strength) {
-    float reach = clamp(strength * 16.0, 4.0, 16.0);
+    float reach = clamp(strength * LOCAL_LIGHT_MAX_REACH, 4.0, LOCAL_LIGHT_MAX_REACH);
     float r2 = dist2 / (reach * reach);
     float window = max(1.0 - r2 * r2, 0.0);
     return window * window;

@@ -1,13 +1,12 @@
-#ifndef LIB_EMITTERINDEX_GLSL
-#define LIB_EMITTERINDEX_GLSL
+#ifndef LIB_EMITTER_INDEX_GLSL
+#define LIB_EMITTER_INDEX_GLSL
 
 #include "/lib/Resources.glsl"
 
 bool findEmitter(ivec3 voxel, out uint index) {
-    uint slot = surfacePool.surfaces[voxelLinearIndex(voxel)].primHead >> 21u;
-    if (slot == 0u || slot > LIGHT_CELL_CAP) return false;
-    uint id = emitterCellId(voxel / LIGHT_CELL_SIZE);
-    index = lightList.cellLights[emitterCellBase(id) + slot - 1u];
+    uint ref = emitterReference(voxelLinearIndex(voxel));
+    if (ref == 0u) return false;
+    index = ref - 1u;
     return true;
 }
 
@@ -23,7 +22,7 @@ void gatherEmitters(vec3 vPos, out EmitterNeighborhood list) {
     list.count = 0;
     list.total = 0u;
     if (!inVoxelBounds(ivec3(floor(vPos)))) return;
-    ivec3 first = ivec3(floor((vPos - 16.0) * (1.0 / float(LIGHT_CELL_SIZE))));
+    ivec3 first = ivec3(floor((vPos - LOCAL_LIGHT_MAX_REACH) * (1.0 / float(LIGHT_CELL_SIZE))));
     for (int dz = 0; dz < 2; ++dz) {
         int z = first.z + dz;
         if (z < 0 || z >= LIGHT_CELL_XZ) continue;
@@ -34,10 +33,10 @@ void gatherEmitters(vec3 vPos, out EmitterNeighborhood list) {
                 int x = first.x + dx;
                 if (x < 0 || x >= LIGHT_CELL_XZ) continue;
                 uint id = emitterCellId(ivec3(x, y, z));
-                uint count = min(lightList.cellCount[id], LIGHT_CELL_CAP);
-                if (count == 0u) continue;
-                list.ranges[list.count++] = uvec2(emitterCellBase(id), count);
-                list.total += count;
+                uvec2 r = lightList.cells[id];
+                if (r.y == 0u) continue;
+                list.ranges[list.count++] = r;
+                list.total += r.y;
             }
         }
     }

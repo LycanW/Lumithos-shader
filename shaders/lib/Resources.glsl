@@ -132,7 +132,7 @@ const ivec2 CLOUD_SKY_RES = ivec2(128, 64);
 struct SurfaceVoxel {
     uint face[6];    // +X, -X, +Y, -Y, +Z, -Z
     uint tintAndSky; // rgb8 tint | sky4 << 24 | flags4 << 28
-    uint primHead;   // Low 21 bits: primitive head or PRIM_END. High bits: one-based light slot within the cell.
+    uint primHead;   // Low 21 bits: primitive head or PRIM_END. High bits: see EmitterStorage.glsl.
 };
 
 #include "/fx/lib/VoxelSceneAccess.glsl"
