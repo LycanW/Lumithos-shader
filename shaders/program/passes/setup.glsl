@@ -19,12 +19,17 @@ const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 
 
 #include "/lib/EmitterAtlas.glsl"
 
+#include "/fx/lib/VoxelOccupancy.glsl"
+
 void main() {
     if (all(equal(gl_GlobalInvocationID, uvec3(0)))) lightList.atlasLayout = ivec4(0);
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
 
     imageStore(voxelGridImg, v, uvec4(0u));
+    uint maskSlot = voxelLinearIndex(v);
+    if (maskSlot < 600u) headers[maskSlot] = uvec4(0u);
+    if (maskSlot < 38400u) prevMask[maskSlot] = uvec4(0u);
     if (all(lessThan(v, ivec3(BRICK_RES_XZ, BRICK_RES_Y, BRICK_RES_XZ)))) {
         imageStore(brickOccImg, v, uvec4(0u));
     }

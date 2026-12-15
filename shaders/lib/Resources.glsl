@@ -68,7 +68,7 @@ uniform sampler2D  colortex15; // blocks_s specular atlas
 
 // ---- Voxel Grid & 64-Way Occupancy Hierarchy ----
 #ifdef STAGE_VOXEL_GRID_WRITE
-    layout(r8ui) uniform uimage3D voxelGridImg;
+    layout(r16ui) uniform uimage3D voxelGridImg;
 #else
     uniform usampler3D voxelGridTex;
 #endif
@@ -647,6 +647,7 @@ vec3 evalLabPBRF0(float f0Raw, vec3 albedoLinear) {
 const uint CELL_TERRAIN = 1u;
 const uint CELL_OPAQUE_CUBE = 2u;
 const uint CELL_ENTITY = 4u;
+#include "/fx/lib/VoxelEmptyBounds.glsl"
 
 bool cellHasTerrain(uint descriptor) {
     return (descriptor & CELL_TERRAIN) != 0u;

@@ -136,12 +136,8 @@ vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
         if (!inVoxelBounds(vCoord)) return vec3(0.0);
         if (tCur >= targetDist) return throughput;
 
-        int shift = 0;
-        if (texelFetch(superOccTex, vCoord >> 4, 0).r == 0u) {
-            shift = 4;
-        } else if (texelFetch(brickOccTex, vCoord >> 2, 0).r == 0u) {
-            shift = 2;
-        } else if (cellHasTerrain(texelFetch(voxelGridTex, vCoord, 0).r)) {
+        uint cell = texelFetch(voxelGridTex, vCoord, 0).r;
+        if (cellHasTerrain(cell)) {
             uint slot = voxelLinearIndex(vCoord);
             SurfaceVoxel sv = readSurface(slot);
 
@@ -235,9 +231,7 @@ vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
             }
         }
 
-        int nodeSize = 1 << shift;
-        ivec3 nodeMin = (vCoord >> shift) << shift;
-        ivec3 nodeExit = nodeMin + stepPos * nodeSize;
+        ivec3 nodeExit = voxelNodeExit(vCoord, stepPos, cell);
         vec3 tPlane = (vec3(nodeExit) - vOrigin) * invDir;
 
         float tNext;
@@ -255,7 +249,7 @@ vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
         tCur = max(tCur, tNext);
         if (tCur >= targetDist) return throughput;
         vec3 nextPos = vOrigin + rayDir * tCur;
-        ivec3 nextCoord = clamp(ivec3(floor(nextPos)), nodeMin, nodeMin + ivec3(nodeSize - 1));
+        ivec3 nextCoord = voxelInsideNode(vCoord, stepPos, nodeExit, nextPos);
         nextCoord[lastAxis] = nodeExit[lastAxis] + (stepSign[lastAxis] < 0 ? -1 : 0);
         vCoord = nextCoord;
     }
