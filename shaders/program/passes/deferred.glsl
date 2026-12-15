@@ -5,8 +5,7 @@
 #include "/lib/Raytrace.glsl"
 #undef VOXEL_TRACE_REGROUP
 #include "/lib/EmitterContribution.glsl"
-#include "/fx/lib/SkyShadow.glsl"
-#include "/fx/lib/SurfaceLighting.glsl"
+#include "/lib/HitLighting.glsl"
 #ifdef DIFFUSE_SSRT
     #define LUMI_SSR_SAMPLE_DEPTH
     #include "/fx/lib/ScreenReflectionTrace.glsl"
@@ -102,12 +101,7 @@ void main() {
             radiance += indirectHitEmission(hit, rayOrig, shadeNormal);
 
             vec3 lightDir = getShadowLightDir();
-            float NdotL = max(dot(hit.normal, lightDir), 0.0);
-            vec3 direct = vec3(0.0);
-            if (NdotL > 0.0) {
-                vec3 vis = sampleShadowFastRay(hit.worldPos, hit.normal, rayDir);
-                direct = getDirectLightColor() * (NdotL * vis);
-            }
+            vec3 direct = evaluateHitDirect(hit, rayDir, lightDir);
 
             // A zero-distance solid-start guard carries no measured surface.
             vec3 bounce = vec3(0.0);

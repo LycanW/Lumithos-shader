@@ -2,8 +2,7 @@
 // Trace against the published table, including recursive bounces and neighbor reads.
 // prepare4 publishes the completed lighting updates before shading.
 #include "/lib/EmitterSampling.glsl"
-#include "/fx/lib/SkyShadow.glsl"
-#include "/fx/lib/SurfaceLighting.glsl"
+#include "/lib/HitLighting.glsl"
 #include "/lib/RadianceCache.glsl"
 
 layout(local_size_x = 64) in;
@@ -14,12 +13,7 @@ vec3 sampleCacheBounce(vec3 rayOrig, vec3 surfaceNormal, vec3 rayDir, vec3 light
     vec3 incoming;
     if (hit.hit) {
         incoming = indirectHitEmission(hit, rayOrig, surfaceNormal);
-        float NdotL = max(dot(hit.normal, lightDir), 0.0);
-        vec3 direct = vec3(0.0);
-        if (NdotL > 0.0) {
-            vec3 vis = sampleShadowFastRay(hit.worldPos, hit.normal, rayDir);
-            direct = directCol * (NdotL * vis);
-        }
+        vec3 direct = evaluateHitDirect(hit, rayDir, lightDir, true, directCol);
         vec3 bounce = queryRadianceCache(hit.worldPos, hit.normal, 1u, false);
         incoming += secondaryHitLighting(hit, rayDir, lightDir, direct, bounce, false);
     } else if (hit.exitedGrid) {

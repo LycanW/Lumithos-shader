@@ -3,8 +3,7 @@
 
 #include "/lib/Raytrace.glsl"
 #include "/lib/EmitterContribution.glsl"
-#include "/fx/lib/SkyShadow.glsl"
-#include "/fx/lib/SurfaceLighting.glsl"
+#include "/lib/HitLighting.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/GlossLobe.glsl"
 
@@ -63,12 +62,7 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
         #endif
         radiance += throughput * hit.albedo * (emission * EMISSIVE_SCALE);
 
-        float hitNdotL = max(dot(hit.normal, lightDir), 0.0);
-        vec3 direct = vec3(0.0);
-        if (hitNdotL > 0.0) {
-            vec3 vis = sampleShadowFastRay(hit.worldPos, hit.normal, rayDir);
-            direct = getDirectLightColor() * (hitNdotL * vis);
-        }
+        vec3 direct = evaluateHitDirect(hit, rayDir, lightDir);
 
         #if SPECULAR_BOUNCES > 1
             vec3 view = -rayDir;

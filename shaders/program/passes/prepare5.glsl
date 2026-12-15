@@ -1,8 +1,7 @@
 
 #include "/fx/lib/Atmosphere.glsl"
 #include "/lib/EmitterSampling.glsl"
-#include "/fx/lib/SkyShadow.glsl"
-#include "/fx/lib/SurfaceLighting.glsl"
+#include "/lib/HitLighting.glsl"
 #include "/lib/RadianceCache.glsl"
 
 layout(local_size_x = 64) in;
@@ -119,12 +118,7 @@ void main() {
         if (hit.hit) {
             gi += indirectHitEmission(hit, vec3(0.0), direction);
             vec3 lightDir = getShadowLightDir();
-            float NdotL = max(dot(hit.normal, lightDir), 0.0);
-            vec3 direct = vec3(0.0);
-            if (NdotL > 0.0) {
-                vec3 vis = sampleShadowFastRay(hit.worldPos, hit.normal, direction);
-                direct = getDirectLightColor() * (NdotL * vis);
-            }
+            vec3 direct = evaluateHitDirect(hit, direction, lightDir);
             vec3 bounce = (hit.dist > 0.0) ? queryRadianceCache(hit.worldPos, hit.normal, 0u, false) : vec3(0.0);
             gi += secondaryHitLighting(hit, direction, lightDir, direct, bounce, false);
             gi *= hit.throughput;
