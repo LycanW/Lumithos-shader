@@ -1,7 +1,6 @@
 #ifndef LIB_SPECULAR_TRACE_GLSL
 #define LIB_SPECULAR_TRACE_GLSL
 
-#define TRACE_HIGH_PRIM_GUARD
 #include "/lib/Raytrace.glsl"
 #include "/lib/EmitterContribution.glsl"
 #include "/fx/lib/SkyShadow.glsl"

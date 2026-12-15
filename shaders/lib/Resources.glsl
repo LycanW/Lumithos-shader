@@ -220,14 +220,15 @@ struct SceneLight {
     vec4 colorAndMeta; // rgb: linear rich emitter color, w: packed emitter voxel flags/radius
 };
 
-const int EMITTER_TRIANGLE_LIMIT = 160;
+// Cover exactly the primitive prefix used by bounds and indirect emitter attribution.
+const int EMITTER_TRIANGLE_LIMIT = TERRAIN_TRACE_MAX_PRIMITIVES;
 const uint EMITTER_ATLAS_TAIL_BASE = (MAX_SCENE_LIGHTS * uint(EMITTER_TRIANGLE_LIMIT)) / 2u;
 
-// Unified Emitter & Direct-Light SSBO (binding 3, 9,678,176 B):
+// Unified Emitter & Direct-Light SSBO (binding 3, 12,823,904 B):
 //   [0..15]          16 B     : buildGroups (indirect.prepare1_c/d = 3 0)
 //   [16..31]         16 B     : atlasLayout (atlas dimensions and integral cell size)
 //   [32..240991]    240,960 B : lightCount, cellCount[76], cellLights[19200], lights[4096], shapes[4096]
-//   [240992..]      tail[]    : emitter triangles (327,680 uvec4s) + emitter atlas sums (262,144 uvec4s)
+//   [240992..]      tail[]    : emitter triangles (524,288 uvec4s) + emitter atlas sums (262,144 uvec4s)
 layout(std430, binding = 3) coherent buffer LightListBuffer {
     uvec4 buildGroups;
     ivec4 atlasLayout;
