@@ -24,9 +24,8 @@ vec3 evaluateHitDirect(TraceHit hit, vec3 rayDir, vec3 lightDir) {
 
 // Local outgoing radiance only. The caller owns the cache sampling policy,
 // ray throughput, PDF correction and any miss/sky handling.
-vec3 evaluateDiffuseHit(TraceHit hit, vec3 rayDir, vec3 receiver, vec3 receiverNormal,
+vec3 evaluateDiffuseHit(TraceHit hit, vec3 rayDir, vec3 emitted,
                         vec3 lightDir, vec3 direct, vec3 cached) {
-    vec3 emitted = indirectHitEmission(hit, receiver, receiverNormal);
     return emitted + secondaryHitLighting(hit, rayDir, lightDir, direct, cached, false);
 }
 
