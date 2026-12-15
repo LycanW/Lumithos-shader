@@ -19,6 +19,9 @@ layout(std430, binding = 2) buffer SurfaceCacheBuffer {
     uint requests[SC_TOTAL_SLOTS];
     uint stagedBlueRho[SC_PAIR_COUNT];
     uvec2 surfaces[SC_TOTAL_SLOTS];
+    // One ticket per eligible pair, in arbitrary order. Count reset in begin.
+    uint updateCount;
+    uint updatePairs[SC_PAIR_COUNT];
 } scCache;
 
 uint scReadKey(uint slot) { return scCache.entries[slot].x; }
@@ -36,7 +39,13 @@ uint scPackMeta(uint accum, uint frame14, uint guideUV8) {
     return min(accum, 1023u) | ((frame14 & SC_FRAME_MASK) << 10u) | ((guideUV8 & 255u) << 24u);
 }
 
-uint scUpdateSlot(uint pair) { return pair * 2u + (uint(frameCounter) & 1u); }
+// Low ways fill first. Give each half of the hashed table opposite parity
+// so dense and sparse work stays in large contiguous runs.
+// Both tracing and publication must select the same slot.
+uint scUpdateSlot(uint pair) {
+    uint phase = pair / (SC_PAIR_COUNT / 2u);
+    return pair * 2u + ((uint(frameCounter) & 1u) ^ phase);
+}
 
 void scStageLighting(uint pair, uint meta, uvec2 rad) {
     scCache.requests[pair * 2u] = meta;

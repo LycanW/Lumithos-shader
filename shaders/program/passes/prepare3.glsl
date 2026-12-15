@@ -6,7 +6,12 @@
 #include "/lib/RadianceCache.glsl"
 
 layout(local_size_x = 64) in;
-const ivec3 workGroups = ivec3(2048, 1, 1); // 2048 * 64 = 131,072 = SC_TOTAL_SLOTS / 2
+// Fixed dispatch covers the full queue. A shader storage barrier suffices
+// even on Iris versions that do not synchronize indirect command reads.
+const ivec3 workGroups = ivec3(16384, 1, 1); // 131072 pairs / 8 surfaces per group
+const uint bounceSamples = 8u;
+shared vec3 radiance[64];
+shared vec3 moment[64];
 
 vec3 sampleCacheBounce(vec3 rayOrig, vec3 surfaceNormal, vec3 rayDir, vec3 lightDir, vec3 directCol) {
     TraceHit hit = traceScene(rayOrig, rayDir, RC_MAX_STEPS, 1.0, true);
@@ -27,58 +32,52 @@ vec3 sampleCacheBounce(vec3 rayOrig, vec3 surfaceNormal, vec3 rayDir, vec3 light
 }
 
 void main() {
-    uint pair = gl_GlobalInvocationID.x;
-    if (pair >= SC_PAIR_COUNT) return;
+    uint count = scCache.updateCount;
+    uint first = gl_WorkGroupID.x * (gl_WorkGroupSize.x / bounceSamples);
+    if (first >= count) return; // Uniform across the workgroup.
+
+    uint idx = gl_LocalInvocationIndex;
+    uint lane = idx % bounceSamples;
+    uint ticket = first + idx / bounceSamples;
+    // In the partial group, padding lanes reach the barrier without tracing.
+    uint pair = scCache.updatePairs[min(ticket, count - 1u)];
     uint slot = scUpdateSlot(pair);
-
-    uint key = scReadKey(slot);
-    if (key == 0u) return;
-
-    uint meta  = scReadMeta(slot);
-    if (scFrameAge(meta) > SC_ACTIVE_WINDOW) return;
-
+    uint meta = scReadMeta(slot);
+    uint accum = meta & 1023u;
     ivec3 modCell;
     uint faceIdx, lod;
-    scUnpackKey(key, modCell, faceIdx, lod);
-    if (faceIdx >= 6u) return;
-
-    uint accum = meta & 1023u;
-
-    // 3D spatial lattice refresh cadence (zero hash-stagger overlap):
-    // - Freshly allocated patches (< SC_WARMUP_SAMPLES): warm up every 2 frames!
-    // - Mature patches: lod 0 (0.5m) every 4 frames, lod 1 (1m) every 8 frames, lod 2/3 (2m/4m) every 16 frames!
-    uint halfFrame = uint(frameCounter) >> 1u;
-    uint lattice = uint(modCell.x + modCell.y * 2 + modCell.z * 3);
-    if (accum >= SC_WARMUP_SAMPLES) {
-        if (lod == 0u) {
-            if (((lattice + halfFrame) & 1u) != 0u) return;
-        } else if (lod == 1u) {
-            if (((lattice + halfFrame) & 3u) != 0u) return;
-        } else {
-            if (((lattice + halfFrame) & 7u) != 0u) return;
-        }
-    }
-
-    vec3 faceNormal, T, B;
-    scFaceBasis(faceIdx, faceNormal, T, B);
-    float cSize = scCellSize(lod);
+    scUnpackKey(scReadKey(slot), modCell, faceIdx, lod);
 
     vec3 patchWorld = scCellCenter(modCell, lod);
-
-    // Drop patches that drifted far outside our 160x96x160 voxel horizon.
-    if (max(abs(patchWorld.x), abs(patchWorld.z)) > 110.0 || abs(patchWorld.y) > 72.0) {
-        return;
-    }
 
     // 3D spatiotemporal blue noise indexed by absolute cell coordinate & per-LOD update step.
     uint periodShift = (accum < SC_WARMUP_SAMPLES) ? 1u : (lod == 0u ? 2u : (lod == 1u ? 3u : 4u));
     uint updateSeq = uint(frameCounter) >> periodShift;
     vec3 uDir3 = stbn3D(modCell, updateSeq, faceIdx);
-    vec3 uNee3 = stbn3D(modCell, updateSeq, faceIdx + 12u);
 
     vec3 surfaceNormal;
     vec3 rayOrig = scSurfaceOrigin(slot, patchWorld, surfaceNormal);
 
+    if (ticket < count) {
+        vec2 offset = vec2(float(lane) / float(bounceSamples), float(sobolDim1_8(lane)) / 256.0);
+        vec3 rayDir = sampleCosineHemisphere(surfaceNormal, fract(uDir3.xy + offset));
+        vec3 incoming = sampleCacheBounce(rayOrig, surfaceNormal, rayDir, getShadowLightDir(), getDirectLightColor());
+        radiance[idx] = incoming;
+        moment[idx] = rayDir * luma(incoming);
+    }
+    barrier();
+    if (lane != 0u || ticket >= count) return;
+
+    // Preserve the serial summation order and run the rest once per surface.
+    vec3 indRad = vec3(0.0), indGuide = vec3(0.0);
+    for (uint j = 0u; j < bounceSamples; ++j) {
+        indRad += radiance[idx + j];
+        indGuide += moment[idx + j];
+    }
+    vec3 faceNormal, T, B;
+    scFaceBasis(faceIdx, faceNormal, T, B);
+    float cSize = scCellSize(lod);
+    vec3 uNee3 = stbn3D(modCell, updateSeq, faceIdx + 12u);
     // Count ordinary lights only on the first draw. Material lights use all
     // four draws from the original distribution (including zero-valued draws).
     const int materialSamples = 4;
@@ -114,20 +113,6 @@ void main() {
     vec3 neeRad = ordinaryRad + materialRad;
     vec3 neeGuide = ordinaryGuide + materialGuide / float(materialSamples);
 
-    // A single emissive texel hit can otherwise dominate a newly published patch.
-    // Rotate the stratified directions together with the patch's existing STBN sample.
-    const int bounceSamples = 8;
-    vec3 indRad = vec3(0.0);
-    vec3 indGuide = vec3(0.0);
-    vec3 lightDir  = getShadowLightDir();
-    vec3 directCol = getDirectLightColor();
-    for (int i = 0; i < bounceSamples; ++i) {
-        vec2 offset = vec2(float(i) / float(bounceSamples), float(sobolDim1_8(uint(i))) / 256.0);
-        vec3 rayDir = sampleCosineHemisphere(surfaceNormal, fract(uDir3.xy + offset));
-        vec3 incoming = sampleCacheBounce(rayOrig, surfaceNormal, rayDir, lightDir, directCol);
-        indRad += incoming;
-        indGuide += rayDir * luma(incoming);
-    }
     indRad /= float(bounceSamples);
     indGuide /= float(bounceSamples);
 

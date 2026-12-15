@@ -2,7 +2,7 @@
 layout(local_size_x = 64) in;
 #include "/lib/SurfaceCacheStorage.glsl"
 
-const ivec3 workGroups = ivec3(2048, 1, 1); // Same pair dispatch as prepare3.
+const ivec3 workGroups = ivec3(2048, 1, 1); // Visit all pairs, including those skipped by prepare2_c.
 
 void main() {
     uint pair = gl_GlobalInvocationID.x;
