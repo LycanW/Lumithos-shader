@@ -36,6 +36,7 @@ void main() {
         imageStore(superOccImg, v, uvec4(0u));
     }
     uint slot = voxelLinearIndex(v);
+    resetEmitterIndex(slot);
     for (int f = 0; f < 6; ++f) surfacePool.surfaces[slot].face[f] = 0u;
     surfacePool.surfaces[slot].tintAndSky = 0u;
     surfacePool.surfaces[slot].primHead   = PRIM_END;
@@ -67,8 +68,6 @@ void main() {
         nubisWeatherValid = 0;
         #endif
         primPool.primCount = 0u;
-        lightList.lightCount = 0u;
-        lightList.hasMaterialLight = 0u;
         #ifdef ENTITY_REFLECTIONS_ENABLED
             primPool.entityPrimCount = 0u;
             entityPool.texelCount = 0u;

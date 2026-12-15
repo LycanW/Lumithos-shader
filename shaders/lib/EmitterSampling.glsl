@@ -106,38 +106,12 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
                            out vec3 outLightDir, out bool selectedMaterial) {
     outLightDir = vec3(0.0, 1.0, 0.0);
     selectedMaterial = false;
-    if (lightList.lightCount == 0u) return vec3(0.0);
+    if (!hasEmitterCandidates()) return vec3(0.0);
 
     vec3 vPos = worldToVoxelPos(worldPos);
-    if (!inVoxelBounds(ivec3(floor(vPos)))) return vec3(0.0);
-    ivec3 c0 = ivec3(floor((vPos - 16.0) * (1.0 / 32.0)));
-
-    uint cIdxs[8];
-    uint cCounts[8];
-    uint localTotal = 0u;
-    int nCells = 0;
-
-    for (int dz = 0; dz < 2; ++dz) {
-        int cz = c0.z + dz;
-        if (cz < 0 || cz >= LIGHT_CELL_XZ) continue;
-        for (int dy = 0; dy < 2; ++dy) {
-            int cy = c0.y + dy;
-            if (cy < 0 || cy >= LIGHT_CELL_Y) continue;
-            for (int dx = 0; dx < 2; ++dx) {
-                int cx = c0.x + dx;
-                if (cx < 0 || cx >= LIGHT_CELL_XZ) continue;
-                uint ci = uint(cx + cz * LIGHT_CELL_XZ + cy * (LIGHT_CELL_XZ * LIGHT_CELL_XZ));
-                uint rawCnt = lightList.cellCount[ci];
-                if (rawCnt > 0u) {
-                    uint cnt = min(rawCnt, LIGHT_CELL_CAP);
-                    cIdxs[nCells]   = ci;
-                    cCounts[nCells] = cnt;
-                    localTotal += cnt;
-                    ++nCells;
-                }
-            }
-        }
-    }
+    EmitterNeighborhood list;
+    gatherEmitters(vPos, list);
+    uint localTotal = list.total;
     if (localTotal == 0u) return vec3(0.0);
 
     uint nCand = min(localTotal, uint(maxCandidates));
@@ -153,16 +127,7 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
 
     for (uint i = 0u; i < nCand; ++i) {
         uint target = uint(startF + float(i) * stepF) % localTotal;
-        uint idx = 0u;
-        uint rem = target;
-        for (int c = 0; c < nCells; ++c) {
-            if (rem < cCounts[c]) {
-                idx = lightList.cellLights[cIdxs[c] * LIGHT_CELL_CAP + rem];
-                break;
-            }
-            rem -= cCounts[c];
-        }
-
+        uint idx = emitterAt(list, target);
         SceneLight light = lightList.lights[idx];
         vec3 delta = light.posAndPower.xyz - vPos;
         float dist2 = dot(delta, delta);

@@ -16,6 +16,7 @@ void main() {
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
     uint slot = voxelLinearIndex(v);
+    resetEmitterIndex(slot);
     #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
         if (slot < uint(64 * 64 + 160 * 160 * waterFluxLayers))
             TERRAIN_WORD(uint(waterHeightWord) + slot) = 0;
@@ -35,8 +36,6 @@ void main() {
     if (v == ivec3(0)) {
         updateRenderDispatch();
         primPool.primCount = 0u;
-        lightList.lightCount = 0u;
-        lightList.hasMaterialLight = 0u;
         #ifdef ENTITY_REFLECTIONS_ENABLED
             primPool.entityPrimCount = 0u;
             entityPool.texelCount = 0u;
@@ -59,10 +58,6 @@ void main() {
                 ENTITY_POSE_BITS_AT(uint(frameCounter & 1) * ENTITY_POSE_WORDS + slot) = 0u;
         #endif
     #endif
-    if (v.y == 0 && v.z == 0 && v.x < int(LIGHT_CELL_TOTAL)) {
-        lightList.cellCount[v.x] = 0u;
-    }
-
     // 100% uniform across the entire 8x8x8 workgroup (half of a 16x16x16 super-brick)!
     if (texelFetch(superOccTex, v >> 4, 0).r == 0u) return;
     // 4x4x4 brick early-out before any uncached voxelGridImg load.

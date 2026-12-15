@@ -1,5 +1,5 @@
 
-// Resolve the material emission of the voxel lights registered by shadow.gsh and bin them for NEE.
+// Resolve emission for the voxel candidates registered during scene capture.
 #include "/lib/EmitterGeometry.glsl"
 #include "/lib/EmitterAtlas.glsl"
 
@@ -14,22 +14,11 @@ float lightTexelEmission(vec2 uv, ivec2 specSize, float blockEmit, vec3 albedo, 
     return surfaceEmission(pbr, blockEmit, ga.x, albedo);
 }
 
-void binLight(ivec3 voxel, uint head, uint idx, float strength, vec3 color) {
-    if (strength <= 1e-4 || maxOf(color) <= 0.0) return;
-    uint address = voxelLinearIndex(voxel);
-    if (atomicCompSwap(surfacePool.surfaces[address].primHead, head, head | 0x80000000u) != head) return;
-    ivec3 cell = voxel / 32;
-    uint id = uint(cell.x + LIGHT_CELL_XZ * (cell.z + LIGHT_CELL_XZ * cell.y));
-    uint slot = atomicAdd(lightList.cellCount[id], 1u);
-    if (slot < LIGHT_CELL_CAP) {
-        lightList.cellLights[id * LIGHT_CELL_CAP + slot] = idx;
-    }
-    surfacePool.surfaces[address].primHead = head | ((slot < LIGHT_CELL_CAP ? slot + 1u : 0u) << 21u);
-}
+#include "/lib/EmitterBuild.glsl"
 
 void main() {
     uint idx = gl_GlobalInvocationID.x;
-    uint lCount = min(lightList.lightCount, MAX_SCENE_LIGHTS);
+    uint lCount = emitterCandidateCount();
     if (idx < lCount) {
         lightList.shapes[idx] = uvec2(0u);
         vec4 pAndP = lightList.lights[idx].posAndPower;

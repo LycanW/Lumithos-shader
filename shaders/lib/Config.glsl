@@ -16,9 +16,10 @@
 
 #include "/fx/lib/VoxelTraceConfig.glsl"
 #define MAX_SCENE_LIGHTS   4096u
-#define LIGHT_CELL_XZ      5
-#define LIGHT_CELL_Y       3
-#define LIGHT_CELL_TOTAL   75u
+#define LIGHT_CELL_SIZE    32
+#define LIGHT_CELL_XZ      (VOXEL_RES_XZ / LIGHT_CELL_SIZE)
+#define LIGHT_CELL_Y       (VOXEL_RES_Y / LIGHT_CELL_SIZE)
+#define LIGHT_CELL_TOTAL   uint(LIGHT_CELL_XZ * LIGHT_CELL_XZ * LIGHT_CELL_Y)
 #define LIGHT_CELL_CAP     256u
 
 // ---- World-Space 4-Way Set-Associative Surface Hash Cache (262,144 directed patches = 4.0 MB) ----

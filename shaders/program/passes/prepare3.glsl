@@ -91,7 +91,7 @@ void main() {
     vec3 ordinaryRad = vec3(0.0), ordinaryGuide = vec3(0.0);
     vec3 materialSum = vec3(0.0), materialGuide = vec3(0.0);
     vec2 surfaceRandom = stbn3D(modCell, updateSeq, faceIdx + 18u).xy;
-    if (lightList.lightCount > 0u) {
+    if (hasEmitterCandidates()) {
         for (int i = 0; i < draws; ++i) {
             vec2 lightUV = uNee3.xy;
             vec2 faceUV = surfaceRandom;

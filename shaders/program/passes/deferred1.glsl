@@ -9,7 +9,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f) uniform image2D colorimg3;
 
 void main() {
-    if (lightList.lightCount == 0u) return;
+    if (!hasEmitterCandidates()) return;
 
     ivec2 bnPx = ivec2(gl_GlobalInvocationID.xy);
     ivec2 px = diffusePixel(bnPx);

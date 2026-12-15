@@ -2,6 +2,7 @@
 #define LIB_EMITTER_CONTRIBUTION_GLSL
 
 #include "/lib/EmitterGeometry.glsl"
+#include "/lib/EmitterIndex.glsl"
 #include "/fx/lib/VoxelTraceHit.glsl"
 
 // Direct samples and indirect emitter hits share the same distance and coverage window.
@@ -21,11 +22,8 @@ float sampledEmitterShare(ivec3 voxel, vec3 receiver, vec3 normal, out uvec2 sha
     if (!inVoxelBounds(voxel) || !inVoxelBounds(ivec3(floor(receiver)))) return 0.0;
     if (dot(vec3(voxel) + 0.5 - receiver, normal) + emitterHorizonExtent(normal) <= 0.0) return 0.0;
 
-    uint slot = surfacePool.surfaces[voxelLinearIndex(voxel)].primHead >> 21u;
-    if (slot == 0u || slot > LIGHT_CELL_CAP) return 0.0;
-    ivec3 cell = voxel / 32;
-    uint id = uint(cell.x + LIGHT_CELL_XZ * (cell.z + LIGHT_CELL_XZ * cell.y));
-    uint index = lightList.cellLights[id * LIGHT_CELL_CAP + slot - 1u];
+    uint index;
+    if (!findEmitter(voxel, index)) return 0.0;
     shape = lightList.shapes[index];
     if ((shape.x & EMITTER_CUBE) != 0u) {
         shape.x = EMITTER_CUBE | frontEmitterFaces(shape.x, receiver - vec3(voxel));

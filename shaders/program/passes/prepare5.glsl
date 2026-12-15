@@ -147,51 +147,16 @@ void main() {
         handRadiance[index] = clamp(gi, vec3(0.0), vec3(16.0));
 
         // Deterministic direct illumination from nearby local emitters around the camera.
-        if (lightList.lightCount > 0u) {
+        if (hasEmitterCandidates()) {
             vec3 vPos = worldToVoxelPos(vec3(0.0));
-            if (inVoxelBounds(ivec3(floor(vPos)))) {
-                ivec3 c0 = ivec3(floor((vPos - 16.0) * (1.0 / 32.0)));
-                uint cIdxs[8];
-                uint cCounts[8];
-                uint localTotal = 0u;
-                int nCells = 0;
-                for (int dz = 0; dz < 2; ++dz) {
-                    int cz = c0.z + dz;
-                    if (cz < 0 || cz >= LIGHT_CELL_XZ) continue;
-                    for (int dy = 0; dy < 2; ++dy) {
-                        int cy = c0.y + dy;
-                        if (cy < 0 || cy >= LIGHT_CELL_Y) continue;
-                        for (int dx = 0; dx < 2; ++dx) {
-                            int cx = c0.x + dx;
-                            if (cx < 0 || cx >= LIGHT_CELL_XZ) continue;
-                            uint ci = uint(cx + cz * LIGHT_CELL_XZ + cy * (LIGHT_CELL_XZ * LIGHT_CELL_XZ));
-                            uint rawCnt = lightList.cellCount[ci];
-                            if (rawCnt > 0u) {
-                                uint cnt = min(rawCnt, LIGHT_CELL_CAP);
-                                cIdxs[nCells] = ci;
-                                cCounts[nCells] = cnt;
-                                localTotal += cnt;
-                                ++nCells;
-                            }
-                        }
-                    }
-                }
-                if (localTotal > 0u) {
-                    uint nCand = min(localTotal, 256u);
-                    float stride = float(localTotal) / float(nCand);
-                    for (uint i = index; i < nCand; i += gl_WorkGroupSize.x) {
-                        uint target = min(uint(float(i) * stride), localTotal - 1u);
-                        uint idx = 0u;
-                        uint rem = target;
-                        for (int c = 0; c < nCells; ++c) {
-                            if (rem < cCounts[c]) {
-                                idx = lightList.cellLights[cIdxs[c] * LIGHT_CELL_CAP + rem];
-                                break;
-                            }
-                            rem -= cCounts[c];
-                        }
-                        evalCameraDirectLight(idx, vPos, stride, directAxis);
-                    }
+            EmitterNeighborhood list;
+            gatherEmitters(vPos, list);
+            if (list.total > 0u) {
+                uint nCand = min(list.total, 256u);
+                float stride = float(list.total) / float(nCand);
+                for (uint i = index; i < nCand; i += gl_WorkGroupSize.x) {
+                    uint target = min(uint(float(i) * stride), list.total - 1u);
+                    evalCameraDirectLight(emitterAt(list, target), vPos, stride, directAxis);
                 }
             }
         }
