@@ -214,55 +214,6 @@ uint terrainPrimitiveCapacity() {
 #endif
 }
 
-// ---- World-Space 4-Way Set-Associative Surface Hash Cache (16 bytes/entry, 64B cache-line buckets!) ----
-// key:  cell.x(9b) | cell.y(9b) | cell.z(9b) | (faceIdx+1)(3b: 1..6, 0=empty) | lod(2b: 0..3)
-// meta: accum(10b) | lastUsedFrame(14b) | guideU(4b) | guideV(4b)
-// rad:  packHalf2x16(irradiance.rg), packHalf2x16(vec2(irradiance.b, guideConcentration))
-struct SurfaceCacheEntry {
-    uint  key;
-    uint  meta;
-    uvec2 rad;
-};
-
-// Unified Surface Cache SSBO (binding 2, 7,864,320 B):
-//   [0 .. 4*SC_TOTAL_SLOTS-1] : SurfaceCacheEntry entries (key, meta, rad.x, rad.y)
-//   [4*SC_TOTAL_SLOTS ..]     : Work/request/surface words (3.5 words/slot)
-const uint SC_WORK_WORD_BASE = 4u * SC_TOTAL_SLOTS;
-layout(std430, binding = 2) buffer SurfaceCacheBuffer {
-    uint words[];
-} scCache;
-
-#define SC_WORK_WORD(i) scCache.words[SC_WORK_WORD_BASE + (i)]
-
-uint scReadKey(uint slot) { return scCache.words[slot * 4u]; }
-uint scReadMeta(uint slot) { return scCache.words[slot * 4u + 1u]; }
-uvec2 scReadRad(uint slot) {
-    uint base = slot * 4u;
-    return uvec2(scCache.words[base + 2u], scCache.words[base + 3u]);
-}
-void scWriteKey(uint slot, uint key) { scCache.words[slot * 4u] = key; }
-void scWriteMeta(uint slot, uint meta) { scCache.words[slot * 4u + 1u] = meta; }
-void scWriteRad(uint slot, uvec2 rad) {
-    uint base = slot * 4u;
-    scCache.words[base + 2u] = rad.x;
-    scCache.words[base + 3u] = rad.y;
-}
-void scClearEntry(uint slot) {
-    uint base = slot * 4u;
-    scCache.words[base] = 0u;
-    scCache.words[base + 1u] = 0u;
-    scCache.words[base + 2u] = 0u;
-    scCache.words[base + 3u] = 0u;
-}
-
-uint scCurrFrame14() {
-    return uint(frameCounter) & 16383u;
-}
-
-uint scPackMeta(uint accum, uint frame14, uint guideUV8) {
-    return min(accum, 1023u) | ((frame14 & 16383u) << 10u) | ((guideUV8 & 255u) << 24u);
-}
-
 // ---- Compact Emissive Voxel LightList + 5x3x5 Local 32^3 Macro-Cell Grid (203 KB, L2-resident!) ----
 struct SceneLight {
     vec4 posAndPower;  // xyz: voxel-space emitter center, w: block emission level (0..1)

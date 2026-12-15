@@ -32,18 +32,15 @@ vec3 sampleCacheBounce(vec3 rayOrig, vec3 surfaceNormal, vec3 rayDir, vec3 light
 }
 
 void main() {
-    uint slot = gl_GlobalInvocationID.x * 2u + (uint(frameCounter) & 1u);
-    if (slot >= SC_TOTAL_SLOTS) return;
+    uint pair = gl_GlobalInvocationID.x;
+    if (pair >= SC_PAIR_COUNT) return;
+    uint slot = scUpdateSlot(pair);
 
     uint key = scReadKey(slot);
     if (key == 0u) return;
 
     uint meta  = scReadMeta(slot);
-    uint currF = scCurrFrame14();
-    uint lastF = (meta >> 10u) & 16383u;
-    uint frameAge = (currF - lastF) & 16383u;
-
-    if (frameAge > SC_ACTIVE_WINDOW) return;
+    if (scFrameAge(meta) > SC_ACTIVE_WINDOW) return;
 
     ivec3 modCell;
     uint faceIdx, lod;
@@ -212,8 +209,6 @@ void main() {
     float nextRho = saturate(vecLen / nextLuma);
     uint nextGuideUV = scPackGuideUV(nextGuideDir, faceIdx);
 
-    uint pair = gl_GlobalInvocationID.x;
-    SC_WORK_WORD(2u * pair) = scPackMeta(uint(round(nextAccum)), lastF, nextGuideUV);
-    SC_WORK_WORD(2u * pair + 1u) = packHalf2x16(nextRad.rg);
-    SC_WORK_WORD(SC_TOTAL_SLOTS + pair) = packHalf2x16(vec2(nextRad.b, nextRho));
+    scStageLighting(pair, scPackMeta(uint(round(nextAccum)), scLastFrame(meta), nextGuideUV),
+                    uvec2(packHalf2x16(nextRad.rg), packHalf2x16(vec2(nextRad.b, nextRho))));
 }

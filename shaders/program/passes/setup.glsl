@@ -1,11 +1,10 @@
 
 // One-time initialization of direct-addressed SurfaceVoxel pool, voxelGridImg,
-// O(1) 3-Cascade Radiance Cache clipmap, and worklist buffers.
+// surface hash cache and worklist buffers.
 #define STAGE_VOXEL_GRID_WRITE
 #define STAGE_BRICK_WRITE
 #define STAGE_SUPER_WRITE
-#define STAGE_CACHE_PUBLISH
-#include "/lib/Resources.glsl"
+#include "/lib/SurfaceCacheStorage.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #define NUBIS_WRITE_DOMAIN
@@ -53,7 +52,7 @@ void main() {
 
     if (slot < SC_TOTAL_SLOTS) {
         scClearEntry(slot);
-        SC_WORK_WORD(slot) = 0u;
+        scCache.requests[slot] = 0u;
     }
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
     if (slot < 2u * cloudPageCount) cloudTiles.words[slot] = 0u;

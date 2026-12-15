@@ -1,7 +1,7 @@
 #ifndef LIB_RADIANCE_CACHE_GLSL
 #define LIB_RADIANCE_CACHE_GLSL
 
-#include "/lib/Resources.glsl"
+#include "/lib/SurfaceCacheStorage.glsl"
 
 // ============================================================================
 // World-Space 4-Way Set-Associative Surface Hash Cache
@@ -80,10 +80,6 @@ vec3 scCellCenter(ivec3 cell, uint lod) {
     return vec3(origin - cameraPositionInt) - cameraPositionFract + 0.5 * scCellSize(lod);
 }
 
-uint scSurfaceAddress(uint slot) {
-    return SC_TOTAL_SLOTS + SC_TOTAL_SLOTS / 2u + 2u * slot;
-}
-
 // Only the first real hit requesting this slot writes the point and normal.
 // The lighting pass consumes both words after the request has been published.
 void scStoreSurface(uint slot, uint key, vec3 worldPos, vec3 normal) {
@@ -91,16 +87,14 @@ void scStoreSurface(uint slot, uint key, vec3 worldPos, vec3 normal) {
     uint face, lod;
     scUnpackKey(key, cell, face, lod);
     vec3 offset = worldPos - scCellCenter(cell, lod);
-    uint addr = scSurfaceAddress(slot);
-    SC_WORK_WORD(addr) = packHalf2x16(offset.xy);
-    SC_WORK_WORD(addr + 1u) = packHalf2x16(vec2(offset.z, 0.0)) | (packNormal16(normal) << 16u);
+    scCache.surfaces[slot].x = packHalf2x16(offset.xy);
+    scCache.surfaces[slot].y = packHalf2x16(vec2(offset.z, 0.0)) | (packNormal16(normal) << 16u);
 }
 
 vec3 scSurfaceOrigin(uint slot, vec3 center, out vec3 normal) {
-    uint addr = scSurfaceAddress(slot);
-    uint zn = SC_WORK_WORD(addr + 1u);
+    uint zn = scCache.surfaces[slot].y;
     normal = unpackNormal16(zn >> 16u);
-    vec3 offset = vec3(unpackHalf2x16(SC_WORK_WORD(addr)), unpackHalf2x16(zn & 65535u).x);
+    vec3 offset = vec3(unpackHalf2x16(scCache.surfaces[slot].x), unpackHalf2x16(zn & 65535u).x);
     return center + offset + normal * 0.003;
 }
 
@@ -178,14 +172,14 @@ uint scRequestSurface(uint key, vec3 worldPos, vec3 normal) {
     uint emptyMask;
     uint slot = scFindSlot(key, emptyMask);
     if (slot != SC_TOTAL_SLOTS) {
-        if (atomicExchange(SC_WORK_WORD(slot), key) == 0u) scStoreSurface(slot, key, worldPos, normal);
+        if (atomicExchange(scCache.requests[slot], key) == 0u) scStoreSurface(slot, key, worldPos, normal);
         return slot;
     }
     // Competing keys claim the immutable set of empty slots in the same order.
     uint base = scHashBucket(key) * SC_BUCKET_SIZE;
     while (emptyMask != 0u) {
         slot = base + uint(findLSB(emptyMask));
-        uint claimed = atomicCompSwap(SC_WORK_WORD(slot), 0u, key);
+        uint claimed = atomicCompSwap(scCache.requests[slot], 0u, key);
         if (claimed == 0u) scStoreSurface(slot, key, worldPos, normal);
         if (claimed == 0u || claimed == key) break;
         emptyMask &= emptyMask - 1u;
