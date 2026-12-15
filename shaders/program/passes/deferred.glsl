@@ -6,6 +6,7 @@
 #undef VOXEL_TRACE_REGROUP
 #include "/lib/EmitterContribution.glsl"
 #include "/fx/lib/SkyShadow.glsl"
+#include "/fx/lib/SurfaceLighting.glsl"
 #ifdef DIFFUSE_SSRT
     #define LUMI_SSR_SAMPLE_DEPTH
     #include "/fx/lib/ScreenReflectionTrace.glsl"

@@ -4,6 +4,7 @@
 #include "/lib/Raytrace.glsl"
 #include "/lib/EmitterContribution.glsl"
 #include "/fx/lib/SkyShadow.glsl"
+#include "/fx/lib/SurfaceLighting.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/GlossLobe.glsl"
 

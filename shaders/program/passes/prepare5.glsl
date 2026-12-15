@@ -2,6 +2,7 @@
 #include "/fx/lib/Atmosphere.glsl"
 #include "/lib/EmitterSampling.glsl"
 #include "/fx/lib/SkyShadow.glsl"
+#include "/fx/lib/SurfaceLighting.glsl"
 #include "/lib/RadianceCache.glsl"
 
 layout(local_size_x = 64) in;
