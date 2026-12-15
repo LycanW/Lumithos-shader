@@ -185,9 +185,9 @@ vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
                 for (int guard = 0; guard < 48 && primIdx != PRIM_END; ++guard) {
                     uint curIdx = primIdx;
                     vec3 p0, e1, e2;
-                    uint nextIdx;
-                    unpackScenePrimGeo(curIdx, p0, e1, e2, nextIdx);
-                    primIdx = nextIdx;
+                    uvec2 traversal = PRIM_TRAVERSAL(curIdx).xy;
+                    unpackScenePrimGeo(PRIM_GEO(curIdx), traversal.x, p0, e1, e2);
+                    primIdx = traversal.y;
 
                     vec3 pvec = cross(rayDir, e2);
                     float det = dot(e1, pvec);
@@ -196,11 +196,14 @@ vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
 
                     vec3 tvec = localOrig - p0;
                     float u = dot(tvec, pvec) * invDet;
+                    bool reverseHalf = selectQuadHalf(traversal.x, localOrig, p0, e1, e2, pvec, invDet, tvec, u);
                     if (u < -1e-4 || u > 1.0001) continue;
 
                     vec3 qvec = cross(tvec, e1);
                     float v = dot(rayDir, qvec) * invDet;
                     if (v < -1e-4 || u + v > 1.0001) continue;
+                    vec2 st = quadCoords(u, v, reverseHalf);
+                    u = st.x; v = st.y;
 
                     float t = dot(e2, qvec) * invDet;
                     if (t <= 1e-4 || t < tCur - 1e-3 || t >= tLimit) continue;
