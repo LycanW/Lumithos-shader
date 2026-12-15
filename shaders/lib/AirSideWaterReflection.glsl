@@ -1,5 +1,5 @@
 vec3 waterLocalLighting(vec3 pos, vec3 normal) {
-    return queryRadianceCache(pos + normal * 0.3, normal, 0u, false);
+    return readRadianceCache(pos + normal * 0.3, normal);
 }
 
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && !defined(TRANSLUCENT_ENTITY)

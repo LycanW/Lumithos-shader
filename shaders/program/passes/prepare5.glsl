@@ -119,7 +119,7 @@ void main() {
             gi += indirectHitEmission(hit, vec3(0.0), direction);
             vec3 lightDir = getShadowLightDir();
             vec3 direct = evaluateHitDirect(hit, direction, lightDir);
-            vec3 bounce = (hit.dist > 0.0) ? queryRadianceCache(hit.worldPos, hit.normal, 0u, false) : vec3(0.0);
+            vec3 bounce = (hit.dist > 0.0) ? readRadianceCache(hit.worldPos, hit.normal) : vec3(0.0);
             gi += secondaryHitLighting(hit, direction, lightDir, direct, bounce, false);
             gi *= hit.throughput;
         } else if (hit.exitedGrid) {
@@ -136,7 +136,7 @@ void main() {
                     #endif
                 }
         } else {
-            gi = queryRadianceCache(hit.worldPos, -direction, 0u, false) * hit.throughput;
+            gi = readRadianceCache(hit.worldPos, -direction) * hit.throughput;
         }
         if (any(isnan(gi)) || any(isinf(gi))) gi = vec3(0.0);
         handRadiance[index] = clamp(gi, vec3(0.0), vec3(16.0));

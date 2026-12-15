@@ -212,38 +212,41 @@ bool scReadSlot(uint key, out vec3 rad, out uint accum, out uint guideUV, out fl
     return scLoadSlot(scFindSlot(key), rad, accum, guideUV, guideRho);
 }
 
-// O(1) Surface Cache lookup with coarser-LOD cold fallback (for diffuse bounce, water, debug view).
-vec3 queryRadianceCache(vec3 worldPos, vec3 normal, uint rank, bool allowInsert) {
-    uint lod = scSelectLod(worldPos);
-    uint faceIdx = scNormalToFace(normal);
-    ivec3 cell = scWorldCell(worldPos, normal, lod);
-    uint key = scPackKey(cell, faceIdx, lod);
-
-    vec3 rad;
-    uint accum, gUV;
-    float gRho;
-    uint slot = allowInsert ? scRequestSurface(key, worldPos, normal) : scFindSlot(key);
-    bool hit = scLoadSlot(slot, rad, accum, gUV, gRho);
-    if (hit && accum >= 3u) return rad;
-
-    // Coarser LOD read-only fallback avoids black pop-in on newly seen 0.5m patches!
-    if (lod < 3u) {
-        uint pLod = lod + 1u;
-        ivec3 pCell = scWorldCell(worldPos, normal, pLod);
-        vec3 pRad;
-        uint pAccum, pGUV;
-        float pGRho;
-        if (scReadSlot(scPackKey(pCell, faceIdx, pLod), pRad, pAccum, pGUV, pGRho) && pAccum >= 2u) {
-            return hit ? mix(pRad, rad, float(accum) * (1.0 / 3.0)) : pRad;
-        }
-    }
+// Shared cold fallback. Only stochastic sampling requests the parent patch.
+vec3 scResolveRadiance(vec3 worldPos, vec3 normal, uint faceIdx, uint lod,
+                       vec3 rad, uint accum, const bool requestParent) {
+    if (accum >= 3u || lod >= 3u) return rad;
+    uint parent = lod + 1u;
+    uint key = scPackKey(scWorldCell(worldPos, normal, parent), faceIdx, parent);
+    uint slot = requestParent ? scRequestSurface(key, worldPos, normal) : scFindSlot(key);
+    vec3 coarse;
+    uint samples, guide;
+    float rho;
+    if (scLoadSlot(slot, coarse, samples, guide, rho) && samples >= 2u)
+        return accum > 0u ? mix(coarse, rad, float(accum) * (1.0 / 3.0)) : coarse;
     return rad;
 }
 
-// Tangent-plane blue-noise jittered O(1) lookup (eliminates cell grid seams while staying wall-safe!).
-vec3 queryRadianceCacheStochastic(vec3 worldPos, vec3 normal, uint rank, vec2 rand) {
+vec3 readRadianceCache(vec3 worldPos, vec3 normal) {
     uint lod = scSelectLod(worldPos);
     uint faceIdx = scNormalToFace(normal);
+    uint key = scPackKey(scWorldCell(worldPos, normal, lod), faceIdx, lod);
+    vec3 rad;
+    uint accum, guide;
+    float rho;
+    scReadSlot(key, rad, accum, guide, rho);
+    return scResolveRadiance(worldPos, normal, faceIdx, lod, rad, accum, false);
+}
+
+// Registration without an unused lookup when path guiding is disabled.
+void requestRadianceCache(vec3 worldPos, vec3 normal) {
+    uint lod = scSelectLod(worldPos);
+    uint key = scPackKey(scWorldCell(worldPos, normal, lod), scNormalToFace(normal), lod);
+    scRequestSurface(key, worldPos, normal);
+}
+
+// Reject tangent-plane jitter that crosses an occluding cell.
+vec3 scJitterPosition(vec3 worldPos, vec3 normal, uint faceIdx, uint lod, vec2 rand, float radius) {
     float cSize = scCellSize(lod);
 
     vec3 baseShift = worldPos + cameraPositionFract + normal * (0.04 * cSize);
@@ -252,38 +255,29 @@ vec3 queryRadianceCacheStochastic(vec3 worldPos, vec3 normal, uint rank, vec2 ra
     vec3 N, T, B;
     scFaceBasis(faceIdx, N, T, B);
     float phi = TWO_PI * rand.x;
-    float r = 0.45 * cSize * sqrt(rand.y);
+    float r = radius * cSize * sqrt(rand.y);
     vec3 jPos = worldPos + T * (r * cos(phi)) + B * (r * sin(phi));
 
     ivec3 candBlock = cameraPositionInt + ivec3(floor(jPos + cameraPositionFract + normal * (0.04 * cSize)));
-    vec3 queryPos = scCellVisibleFromBase(baseBlock, candBlock, lod) ? jPos : worldPos;
+    return scCellVisibleFromBase(baseBlock, candBlock, lod) ? jPos : worldPos;
+}
 
-    ivec3 cell = scWorldCell(worldPos, normal, lod);
-    uint key = scPackKey(cell, faceIdx, lod);
-
+vec3 sampleRadianceCacheStochastic(vec3 worldPos, vec3 normal, vec2 rand) {
+    uint lod = scSelectLod(worldPos);
+    uint faceIdx = scNormalToFace(normal);
+    vec3 queryPos = scJitterPosition(worldPos, normal, faceIdx, lod, rand, 0.45);
+    uint key = scPackKey(scWorldCell(worldPos, normal, lod), faceIdx, lod);
     vec3 rad;
     uint accum, gUV;
     float gRho;
-    bool hit = scLoadSlot(scRequestSurface(key, worldPos, normal), rad, accum, gUV, gRho);
+    scLoadSlot(scRequestSurface(key, worldPos, normal), rad, accum, gUV, gRho);
     uint tapKey = scPackKey(scWorldCell(queryPos, normal, lod), faceIdx, lod);
     if (tapKey != key) {
         vec3 tapRad;
         uint tapAccum;
         if (scReadSlot(tapKey, tapRad, tapAccum, gUV, gRho) && tapAccum >= 3u) return tapRad;
     }
-    if (hit && accum >= 3u) return rad;
-
-    if (lod < 3u) {
-        uint pLod = lod + 1u;
-        ivec3 pCell = scWorldCell(worldPos, normal, pLod);
-        vec3 pRad;
-        uint pAccum, pGUV;
-        float pGRho;
-        if (scLoadSlot(scRequestSurface(scPackKey(pCell, faceIdx, pLod), worldPos, normal), pRad, pAccum, pGUV, pGRho) && pAccum >= 2u) {
-            return hit ? mix(pRad, rad, float(accum) * (1.0 / 3.0)) : pRad;
-        }
-    }
-    return rad;
+    return scResolveRadiance(worldPos, normal, faceIdx, lod, rad, accum, true);
 }
 
 // Interpolate measured irradiance from coplanar surface patches.
@@ -359,7 +353,7 @@ vec4 scSampleSurfaceLod(vec3 worldPos, vec3 normal, uint faceIdx, uint lod) {
     return vec4(sumRad, sumW);
 }
 
-vec3 queryRadianceCacheSmooth(vec3 worldPos, vec3 normal) {
+vec3 sampleRadianceCacheSmooth(vec3 worldPos, vec3 normal) {
     uint firstLod = scSelectLod(worldPos);
     uint lastLod = firstLod;
     uint face = scNormalToFace(normal);
@@ -394,7 +388,7 @@ bool queryRCPathGuide(vec3 worldPos, vec3 normal, bool registerSurface, vec2 jit
     guideProb  = 0.0;
 
     #ifndef PATH_GUIDING
-        if (registerSurface) queryRadianceCache(worldPos, normal, 0u, true);
+        if (registerSurface) requestRadianceCache(worldPos, normal);
         return false;
     #endif
 
@@ -402,17 +396,7 @@ bool queryRCPathGuide(vec3 worldPos, vec3 normal, bool registerSurface, vec2 jit
     uint faceIdx = scNormalToFace(normal);
     vec3 queryPos = worldPos;
     if (!registerSurface) {
-        float cSize = scCellSize(lod);
-
-        vec3 N, T, B;
-        scFaceBasis(faceIdx, N, T, B);
-        float phi = TWO_PI * jitterRand.x;
-        float r = 0.35 * cSize * sqrt(jitterRand.y);
-        vec3 jPos = worldPos + T * (r * cos(phi)) + B * (r * sin(phi));
-
-        ivec3 baseBlock = cameraPositionInt + ivec3(floor(worldPos + cameraPositionFract + normal * (0.04 * cSize)));
-        ivec3 candBlock = cameraPositionInt + ivec3(floor(jPos + cameraPositionFract + normal * (0.04 * cSize)));
-        if (scCellVisibleFromBase(baseBlock, candBlock, lod)) queryPos = jPos;
+        queryPos = scJitterPosition(worldPos, normal, faceIdx, lod, jitterRand, 0.35);
     }
 
     ivec3 cell = scWorldCell(queryPos, normal, lod);

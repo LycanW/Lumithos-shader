@@ -105,13 +105,13 @@ void main() {
 
             // A zero-distance solid-start guard carries no measured surface.
             vec3 bounce = vec3(0.0);
-            if (hit.dist > 0.0) bounce = queryRadianceCacheStochastic(hit.worldPos, hit.normal, 0u, stbn2D(bnPx, bnSeq, 5u));
+            if (hit.dist > 0.0) bounce = sampleRadianceCacheStochastic(hit.worldPos, hit.normal, stbn2D(bnPx, bnSeq, 5u));
             radiance += secondaryHitLighting(hit, rayDir, lightDir, direct, bounce, false);
             radiance *= hit.throughput;
         } else if (hit.exitedGrid) {
             radiance = evalSky(rayDir, false) * hit.throughput;
         } else {
-            radiance = queryRadianceCache(hit.worldPos, -rayDir, 0u, false) * hit.throughput;
+            radiance = readRadianceCache(hit.worldPos, -rayDir) * hit.throughput;
         }
     }
 

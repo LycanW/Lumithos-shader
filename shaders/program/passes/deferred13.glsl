@@ -561,7 +561,7 @@ void main() {
     #elif DEBUG_VIEW == 3
         finalLit = specularGI;
     #elif DEBUG_VIEW == 4
-        finalLit = mat.isHand ? diffuseGI : queryRadianceCache(worldPos, mat.geoNormal, 0u, false);
+        finalLit = mat.isHand ? diffuseGI : readRadianceCache(worldPos, mat.geoNormal);
     #elif DEBUG_VIEW == 5
         ivec3 vCoord = ivec3(floor(worldToVoxelPos(worldPos - mat.geoNormal * 0.05)));
         vec3 dbg = vec3(0.05, 0.05, 0.15);

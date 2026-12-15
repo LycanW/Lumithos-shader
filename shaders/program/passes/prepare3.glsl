@@ -14,12 +14,12 @@ vec3 sampleCacheBounce(vec3 rayOrig, vec3 surfaceNormal, vec3 rayDir, vec3 light
     if (hit.hit) {
         incoming = indirectHitEmission(hit, rayOrig, surfaceNormal);
         vec3 direct = evaluateHitDirect(hit, rayDir, lightDir, true, directCol);
-        vec3 bounce = queryRadianceCache(hit.worldPos, hit.normal, 1u, false);
+        vec3 bounce = readRadianceCache(hit.worldPos, hit.normal);
         incoming += secondaryHitLighting(hit, rayDir, lightDir, direct, bounce, false);
     } else if (hit.exitedGrid) {
         incoming = evalSky(rayDir, false);
     } else {
-        incoming = queryRadianceCache(hit.worldPos, -rayDir, 1u, false);
+        incoming = readRadianceCache(hit.worldPos, -rayDir);
     }
     incoming *= hit.throughput;
     if (any(isnan(incoming)) || any(isinf(incoming))) return vec3(0.0);

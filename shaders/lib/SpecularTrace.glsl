@@ -44,7 +44,7 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
             // Only an unobstructed first ray can reuse the visible sky. Keep
             // any glass/water transmission it accumulated on the way out.
             if (!hit.exitedGrid)
-                radiance += throughput * queryRadianceCache(hit.worldPos, -rayDir, 0u, false);
+                radiance += throughput * readRadianceCache(hit.worldPos, -rayDir);
             else if (bounce == 0)
                 skyThroughput = throughput;
             else {
@@ -77,10 +77,10 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
         // The diffuse cache can close a broad lobe. A mirror needs directional incident radiance.
         if (!metal || (share <= 0.0 && !usesMirrorDirection(hit.roughness))) {
             if (roughness < 0.25) {
-                cached = queryRadianceCacheSmooth(hit.worldPos, hit.normal);
+                cached = sampleRadianceCacheSmooth(hit.worldPos, hit.normal);
             } else {
                 vec2 noise = stbn2D(bnPx, frameCounter, 6u);
-                cached = queryRadianceCacheStochastic(hit.worldPos, hit.normal, 0u, noise);
+                cached = sampleRadianceCacheStochastic(hit.worldPos, hit.normal, noise);
             }
         }
         vec3 local = secondaryHitLighting(hit, rayDir, lightDir, direct, cached, usesMirrorDirection(roughness));
