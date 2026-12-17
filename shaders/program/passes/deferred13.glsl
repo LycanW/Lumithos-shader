@@ -4,6 +4,7 @@
 #include "/fx/lib/SkyShadow.glsl"
 #include "/fx/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"
+#include "/lib/SurfaceGuide.glsl"
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/RasterLighting.glsl"
@@ -338,25 +339,7 @@ void main() {
     float skyLight = mat.isHand ? handLightmap.y : lightmap.y;
     vec3 diffuseNormal = mat.shadeNormal;
 
-    // The low 16 bits store the face normal. Bit 16 carries the exact reflection
-    // class for the next temporal pass and is ignored by the normal decoder.
-    uint surfaceGuide = packNormal16(mat.geoNormal);
-    #ifdef SPECULAR_REFLECTIONS
-        if (hasSpecularTrace(mat.roughness, mat.f0, mat.isHand) && !usesMirrorDirection(mat.roughness))
-            surfaceGuide |= 65536u;
-    #endif
-    ivec2 guidePx = px + prevGuideOffset(frameCounter);
-    if (mat.isHand) {
-        // Negative linear depth marks first-person hand so denoiser/SSR skip it and TAAU detects hand disocclusion.
-        imageStore(prevGuideImg, guidePx, vec4(0.0, 0.0, 0.0, -1.0));
-    } else {
-        imageStore(prevGuideImg, guidePx, vec4(
-            float(surfaceGuide),
-            float(packNormal16(mat.shadeNormal)),
-            mat.roughness,
-            -viewPos.z
-        ));
-    }
+    imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), surfaceHistoryGuide(mat, viewPos));
 
     // Direct Sunlight / Moonlight:
     // - Inside shadowDistance: Contact-Hardening Blue-Noise PCSS + tight screen-space contact shadow.

@@ -440,6 +440,11 @@ uvec2 packGBuffer1(vec3 geoNormal, vec3 shadeNormal, vec2 lightmap, float vertex
     return uvec2(packedNormals, packUnorm4x8(vec4(lightmap, vertexAO, float(gridFace))));
 }
 
+void unpackGBufferSpec(uint word, out float roughness, out float f0) {
+    roughness = float(word & 255u) * (1.0 / 255.0);
+    f0 = float((word >> 8u) & 255u) * (1.0 / 255.0);
+}
+
 GBufferMat readGBuffer(ivec2 pixel) {
     uvec2 g0 = texelFetch(colortex1, pixel, 0).rg;
     uvec2 g1 = texelFetch(colortex2, pixel, 0).rg;
@@ -452,8 +457,7 @@ GBufferMat readGBuffer(ivec2 pixel) {
     m.blockLight  = faceLight.x;
     m.vertexAO    = faceLight.z;
     m.gridLightmapFace = faceLight.w > 0.5;
-    m.roughness   = float(g0.y & 255u) * (1.0 / 255.0);
-    m.f0          = float((g0.y >> 8u) & 255u) * (1.0 / 255.0);
+    unpackGBufferSpec(g0.y, m.roughness, m.f0);
     m.emission    = float((g0.y >> 16u) & 127u) * (1.0 / 127.0);
     m.isEntity    = ((g0.y >> 23u) & 1u) != 0u;
     m.isHand      = ((g0.y >> 24u) & 1u) != 0u;
@@ -481,8 +485,7 @@ void readGBufferRoughHand(ivec2 pixel, out float roughness, out bool isHand) {
 
 void readGBufferSpecMask(ivec2 pixel, out float roughness, out float f0, out bool isHand) {
     uint w1 = texelFetch(colortex1, pixel, 0).g;
-    roughness = float(w1 & 255u) * (1.0 / 255.0);
-    f0        = float((w1 >> 8u) & 255u) * (1.0 / 255.0);
+    unpackGBufferSpec(w1, roughness, f0);
     isHand    = ((w1 >> 24u) & 1u) != 0u;
 }
 

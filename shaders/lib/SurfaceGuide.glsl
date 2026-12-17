@@ -1,0 +1,36 @@
+#ifndef LIB_SURFACE_GUIDE_GLSL
+#define LIB_SURFACE_GUIDE_GLSL
+
+#include "/lib/Resources.glsl"
+
+// Current-frame filtering and next-frame reprojection classify the same lobe.
+// Their depths, normal encodings and invalid-pixel sentinels are distinct.
+bool filterGloss(float roughness, float f0, bool hand) {
+    return hasSpecularTrace(roughness, f0, hand) && !usesMirrorDirection(roughness);
+}
+
+// Keep the raw G-buffer codes and linearizeDepth for the spatial weights.
+vec4 currentFilterGuide(uint normals, float depth, float roughness, float f0, bool hand) {
+    float z = hand || depth >= 0.999999 ? 0.0 : linearizeDepth(depth);
+    float gloss = filterGloss(roughness, f0, hand) ? roughness : -1.0;
+    return vec4(float(normals & 65535u), float(normals >> 16u), gloss, z);
+}
+
+const uint HISTORY_GLOSS_BIT = 1u << 16u;
+
+bool historyHasGloss(vec4 guide) {
+    return (uint(guide.x) & HISTORY_GLOSS_BIT) != 0u;
+}
+
+// Reproject using the actual shaded surface, including distant geometry.
+// Sky writes zero in the lighting pass. Negative depth identifies the hand.
+vec4 surfaceHistoryGuide(GBufferMat mat, vec3 viewPos) {
+    if (mat.isHand) return vec4(0.0, 0.0, 0.0, -1.0);
+    uint face = packNormal16(mat.geoNormal);
+    #ifdef SPECULAR_REFLECTIONS
+        if (filterGloss(mat.roughness, mat.f0, mat.isHand)) face |= HISTORY_GLOSS_BIT;
+    #endif
+    return vec4(float(face), float(packNormal16(mat.shadeNormal)), mat.roughness, -viewPos.z);
+}
+
+#endif

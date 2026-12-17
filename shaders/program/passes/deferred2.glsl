@@ -2,10 +2,11 @@
 #define LUMI_OPAQUE_TERRAIN_TRACE
 
 // Pass: Specular Reflection (one path sample, configurable bounce limit)
+#define VOXEL_TRACE_REGROUP
 #include "/lib/SpecularTrace.glsl"
-#define LUMI_SSR_SAMPLE_DEPTH
-#include "/fx/lib/ScreenReflectionTrace.glsl"
-#undef LUMI_SSR_SAMPLE_DEPTH
+#undef VOXEL_TRACE_REGROUP
+#include "/lib/ScreenHistory.glsl"
+#include "/lib/SpecularSampling.glsl"
 #include "/fx/lib/MirrorSky.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -15,7 +16,29 @@ layout(rgba16f) uniform writeonly image2D colorimg4;
 layout(rgba16f) uniform writeonly image2D glossWorkImg;
 #endif
 
-vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roughness, float f0Raw) {
+#ifdef SPECULAR_SSR
+bool trySpecularHistory(vec3 viewPos, vec3 geoNormal, vec3 rayDir, ivec2 bnPx,
+                        out vec3 radiance, out float hitDist) {
+    ScreenReflectionHit hit;
+    vec4 lighting;
+    float dither = stbn2D(bnPx, frameCounter, 10u).x;
+    if (!traceScreenHistory(viewPos, geoNormal, rayDir, 24, dither, hit, lighting)) return false;
+
+    float roughness, f0;
+    unpackGBufferSpec(hit.materialWord, roughness, f0);
+    #if SPECULAR_BOUNCES > 1
+        bool directional = specularBounceShare(roughness, f0) > 0.0;
+    #else
+        bool directional = isLabPBRMetal(f0) && usesMirrorDirection(roughness);
+    #endif
+    if (directional && hasReflectionVoxel(hit.voxel)) return false;
+    radiance = min(max(lighting.rgb, vec3(0.0)), vec3(12.0));
+    hitDist = hit.distance;
+    return true;
+}
+#endif
+
+vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, float f0Raw) {
     vec3 geoNormal, shadeNormal;
     readGBufferNormals(px, geoNormal, shadeNormal);
 
@@ -81,33 +104,9 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
     #endif
 
     #ifdef SPECULAR_SSR
-        // Smooth/mirror surfaces (perceptual roughness < 0.25) bypass SSR and trace 100% exact 3D geometry
-        // so mirrors never bleed background objects behind them.
+        // Keep smooth surfaces on the geometry path, including off-screen mirrors.
         if (frameCounter > 1 && roughness >= 0.25) {
-            vec2 prevHitUV;
-            float ssDist;
-            ivec3 hitVoxel;
-            ivec2 hitPixel;
-            if (screenSpaceTrace(viewPos + (mat3(gbufferModelView) * geoNormal) * 0.04, rayDir, 24, stbn2D(bnPx, frameCounter, 10u).x, 0.25, prevHitUV, ssDist, hitVoxel, hitPixel)) {
-                float hitRoughness, hitF0;
-                bool hitHand;
-                readGBufferSpecMask(hitPixel, hitRoughness, hitF0, hitHand);
-                ivec2 hpx = clamp(ivec2(prevHitUV * screenSize()), ivec2(0), res - 1);
-                vec4 prevTap = texelFetch(colortex5, hpx, 0);
-                // The voxel path can range-test emission separately from reflected light.
-                #if SPECULAR_BOUNCES > 1
-                    bool needsDirectionalTrace = specularBounceShare(hitRoughness, hitF0) > 0.0;
-                #else
-                    bool needsDirectionalTrace = isLabPBRMetal(hitF0) && usesMirrorDirection(hitRoughness);
-                #endif
-                if (!(needsDirectionalTrace && hasReflectionVoxel(hitVoxel))
-                    && (!beyondEmitterRange(ssDist) || prevTap.a <= 0.0)
-                    && !any(isnan(prevTap.rgb)) && !any(isinf(prevTap.rgb))) {
-                    radiance = min(max(prevTap.rgb, vec3(0.0)), vec3(12.0));
-                    hitDist = ssDist;
-                    ssrHit = true;
-                }
-            }
+            ssrHit = trySpecularHistory(viewPos, geoNormal, rayDir, bnPx, radiance, hitDist);
         }
     #endif
 
@@ -155,74 +154,28 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, ivec2 res, float depth, float roug
     return vec4(radiance, hitDist);
 }
 
-void main() {
-    ivec2 tid = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 res = ivec2(screenSize());
-
-    #ifdef SPECULAR_CHECKERBOARD
-        if (tid.y >= res.y) return;
-        int parity = (tid.y ^ frameCounter) & 1;
-        ivec2 pxA = ivec2(tid.x * 2 + parity, tid.y);
-        ivec2 pxB = ivec2(tid.x * 2 + (parity ^ 1), tid.y);
-
-        #ifndef SPECULAR_REFLECTIONS
-            if (pxA.x < res.x) imageStore(colorimg4, pxA, vec4(0.0, 0.0, 0.0, -1.0));
-            if (pxB.x < res.x) imageStore(colorimg4, pxB, vec4(0.0, 0.0, 0.0, -1.0));
-            return;
-        #endif
-
-        // Single call-site loop prevents compiler double-inlining of traceScene (keeps GRF registers & I-cache tight!):
-        // - slot 0 (active checkerboard pixel): always traces within specular cutoff (zero SIMD warp divergence!).
-        // - slot 1: trace deterministic mirrors at full resolution. RELAX takes checkerboarded rough reflections.
-        for (int slot = min(frameCounter, 0); slot < 2; ++slot) {
-            ivec2 px = (slot == 0) ? pxA : pxB;
-            if (px.x >= res.x) continue;
-
-            float depth = texelFetch(depthtex1, px, 0).r;
-            if (depth >= 0.999999) {
-                imageStore(colorimg4, px, vec4(0.0, 0.0, 0.0, -1.0));
-                continue;
-            }
-
-            float roughness, f0Raw;
-            bool isHand;
-            readGBufferSpecMask(px, roughness, f0Raw, isHand);
-            if (!hasSpecularTrace(roughness, f0Raw, isHand)) {
-                imageStore(colorimg4, px, vec4(0.0, 0.0, 0.0, -1.0));
-                continue;
-            }
-
-            if (slot == 1 && !usesMirrorDirection(roughness)) {
-                imageStore(colorimg4, px, vec4(0.0, 0.0, 0.0, -1.0));
-                continue;
-            }
-
-            ivec2 bnPx = (slot == 0) ? tid : px;
-            imageStore(colorimg4, px, traceSpecularPixel(px, bnPx, res, depth, roughness, f0Raw));
-        }
-    #else
-        ivec2 px = tid;
-        if (any(greaterThanEqual(px, res))) return;
-
-        #ifndef SPECULAR_REFLECTIONS
-            imageStore(colorimg4, px, vec4(0.0, 0.0, 0.0, -1.0));
-            return;
-        #endif
-
+// A skipped sample has negative distance. A traced ray below the horizon has zero distance.
+vec4 resolveSpecularPixel(ivec2 px, ivec2 noisePixel, bool mirrorOnly) {
+    const vec4 skipped = vec4(0.0, 0.0, 0.0, -1.0);
+    #ifdef SPECULAR_REFLECTIONS
         float depth = texelFetch(depthtex1, px, 0).r;
-        if (depth >= 0.999999) {
-            imageStore(colorimg4, px, vec4(0.0, 0.0, 0.0, -1.0));
-            return;
-        }
-
-        float roughness, f0Raw;
-        bool isHand;
-        readGBufferSpecMask(px, roughness, f0Raw, isHand);
-        if (!hasSpecularTrace(roughness, f0Raw, isHand)) {
-            imageStore(colorimg4, px, vec4(0.0, 0.0, 0.0, -1.0));
-            return;
-        }
-
-        imageStore(colorimg4, px, traceSpecularPixel(px, px, res, depth, roughness, f0Raw));
+        if (depth >= 0.999999) return skipped;
+        float roughness, f0;
+        bool hand;
+        readGBufferSpecMask(px, roughness, f0, hand);
+        if (!hasSpecularTrace(roughness, f0, hand)) return skipped;
+        if (mirrorOnly && !usesMirrorDirection(roughness)) return skipped;
+        return traceSpecularPixel(px, noisePixel, depth, roughness, f0);
+    #else
+        return skipped;
     #endif
+}
+
+void main() {
+    ivec2 res = ivec2(screenSize());
+    ivec2 noisePixel;
+    bool mirrorOnly;
+    ivec2 px = specularPixel(ivec2(gl_GlobalInvocationID.xy), res.y, noisePixel, mirrorOnly);
+    if (any(greaterThanEqual(px, res))) return;
+    imageStore(colorimg4, px, resolveSpecularPixel(px, noisePixel, mirrorOnly));
 }

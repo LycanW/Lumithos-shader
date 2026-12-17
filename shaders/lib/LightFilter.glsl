@@ -2,6 +2,7 @@
 #define LIB_LIGHT_FILTER_GLSL
 
 #include "/lib/DiffuseSampling.glsl"
+#include "/lib/SpecularSampling.glsl"
 
 uniform sampler2D lightGuideTex;
 uniform sampler2D diffuseWorkTex;
@@ -31,14 +32,6 @@ FilterSurface filterSurface(ivec2 p) {
 // Four full-resolution tiles: slow/intermediate, fast, prepared sample, spatial result.
 ivec2 workPixel(ivec2 p, int tile) {
     return p + ivec2(tile & 1, tile >> 1) * ivec2(screenSize());
-}
-
-bool glossTraced(ivec2 p) {
-    #ifdef SPECULAR_CHECKERBOARD
-        return ((p.x ^ p.y ^ frameCounter) & 1) == 0;
-    #else
-        return true;
-    #endif
 }
 
 // Dot the difference between the two perspective view positions with the receiver plane normal.

@@ -1,6 +1,7 @@
 #ifndef LIB_TRANSLUCENT_SSR_GLSL
 #define LIB_TRANSLUCENT_SSR_GLSL
 #include "/lib/SpecularTrace.glsl"
+#include "/lib/SurfaceGuide.glsl"
 #include "/fx/lib/MirrorSky.glsl"
 #include "/fx/lib/DistantDepth.glsl"
 
@@ -18,7 +19,7 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
     vec2 res = screenSize();
     vec4 guide = texelFetch(prevGuideTex, hit.pixel + prevGuideOffset(frameCounter), 0);
     #if SPECULAR_BOUNCES > 1
-        bool directional = guide.z < SPECULAR_ROUGH_CUTOFF || (uint(guide.x) & 65536u) != 0u;
+        bool directional = guide.z < SPECULAR_ROUGH_CUTOFF || historyHasGloss(guide);
     #else
         bool directional = usesMirrorDirection(guide.z);
     #endif

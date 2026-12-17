@@ -6,9 +6,7 @@
 #undef VOXEL_TRACE_REGROUP
 #include "/lib/HitLighting.glsl"
 #ifdef DIFFUSE_SSRT
-    #define LUMI_SSR_SAMPLE_DEPTH
-    #include "/fx/lib/ScreenReflectionTrace.glsl"
-    #undef LUMI_SSR_SAMPLE_DEPTH
+    #include "/lib/ScreenHistory.glsl"
 #endif
 #include "/lib/RadianceCache.glsl"
 
@@ -73,21 +71,14 @@ void main() {
 
     #ifdef DIFFUSE_SSRT
         if (frameCounter > 1) {
-            vec2 prevHitUV;
-            float ssDist;
-            ivec3 hitVoxel;
-            if (screenSpaceTrace(viewPos + (mat3(gbufferModelView) * geoNormal) * 0.04, rayDir, 8, stbn2D(bnPx, bnSeq, 9u).x, 0.25, prevHitUV, ssDist, hitVoxel)) {
-                ivec2 hpx = clamp(ivec2(prevHitUV * screenSize()), ivec2(0), res - 1);
-                vec4 prevTap = texelFetch(colortex5, hpx, 0);
-                // The screen history bundles emission with reflected light. Use the voxel hit
-                // beyond the source range so its emission can be evaluated independently.
-                bool canReuseEmitter = !beyondEmitterRange(ssDist);
-                if ((prevTap.a <= 0.0 || (canReuseEmitter && !directLightCovers(hitVoxel, worldPos, shadeNormal)))
-                    && !any(isnan(prevTap.rgb)) && !any(isinf(prevTap.rgb))) {
-                    radiance = min(max(prevTap.rgb, vec3(0.0)), vec3(16.0));
-                    hitDist = ssDist;
-                    ssrtHit = true;
-                }
+            ScreenReflectionHit hit;
+            vec4 lighting;
+            float dither = stbn2D(bnPx, bnSeq, 9u).x;
+            if (traceScreenHistory(viewPos, geoNormal, rayDir, 8, dither, hit, lighting)
+                && (lighting.a <= 0.0 || !directLightCovers(hit.voxel, worldPos, shadeNormal))) {
+                radiance = min(max(lighting.rgb, vec3(0.0)), vec3(16.0));
+                hitDist = hit.distance;
+                ssrtHit = true;
             }
         }
     #endif

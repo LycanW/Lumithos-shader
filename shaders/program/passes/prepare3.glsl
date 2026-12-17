@@ -51,8 +51,7 @@ void main() {
     vec3 patchWorld = scCellCenter(modCell, lod);
 
     // 3D spatiotemporal blue noise indexed by absolute cell coordinate & per-LOD update step.
-    uint periodShift = (accum < SC_WARMUP_SAMPLES) ? 1u : (lod == 0u ? 2u : (lod == 1u ? 3u : 4u));
-    uint updateSeq = uint(frameCounter) >> periodShift;
+    uint updateSeq = uint(frameCounter) >> scUpdatePeriodShift(accum, lod);
     vec3 uDir3 = stbn3D(modCell, updateSeq, faceIdx);
 
     vec3 surfaceNormal;

@@ -13,7 +13,7 @@ const uint SC_FRAME_MASK = 16383u;
 // std430 offsets in bytes for 262144 slots: 0, 4194304, 5242880, 5767168.
 // prepare3 stages metadata and RG in the two request words of each pair.
 // prepare4 consumes them before screen and translucent passes may request slots.
-// composite resolves those requests before the next prepare3.
+// composite resolves requests before the next frame selects update pairs.
 layout(std430, binding = 2) buffer SurfaceCacheBuffer {
     uvec4 entries[SC_TOTAL_SLOTS]; // key, metadata, packed RG, packed B and concentration
     uint requests[SC_TOTAL_SLOTS];
@@ -37,6 +37,12 @@ uint scLastFrame(uint meta) { return (meta >> 10u) & SC_FRAME_MASK; }
 uint scFrameAge(uint meta) { return (scCurrFrame14() - scLastFrame(meta)) & SC_FRAME_MASK; }
 uint scPackMeta(uint accum, uint frame14, uint guideUV8) {
     return min(accum, 1023u) | ((frame14 & SC_FRAME_MASK) << 10u) | ((guideUV8 & 255u) << 24u);
+}
+
+// Both the lattice filter and the per-patch sample sequence use this period.
+// New entries refresh every two frames, mature entries every 4/8/16/16 frames.
+uint scUpdatePeriodShift(uint accum, uint lod) {
+    return accum < SC_WARMUP_SAMPLES ? 1u : 2u + min(lod, 2u);
 }
 
 // Low ways fill first. Give each half of the hashed table opposite parity

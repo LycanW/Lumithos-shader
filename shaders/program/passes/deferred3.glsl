@@ -1,4 +1,5 @@
 #include "/lib/LightFilter.glsl"
+#include "/lib/SurfaceGuide.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
@@ -39,8 +40,7 @@ void main() {
     readGBufferSpecMask(p, rough, f0, hand);
     float depth = texelFetch(depthtex1, p, 0).r;
     uint normals = texelFetch(colortex2, p, 0).r;
-    float z = hand || depth >= 0.999999 ? 0.0 : linearizeDepth(depth);
-    float gloss = hasSpecularTrace(rough, f0, hand) && !usesMirrorDirection(rough) ? rough : -1.0;
-    imageStore(diffuseWorkImg, p, diffuseInput(p,normals,z));
-    imageStore(lightGuideImg, p, vec4(float(normals & 65535u), float(normals >> 16u), gloss, z));
+    vec4 guide = currentFilterGuide(normals, depth, rough, f0, hand);
+    imageStore(diffuseWorkImg, p, diffuseInput(p, normals, guide.w));
+    imageStore(lightGuideImg, p, guide);
 }

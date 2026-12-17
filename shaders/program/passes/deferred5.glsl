@@ -1,4 +1,5 @@
 #include "/lib/LightFilter.glsl"
+#include "/lib/SurfaceGuide.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
     #include "/lib/GlossLobe.glsl"
 #endif
@@ -31,7 +32,7 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
         vec4 prev=texelFetch(prevGuideTex,q+prevGuideOffset(frameCounter-1),0);
         if(prev.w<=0.0 || dot(s.face,unpackNormal16(uint(prev.x)))<0.9) continue;
         #ifdef SPECULAR_REFLECTIONS
-            if ((uint(prev.x) >= 65536u) != (s.rough >= 0.0)) continue;
+            if (historyHasGloss(prev) != (s.rough >= 0.0)) continue;
         #endif
         vec2 ndc=(vec2(q)+0.5)*(2.0*texelSize())-1.0-jitter;
         vec3 ray=vec3((ndc+gbufferPreviousProjection[2].xy)/vec2(gbufferPreviousProjection[0][0],gbufferPreviousProjection[1][1]),-1.0);
