@@ -26,6 +26,11 @@ layout(std430, binding = 3) coherent buffer LightListBuffer {
     uvec4 tail[];                                       // Emitter triangles + summed-area atlas table.
 } lightList;
 
+void writeEmitterLight(uint index, vec3 position, float strength, vec3 color, float radius) {
+    lightList.lights[index].posAndPower = vec4(position, strength);
+    lightList.lights[index].colorAndMeta = vec4(color, radius);
+}
+
 uvec2 emitterTriangleRead(uint index) {
     uvec4 pair = lightList.tail[index >> 1u];
     return (index & 1u) == 0u ? pair.xy : pair.zw;

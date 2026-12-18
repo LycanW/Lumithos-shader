@@ -18,6 +18,17 @@ struct EmitterSample {
     bool triangle;
 };
 
+// Match traced hits at LOD 1. The importance distribution still uses level-zero emission.
+bool evaluateEmitterMaterial(EmitterSample point, ivec2 specSize, out vec3 albedo, out float emission) {
+    vec4 tex = textureLod(colortex14, point.uv, 1.0);
+    if (tex.a < 0.1) return false;
+    albedo = srgbToLinear(tex.rgb * point.tint);
+    float coverage = point.translucent ? tex.a : 1.0;
+    bool authored;
+    emission = lightTexelEmission(point.uv, specSize, point.blockEmission * coverage, albedo, authored);
+    return !(emission <= 0.0 || maxOf(albedo) <= 0.0);
+}
+
 EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 random) {
     EmitterSample samplePoint;
     samplePoint.inverseAreaPdf = 0.0;
@@ -88,13 +99,13 @@ EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 
         float v = faceST.y;
         vec3 local = 0.5 + normal * 0.5 + tangent * (u - 0.5) + bitangent * (v - 0.5);
 
-        vec2 invAtlas = 1.0 / vec2(max(textureSize(colortex14, 0), ivec2(1)));
+        vec2 invAtlas = 1.0 / vec2(sceneAtlasSize());
         bool tinted;
         samplePoint.uv = decodeFaceAtlasUV(surface.face[face], face, local, invAtlas, tinted,
                                            samplePoint.translucent, samplePoint.blockEmission);
         samplePoint.position = voxelOrigin + local;
         samplePoint.normal = normal;
-        samplePoint.tint = tinted ? unpackTint(surface.tintAndSky) : vec3(1.0);
+        samplePoint.tint = unpackFaceTint(surface.tintAndSky, tinted);
         samplePoint.inverseAreaPdf = float(count) * inverseFacePdf;
     }
     return samplePoint;
@@ -177,18 +188,9 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
     float emitterCosine = point.triangle ? abs(projected) : projected;
     if (min(NoL, emitterCosine) <= 0.0) return vec3(0.0);
 
-    // The traced hemisphere hit also shades albedo at LOD 1. Importance sampling
-    // still targets the level-zero emission mask, but both estimators must use
-    // identical radiance at the sampled point to split their range window.
-    vec4 tex = textureLod(colortex14, point.uv, 1.0);
-    if (tex.a < 0.1) return vec3(0.0);
-    vec3 albedo = srgbToLinear(tex.rgb * point.tint);
-    ivec2 specSize = textureSize(colortex15, 0);
-    ivec2 specPixel = clamp(ivec2(point.uv * vec2(specSize)), ivec2(0), specSize - 1);
-    vec2 spec = texelFetch(colortex15, specPixel, 0).ga;
-    float coverage = point.translucent ? tex.a : 1.0;
-    float emission = surfaceEmission(decodeLabPBREmission(spec.y), point.blockEmission * coverage, spec.x, albedo);
-    if (emission <= 0.0 || maxOf(albedo) <= 0.0) return vec3(0.0);
+    vec3 albedo;
+    float emission;
+    if (!evaluateEmitterMaterial(point, textureSize(colortex15, 0), albedo, emission)) return vec3(0.0);
 
     vec3 visibility = traceVisibility(vPos, direction, distanceToLight);
     if (maxOf(visibility) <= 1e-4) return vec3(0.0);

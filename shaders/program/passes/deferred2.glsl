@@ -49,8 +49,8 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     vec3 viewPos   = screenToView(vec3(uv, depth));
     vec3 worldPos  = viewToWorld(viewPos);
     vec3 eyeToSurf = mat3(gbufferModelViewInverse) * viewPos;
-    float camDist  = length(eyeToSurf);
-    vec3 viewDir   = -eyeToSurf / max(camDist, 1e-4); // toward actual bobbed camera eye in world space
+    float camDist;
+    vec3 viewDir = surfaceToEye(eyeToSurf, camDist); // toward actual bobbed camera eye in world space
 
     // Grazing normal-map horizon fix: prevent steep normal-mapped tile bevels from facing away
     // from a grazing camera viewDir (which would reflect underground into pitch-black tile grooves!).

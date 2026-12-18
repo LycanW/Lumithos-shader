@@ -1,4 +1,8 @@
 #include "/lib/LightFilter.glsl"
+
+float spatialTentWeight(int x, int y) {
+    return float((2-abs(x))*(2-abs(y)));
+}
 layout(local_size_x = 8, local_size_y = 8) in;
 
 #ifndef GLOSS_FILTER_STEP
@@ -82,7 +86,7 @@ vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, bool glossy, flo
             ivec2 q=clamp(p+ivec2(x,y),ivec2(0),ivec2(screenSize())-1);
             vec4 tap=firstSpatialSignal(q,glossy);
             if(tap.a<0.0) continue;
-            float w=float((2-abs(x))*(2-abs(y)));
+            float w=spatialTentWeight(x,y);
             sumVar+=w*tap.a;weightVar+=w;
             if (x!=0 || y!=0) {
                 vec4 gq=tileGuide[spatialTileIndex(q)];
@@ -206,7 +210,7 @@ void main() {
         for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x) {
             if(x==0 && y==0) continue;
             ivec2 offset=ivec2(x,y);
-            float kernel=float((2-abs(x))*(2-abs(y)));
+            float kernel=spatialTentWeight(x,y);
             ivec2 delta=offset*FILTER_STEP,q=p+delta;
             FilterSurface neighbor;
             if(inFrame(q) && readWaveletNeighbor(q,s,neighbor)) {

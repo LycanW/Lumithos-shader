@@ -1,7 +1,7 @@
 #ifndef LIB_EMITTER_ATLAS_GLSL
 #define LIB_EMITTER_ATLAS_GLSL
 
-#include "/lib/Resources.glsl"
+#include "/fx/lib/SceneGeo.glsl"
 
 // A shared summed-area table over the block atlas. One material distribution
 // serves every voxel that uses the same sprite (including rotated faces).
@@ -9,6 +9,13 @@ const int EMITTER_ATLAS_GRID = 512;
 const float EMITTER_ATLAS_SCALE = 16383.0;
 
 #define EMITTER_ATLAS_SUM(i) lightList.tail[EMITTER_ATLAS_TAIL_BASE + uint(i)]
+
+float lightTexelEmission(vec2 uv, ivec2 specSize, float blockEmit, vec3 albedo, out bool authored) {
+    vec2 ga = fetchSceneSpecular(uv, specSize).ga;
+    float pbr = decodeLabPBREmission(ga.y);
+    authored = pbr > 0.0;
+    return surfaceEmission(pbr, blockEmit, ga.x, albedo);
+}
 
 vec4 emissiveAtlasTexel(ivec2 p) {
     float emission = decodeLabPBREmission(texelFetch(colortex15, p, 0).a);
@@ -20,9 +27,9 @@ vec4 emissiveAtlasTexel(ivec2 p) {
 }
 
 void cubeEmitterBounds(uint desc, ivec2 atlasPixels, out ivec2 lo, out ivec2 hi) {
-    ivec2 tile = ivec2(desc & 511u, (desc >> 9u) & 511u);
+    ivec2 tile = ivec2(faceTile(desc));
     lo = (tile * atlasPixels + EMITTER_ATLAS_GRID / 2) / EMITTER_ATLAS_GRID;
-    hi = min(lo + ivec2(1u << ((desc >> 18u) & 15u)), atlasPixels);
+    hi = min(lo + ivec2(faceSizePixels(desc)), atlasPixels);
 }
 
 uvec4 emitterAtlasPrefix(ivec2 corner) {
@@ -35,35 +42,43 @@ uvec4 emitterAtlasRect(ivec2 lo, ivec2 hi) {
          - emitterAtlasPrefix(ivec2(hi.x, lo.y)) + emitterAtlasPrefix(lo);
 }
 
-bool cubeAtlasMayEmit(uint desc, ivec2 atlasPixels) {
-    if (any(notEqual(atlasPixels, lightList.atlasLayout.xy))) return false;
-    ivec2 lo, hi;
+// Sum the cells that cover a face. Coarse cells may also contain adjacent sprites.
+uvec4 cubeAtlasSum(uint desc, ivec2 atlasPixels, out ivec2 lo, out ivec2 hi,
+                   out ivec2 start, out ivec2 end) {
+    if (any(notEqual(atlasPixels, lightList.atlasLayout.xy))) return uvec4(0u);
     cubeEmitterBounds(desc, atlasPixels, lo, hi);
-    if (any(greaterThanEqual(lo, hi))) return false;
+    if (any(greaterThanEqual(lo, hi))) return uvec4(0u);
     ivec2 cell = lightList.atlasLayout.zw;
-    // The coarse cells can include adjacent sprites; prepare2 checks the
-    // exact rectangle before publishing a light.
-    return emitterAtlasRect(lo / cell, (hi + cell - 1) / cell).w != 0u;
+    start = lo / cell;
+    end = (hi + cell - 1) / cell;
+    return emitterAtlasRect(start, end);
+}
+
+bool cubeAtlasMayEmit(uint desc, ivec2 atlasPixels) {
+    ivec2 lo, hi, start, end;
+    return cubeAtlasSum(desc, atlasPixels, lo, hi, start, end).w != 0u;
+}
+
+// Use the exact half-open pixel rectangle before any normalization or quantization.
+vec4 sumEmissiveAtlasRect(ivec2 lo, ivec2 hi) {
+    vec4 sum = vec4(0.0);
+    for (int y = lo.y; y < hi.y; ++y)
+        for (int x = lo.x; x < hi.x; ++x)
+            sum += emissiveAtlasTexel(ivec2(x, y));
+    return sum;
 }
 
 vec4 cubeEmitterMoment(uint desc, ivec2 atlasPixels) {
-    if (any(notEqual(atlasPixels, lightList.atlasLayout.xy))) return vec4(0.0);
-    ivec2 lo, hi;
-    cubeEmitterBounds(desc, atlasPixels, lo, hi);
-    if (any(greaterThanEqual(lo, hi))) return vec4(0.0);
-    ivec2 cell = lightList.atlasLayout.zw;
-    ivec2 start = lo / cell, end = (hi + cell - 1) / cell;
-    uvec4 moment = emitterAtlasRect(start, end);
+    ivec2 lo, hi, start, end;
+    uvec4 moment = cubeAtlasSum(desc, atlasPixels, lo, hi, start, end);
     if (moment.w == 0u) return vec4(0.0);
+    ivec2 cell = lightList.atlasLayout.zw;
     if (all(equal(lo, start * cell)) && all(equal(hi, end * cell))) {
         ivec2 span = end - start;
         return vec4(moment) / (EMITTER_ATLAS_SCALE * float(span.x * span.y));
     }
     // Partial cells must not include the glow of a neighboring sprite.
-    vec4 sum = vec4(0.0);
-    for (int y = lo.y; y < hi.y; ++y)
-        for (int x = lo.x; x < hi.x; ++x)
-            sum += emissiveAtlasTexel(ivec2(x, y));
+    vec4 sum = sumEmissiveAtlasRect(lo, hi);
     ivec2 size = hi - lo;
     return sum / float(size.x * size.y);
 }

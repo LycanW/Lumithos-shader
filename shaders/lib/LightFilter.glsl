@@ -21,6 +21,10 @@ bool inFrame(ivec2 p) {
     return all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, ivec2(screenSize())));
 }
 
+vec3 filterViewPosition(ivec2 p) {
+    return screenToView(vec3((vec2(p) + 0.5) * texelSize(), texelFetch(depthtex1, p, 0).r));
+}
+
 FilterSurface decodeFilterSurface(vec4 guide) {
     return FilterSurface(unpackNormal16(uint(guide.x)), unpackNormal16(uint(guide.y)), guide.z, guide.w);
 }
@@ -65,6 +69,12 @@ float glossWeight(float a, float b, float cosine) {
     if (a < 0.0 || b < 0.0) return 0.0;
     float width = max(a*a, 0.01);
     return exp(-abs(a-b) / width - max(1.0-cosine, 0.0) / (width*width));
+}
+
+float filterTapWeight(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta, bool glossy) {
+    float weight = surfaceWeight(a, b, plane, delta);
+    if (glossy) weight *= glossWeight(a.rough, b.rough, dot(a.normal, b.normal));
+    return weight;
 }
 
 // Fraction of the optical path beyond the reflector, bounded even for sky hits.

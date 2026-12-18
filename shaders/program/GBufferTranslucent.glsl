@@ -132,9 +132,7 @@ void main() {
         if (isWater && isEyeInWater != 1) {
             shadeAirSideWater(vWorldPos, viewPos, N, geoN, V, camDist, thickness, vColor.rgb, albedo,
                 surfaceFresnel, vSkyLight, vBlockEmit, fragPx, radianceOut, transmitOut);
-            float scaledDepth = max(gl_FragCoord.z, 1e-7) * 2048.0;
-            float depthHigh = round(scaledDepth);
-            layerDepthOut = vec2(depthHigh, scaledDepth - depthHigh);
+            layerDepthOut = packLayerDepth(gl_FragCoord.z);
             return;
         }
     #endif
@@ -249,7 +247,7 @@ void main() {
             vec3 local = vec3(0.0), skyThroughput = vec3(1.0);
             float hitDist = deepWaterDistance;
             #ifdef SPECULAR_REFLECTIONS
-                bool runVoxel = !viewFromInside || inVoxelBounds(ivec3(floor(worldToVoxelPos(worldStart))));
+                bool runVoxel = !viewFromInside || inVoxelBounds(worldToVoxelCell(worldStart));
                 if (runVoxel) {
                     uint entityPose;
                     float rayRough = viewFromInside ? 0.018 : roughness;
@@ -342,18 +340,16 @@ void main() {
     if (!viewFromInside && isEyeInWater == 0) {
         vec3 apTrans, apInscatter;
         evalAerialPerspective(vWorldPos, -V, vSkyLight, apTrans, apInscatter);
-        L = L * apTrans + apInscatter * (1.0 - T);
+        L = layerAerialPerspective(L, T, apTrans, apInscatter);
     }
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
 
-    radianceOut = vec4(L, saturate(1.0 - luma(T)));
+    radianceOut = packLayerRadiance(L, T);
     // Multiplication preserves the water claim through glass, rain and particles.
     // At resolve this pixel can then choose just one representation of the fluid.
     transmitOut = vec4(T, isWater ? 0.0 : 1.0);
     #ifndef TRANSLUCENT_ENTITY
         // Split depth so a half-float target can still distinguish distant surfaces.
-        float scaledDepth = max(gl_FragCoord.z, 1e-7) * 2048.0;
-        float depthHigh = round(scaledDepth);
-        layerDepthOut = vec2(depthHigh, scaledDepth - depthHigh);
+        layerDepthOut = packLayerDepth(gl_FragCoord.z);
     #endif
 }

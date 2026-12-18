@@ -38,22 +38,22 @@ uint scHashBucket(uint key) {
     return h & (SC_NUM_BUCKETS - 1u);
 }
 
+const float SC_GUIDE_SCALE = 14.0;
+
 uint scPackGuideUV(vec3 dir, uint faceIdx) {
     vec3 N, T, B;
     scFaceBasis(faceIdx, N, T, B);
-    float tx = clamp(dot(dir, T), -1.0, 1.0);
-    float ty = clamp(dot(dir, B), -1.0, 1.0);
-    // Even scale 14.0 maps exact center 0.0 -> 7 without rounding bias.
-    uint u4 = uint(clamp(round((tx * 0.5 + 0.5) * 14.0), 0.0, 14.0));
-    uint v4 = uint(clamp(round((ty * 0.5 + 0.5) * 14.0), 0.0, 14.0));
-    return u4 | (v4 << 4u);
+    vec2 projected = clamp(vec2(dot(dir, T), dot(dir, B)), -1.0, 1.0);
+    // Even scale maps the exact center to 7 without rounding bias.
+    uvec2 uv = uvec2(clamp(round((projected * 0.5 + 0.5) * SC_GUIDE_SCALE), 0.0, SC_GUIDE_SCALE));
+    return uv.x | (uv.y << 4u);
 }
 
 vec3 scUnpackGuideDir(uint uv8, uint faceIdx) {
     vec3 N, T, B;
     scFaceBasis(faceIdx, N, T, B);
-    float tx = float(uv8 & 15u) * (2.0 / 14.0) - 1.0;
-    float ty = float((uv8 >> 4u) & 15u) * (2.0 / 14.0) - 1.0;
+    float tx = float(uv8 & 15u) * (2.0 / SC_GUIDE_SCALE) - 1.0;
+    float ty = float((uv8 >> 4u) & 15u) * (2.0 / SC_GUIDE_SCALE) - 1.0;
     float r2 = tx * tx + ty * ty;
     if (r2 > 0.96) {
         float s = sqrt(0.96 / r2);
@@ -181,8 +181,8 @@ void requestRadianceCache(vec3 worldPos, vec3 normal) {
 vec3 scJitterPosition(vec3 worldPos, vec3 normal, uint faceIdx, uint lod, vec2 rand, float radius) {
     float cSize = scCellSize(lod);
 
-    vec3 baseShift = worldPos + cameraPositionFract + normal * (0.04 * cSize);
-    ivec3 baseBlock = cameraPositionInt + ivec3(floor(baseShift));
+    vec3 baseShift = scShiftedPosition(worldPos, normal, cSize);
+    ivec3 baseBlock = worldBlockFromShifted(baseShift);
 
     vec3 N, T, B;
     scFaceBasis(faceIdx, N, T, B);
@@ -190,7 +190,7 @@ vec3 scJitterPosition(vec3 worldPos, vec3 normal, uint faceIdx, uint lod, vec2 r
     float r = radius * cSize * sqrt(rand.y);
     vec3 jPos = worldPos + T * (r * cos(phi)) + B * (r * sin(phi));
 
-    ivec3 candBlock = cameraPositionInt + ivec3(floor(jPos + cameraPositionFract + normal * (0.04 * cSize)));
+    ivec3 candBlock = worldBlockFromShifted(scShiftedPosition(jPos, normal, cSize));
     return scCellVisibleFromBase(baseBlock, candBlock, lod) ? jPos : worldPos;
 }
 
@@ -222,9 +222,9 @@ vec4 scSampleSurfaceLod(vec3 worldPos, vec3 normal, uint faceIdx, uint lod) {
     ivec3 ax0 = ivec3(round(abs(T)));
     ivec3 ax1 = ivec3(round(abs(B)));
 
-    vec3 shifted = worldPos + cameraPositionFract + normal * (0.04 * cSize);
-    ivec3 baseBlock = cameraPositionInt + ivec3(floor(shifted));
-    ivec3 centerCell = scWorldCell(worldPos, normal, lod);
+    vec3 shifted = scShiftedPosition(worldPos, normal, cSize);
+    ivec3 baseBlock = worldBlockFromShifted(shifted);
+    ivec3 centerCell = scCellFromShifted(shifted, lod);
     uint centerSlot = scRequestSurface(scPackKey(centerCell, faceIdx, lod), worldPos, normal);
 
     vec3 fCell;
@@ -255,7 +255,7 @@ vec4 scSampleSurfaceLod(vec3 worldPos, vec3 normal, uint faceIdx, uint lod) {
 
             if (!isCenter && lod <= 1u) {
                 vec3 tapPos = worldPos + vec3(ax0) * ((float(i) - tf.x) * cSize) + vec3(ax1) * ((float(j) - tf.y) * cSize);
-                ivec3 tapBlock = cameraPositionInt + ivec3(floor(tapPos + cameraPositionFract + normal * (0.04 * cSize)));
+                ivec3 tapBlock = worldBlockFromShifted(scShiftedPosition(tapPos, normal, cSize));
                 if (!scCellVisibleFromBase(baseBlock, tapBlock, lod)) continue;
             }
 

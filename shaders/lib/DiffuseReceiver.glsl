@@ -21,8 +21,8 @@ bool loadDiffuseReceiver(ivec2 px, out vec3 viewPos, out vec3 worldPos,
 
 vec3 diffuseRayOrigin(vec3 viewPos, vec3 worldPos, vec3 geoNormal) {
     vec3 eyeToSurf = mat3(gbufferModelViewInverse) * viewPos;
-    float camDist = length(eyeToSurf);
-    vec3 toCam = -eyeToSurf / max(camDist, 1e-4);
+    float camDist;
+    vec3 toCam = surfaceToEye(eyeToSurf, camDist);
     return makeCornerSafeRayOrigin(worldPos, geoNormal, toCam, camDist);
 }
 

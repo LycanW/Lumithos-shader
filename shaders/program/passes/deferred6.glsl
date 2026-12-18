@@ -19,8 +19,7 @@ vec4 repairShortHistory(ivec2 p,FilterSurface s,FilterPlane plane,sampler2D work
         vec4 sampleValue=texelFetch(work,q,0);
         if(sampleValue.a<=0.0) continue;
         FilterSurface n=filterSurface(q);
-        float w=surfaceWeight(s,n,plane,offset);
-        if(glossy) w*=glossWeight(s.rough,n.rough,dot(s.normal,n.normal));
+        float w=filterTapWeight(s,n,plane,offset,glossy);
         total+=w*sampleValue.rgb;sum+=w;
     }
     return vec4(sum>0.0?total/sum:fast.rgb,fast.a);

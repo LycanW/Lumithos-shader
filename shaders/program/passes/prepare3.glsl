@@ -128,7 +128,7 @@ void main() {
     ivec3 ax0 = ivec3(round(T));
     ivec3 ax1 = ivec3(round(B));
     const ivec2 offs2[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
-    ivec3 baseBlock = cameraPositionInt + ivec3(floor(rayOrig + cameraPositionFract));
+    ivec3 baseBlock = worldBlockFromShifted(rayOrig + cameraPositionFract);
     vec3 nbrRad = vec3(0.0);
     float nbrW  = 0.0;
 
@@ -136,7 +136,7 @@ void main() {
         ivec3 nc = (modCell + ax0 * offs2[k].x + ax1 * offs2[k].y) & 511;
         if (lod <= 1u) {
             vec3 nWorld = rayOrig + T * (float(offs2[k].x) * cSize) + B * (float(offs2[k].y) * cSize);
-            ivec3 nBlock = cameraPositionInt + ivec3(floor(nWorld + cameraPositionFract));
+            ivec3 nBlock = worldBlockFromShifted(nWorld + cameraPositionFract);
             if (!scCellVisibleFromBase(baseBlock, nBlock, lod)) continue;
         }
         vec3 nr;

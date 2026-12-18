@@ -23,7 +23,7 @@ vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, float sk
     vec3 local = vec3(0.0), skyThroughput = vec3(1.0);
     float hitDist = deepWaterDistance;
     #ifdef SPECULAR_REFLECTIONS
-        if (useVoxels && inVoxelBounds(ivec3(floor(worldToVoxelPos(start))))) {
+        if (useVoxels && inVoxelBounds(worldToVoxelCell(start))) {
             uint pose;
             local = traceVoxelReflection(start, dir, 0.018, px, 2 * VOXEL_RES_XZ + VOXEL_RES_Y, hitDist, pose, skyThroughput);
             if (hitDist <= 0.0 || hitDist >= 65504.0) hitDist = deepWaterDistance;

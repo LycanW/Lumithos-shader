@@ -19,10 +19,7 @@ float scCellSize(uint lod) {
 }
 
 uint scNormalToFace(vec3 n) {
-    vec3 a = abs(n);
-    if (a.x >= a.y && a.x >= a.z) return n.x >= 0.0 ? 0u : 1u;
-    if (a.y >= a.z)               return n.y >= 0.0 ? 2u : 3u;
-    return n.z >= 0.0 ? 4u : 5u;
+    return voxelFaceIndex(n, true);
 }
 
 void scFaceBasis(uint faceIdx, out vec3 N, out vec3 T, out vec3 B) {
@@ -34,14 +31,20 @@ void scFaceBasis(uint faceIdx, out vec3 N, out vec3 T, out vec3 B) {
     else                    { N = vec3( 0.0,  0.0, -1.0); T = vec3(-1.0,  0.0,  0.0); B = vec3( 0.0,  1.0,  0.0); }
 }
 
-ivec3 scWorldCell(vec3 worldPos, vec3 normal, uint lod) {
-    float cSize = scCellSize(lod);
-    vec3 shifted = worldPos + cameraPositionFract + normal * (0.04 * cSize);
+vec3 scShiftedPosition(vec3 worldPos, vec3 normal, float cellSize) {
+    return worldPos + cameraPositionFract + normal * (0.04 * cellSize);
+}
+
+ivec3 scCellFromShifted(vec3 shifted, uint lod) {
     if (lod == 0u) {
         return ((cameraPositionInt & 255) << 1) + ivec3(floor(shifted * 2.0));
     }
     int shift = int(lod - 1u);
-    return (cameraPositionInt + ivec3(floor(shifted))) >> shift;
+    return worldBlockFromShifted(shifted) >> shift;
+}
+
+ivec3 scWorldCell(vec3 worldPos, vec3 normal, uint lod) {
+    return scCellFromShifted(scShiftedPosition(worldPos, normal, scCellSize(lod)), lod);
 }
 
 // Cell coordinates wrap every 512 cells per axis.

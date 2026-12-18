@@ -23,6 +23,10 @@ void accumulateAxes(vec3 dir, vec3 flux, inout vec3 axes[6]) {
 }
 
 #ifdef DIFFUSE_PATH_TRACING
+float cameraEmitterGeometry(float emitterCos, float d2) {
+    return emitterCos * INV_PI / max(d2, 0.35);
+}
+
 void evalCameraDirectLight(uint idx, vec3 vPos, float strideWeight, inout vec3 directAxis[6]) {
     SceneLight light = lightList.lights[idx];
     vec3 rawDelta = light.posAndPower.xyz - vPos;
@@ -55,7 +59,7 @@ void evalCameraDirectLight(uint idx, vec3 vPos, float strideWeight, inout vec3 d
             if (emitterCos <= 0.0) continue;
             vec3 vis = traceVisibility(vPos, dir, dist);
             if (maxOf(vis) <= 1e-4) continue;
-            float geom = emitterCos * INV_PI / max(d2, 0.35);
+            float geom = cameraEmitterGeometry(emitterCos, d2);
             vec3 flux = faceEmission * vis * (geom * share * strideWeight);
             accumulateAxes(dir, flux, directAxis);
         }
@@ -77,15 +81,10 @@ void evalCameraDirectLight(uint idx, vec3 vPos, float strideWeight, inout vec3 d
             vec3 dir = delta * inversesqrt(d2);
             float emitterCos = abs(dot(pt.normal, -dir));
             if (emitterCos <= 0.0) continue;
-            vec4 tex = textureLod(colortex14, pt.uv, 1.0);
-            if (tex.a < 0.1) continue;
-            vec3 albedo = srgbToLinear(tex.rgb * pt.tint);
-            ivec2 specPixel = clamp(ivec2(pt.uv * vec2(specSize)), ivec2(0), specSize - 1);
-            vec2 spec = texelFetch(colortex15, specPixel, 0).ga;
-            float coverage = pt.translucent ? tex.a : 1.0;
-            float emission = surfaceEmission(decodeLabPBREmission(spec.y), pt.blockEmission * coverage, spec.x, albedo);
-            if (emission <= 0.0 || maxOf(albedo) <= 0.0) continue;
-            float geom = emitterCos * INV_PI / max(d2, 0.35);
+            vec3 albedo;
+            float emission;
+            if (!evaluateEmitterMaterial(pt, specSize, albedo, emission)) continue;
+            float geom = cameraEmitterGeometry(emitterCos, d2);
             sumFlux += albedo * (emission * EMISSIVE_SCALE * geom * pt.inverseAreaPdf * share);
         }
         if (maxOf(sumFlux) > 0.0) {

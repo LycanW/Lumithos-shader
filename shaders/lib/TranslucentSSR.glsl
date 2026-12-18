@@ -25,11 +25,11 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
     #endif
     if (voxelFallback && directional) {
         vec3 eyeRay = screenToView(vec3((vec2(hit.pixel) + 0.5) / res, 0.5));
-        vec3 surface = eyeRay * (guide.w / -eyeRay.z);
+        vec3 surface = screenGuideViewPosition(guide, eyeRay);
         vec3 normal = mat3(gbufferModelView) * unpackNormal16(uint(guide.x));
         if (dot(normal, surface) > 0.0) normal = -normal;
         vec3 hitWorld = viewToWorld(surface - normal * 0.004);
-        if (hasReflectionVoxel(ivec3(floor(worldToVoxelPos(hitWorld))))) return 0.0;
+        if (hasReflectionVoxel(worldToVoxelCell(hitWorld))) return 0.0;
     }
     bool limitEmission = beyondEmitterRange(hitDist);
     return sampleScreenReflection(hit, viewPos, viewR, voxelFallback, limitEmission, hitCol);

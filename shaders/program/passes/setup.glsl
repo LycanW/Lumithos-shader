@@ -5,6 +5,7 @@
 #define STAGE_BRICK_WRITE
 #define STAGE_SUPER_WRITE
 #include "/lib/SurfaceCacheStorage.glsl"
+#include "/lib/SceneReset.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #define NUBIS_WRITE_DOMAIN
@@ -26,26 +27,22 @@ void main() {
     if (!inVoxelBounds(v)) return;
 
     imageStore(voxelGridImg, v, uvec4(0u));
-    uint maskSlot = voxelLinearIndex(v);
-    if (maskSlot < 600u) headers[maskSlot] = uvec4(0u);
-    if (maskSlot < 38400u) prevMask[maskSlot] = uvec4(0u);
+    uint slot = voxelLinearIndex(v);
+    if (slot < uint(VOXEL_SUPER_COUNT)) headers[slot] = uvec4(0u);
+    if (slot < uint(VOXEL_BRICK_COUNT)) prevMask[slot] = uvec4(0u);
     if (all(lessThan(v, ivec3(BRICK_RES_XZ, BRICK_RES_Y, BRICK_RES_XZ)))) {
         imageStore(brickOccImg, v, uvec4(0u));
     }
     if (all(lessThan(v, ivec3(SUPER_RES_XZ, SUPER_RES_Y, SUPER_RES_XZ)))) {
         imageStore(superOccImg, v, uvec4(0u));
     }
-    uint slot = voxelLinearIndex(v);
     resetEmitterIndex(slot);
-    for (int f = 0; f < 6; ++f) surfacePool.surfaces[slot].face[f] = 0u;
-    surfacePool.surfaces[slot].tintAndSky = 0u;
-    surfacePool.surfaces[slot].primHead   = PRIM_END;
+    resetSurface(slot);
 
     #ifdef ENTITY_REFLECTIONS_ENABLED
         ENTITY_HEAD(slot) = PRIM_END;
         if (slot < MAX_ENTITY_PRIMITIVES) ENTITY_OCCUPIED_SLOT(slot) = TOTAL_VOXELS;
-        if (slot < ENTITY_BRICK_WORDS) ENTITY_BRICK_BITS(slot) = 0u;
-        if (slot < ENTITY_SUPER_WORDS) ENTITY_SUPER_BITS(slot) = 0u;
+        resetEntityOccupancy(slot);
         #ifdef ENTITY_REFLECTION_HISTORY
             if (slot < 2u * ENTITY_POSE_WORDS) ENTITY_POSE_BITS_AT(slot) = 0u;
         #endif
@@ -67,12 +64,6 @@ void main() {
         for (int i = 0; i < cloudFrames; ++i) nubisFrames[i].viewport = ivec4(-1);
         nubisWeatherValid = 0;
         #endif
-        primPool.primCount = 0u;
-        #ifdef ENTITY_REFLECTIONS_ENABLED
-            primPool.entityPrimCount = 0u;
-            entityPool.texelCount = 0u;
-            entityPool.heldLightMoments[0] = ivec4(0);
-            entityPool.heldLightMoments[1] = ivec4(0);
-        #endif
+        resetPrimitiveCounters();
     }
 }

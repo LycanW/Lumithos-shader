@@ -3,6 +3,8 @@
 
 #include "/lib/Config.glsl"
 #include "/fx/lib/Common.glsl"
+#include "/fx/lib/GBufferEncoding.glsl"
+#include "/fx/lib/FsrHistoryLayout.glsl"
 
 // ---- Standard Iris Uniforms ----
 uniform int   frameCounter;
@@ -148,7 +150,7 @@ SurfaceVoxel readSurface(uint slot) {
 }
 
 uint voxelLinearIndex(ivec3 v) {
-    return uint(v.x) + uint(v.z) * uint(VOXEL_RES_XZ) + uint(v.y) * uint(VOXEL_RES_XZ * VOXEL_RES_XZ);
+    return voxelNodeIndex(v, VOXEL_RES_XZ);
 }
 
 #include "/fx/lib/VoxelPrimitivePool.glsl"
@@ -162,8 +164,8 @@ const int LOCAL_PLAYER_ENTITY_ID = 30101;
 const float HELD_LIGHT_MOMENT_SCALE = 1048576.0;
 const uint MAX_ENTITY_PRIMITIVES = 16384u;
 const uint ENTITY_TEXEL_CAPACITY = 1048576u;
-const uint ENTITY_BRICK_WORDS = (BRICK_RES_XZ * BRICK_RES_XZ * BRICK_RES_Y + 31) / 32;
-const uint ENTITY_SUPER_WORDS = (SUPER_RES_XZ * SUPER_RES_XZ * SUPER_RES_Y + 31) / 32;
+const uint ENTITY_BRICK_WORDS = (VOXEL_BRICK_COUNT + 31) / 32;
+const uint ENTITY_SUPER_WORDS = (VOXEL_SUPER_COUNT + 31) / 32;
 #ifdef TAA_ENABLED
     #define ENTITY_REFLECTION_HISTORY
     const uint ENTITY_POSE_BITS = 22u;
@@ -191,10 +193,6 @@ const uint ENTITY_TEXEL_BASE = ENTITY_SUPER_BASE + ENTITY_SUPER_WORDS;
     const uint ENTITY_POSE_BASE = ENTITY_TEXEL_BASE + ENTITY_TEXEL_CAPACITY;
     #define ENTITY_POSE_BITS_AT(i) entityPool.words[ENTITY_POSE_BASE + (i)]
 #endif
-
-uint entityNodeIndex(ivec3 node, int width) {
-    return uint(node.x + width * (node.z + width * node.y));
-}
 
 #ifdef ENTITY_REFLECTION_HISTORY
     uint entityPoseWord(uint pose, int frame) {
@@ -245,9 +243,9 @@ ivec2 prevGuideOffset(int frame) {
 // Tile offset in taaHistTex (3x3 display tiles) for the final resolved HDR color.
 ivec2 cameraHdrTileOffset(ivec2 res) {
     #ifdef RCAS_ACTIVE
-        return ivec2(2 * res.x, 0);
+        return fsr3RcasTileOff(res);
     #else
-        return ivec2((frameCounter & 1) * res.x, 0);
+        return fsr3HistTileOff(frameCounter & 1, res);
     #endif
 }
 
@@ -301,6 +299,10 @@ vec3 screenToView(vec3 screenPos) {
     return vp.xyz / vp.w;
 }
 
+vec3 screenSkyDirection(vec2 uv) {
+    return normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
+}
+
 // Fast exact perspective unprojection (4 scalar muls + 1 rcp instead of 16-FMA mat4*vec4!).
 // Expects already-unjittered NDC XY and raw [0,1] depth buffer value.
 vec3 fastScreenToViewNdc(vec2 ndcXY, float depth) {
@@ -328,16 +330,35 @@ float linearizeDepth(float depth) {
     return -gbufferProjectionInverse[3][2] / max(gbufferProjectionInverse[2][3] * ndcZ + gbufferProjectionInverse[3][3], 1e-6);
 }
 
+vec2 smoothedEyeLightmap() {
+    return saturate(vec2(eyeBrightnessSmooth) / 240.0);
+}
+
+// A channel at zero must not carry hand lighting from the previous location.
+vec2 handLightmapAtEye(ivec2 current) {
+    return smoothedEyeLightmap() * vec2(greaterThan(current, ivec2(0)));
+}
+
 vec3 viewToWorld(vec3 viewPos) {
     return (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
 }
 
+// The fractional camera translation is already in shifted. Keep the large block
+// origin in integer space, including when the offset is negative.
+ivec3 worldBlockFromShifted(vec3 shifted) {
+    return cameraPositionInt + ivec3(floor(shifted));
+}
+
 vec3 worldToVoxelPos(vec3 worldPos) {
-    return worldPos + cameraPositionFract + vec3(VOXEL_RES_XZ * 0.5, VOXEL_RES_Y * 0.5, VOXEL_RES_XZ * 0.5);
+    return worldPos + cameraPositionFract + VOXEL_GRID_CENTER;
+}
+
+ivec3 worldToVoxelCell(vec3 worldPos) {
+    return ivec3(floor(worldToVoxelPos(worldPos)));
 }
 
 vec3 voxelToWorldPos(vec3 voxelPos) {
-    return voxelPos - cameraPositionFract - vec3(VOXEL_RES_XZ * 0.5, VOXEL_RES_Y * 0.5, VOXEL_RES_XZ * 0.5);
+    return voxelPos - cameraPositionFract - VOXEL_GRID_CENTER;
 }
 
 // x: sky and diffuse bounces; y: locally sampled emitters. Keep the emitter
@@ -423,13 +444,10 @@ uvec2 packGBuffer0(vec3 albedoSrgb, float roughness, float f0, float emission, f
     uint r8 = uint(round(saturate(roughness) * 255.0));
     uint f8 = uint(round(saturate(f0) * 255.0));
     uint e7 = uint(round(saturate(emission) * 127.0));
-    uint en = isEntity ? 1u : 0u;
-    uint fl = isHand ? 1u : 0u;
-    uint s3 = isFoliage
-        ? (4u + uint(clamp(round(saturate(sss) * 3.0), 0.0, 3.0)))
-        : uint(clamp(round(saturate(sss) * 3.0), 0.0, 3.0));
+    uint flags = (isEntity ? GBUFFER_ENTITY_BIT : 0u) | (isHand ? GBUFFER_HAND_BIT : 0u);
+    uint s3 = uint(clamp(round(saturate(sss) * 3.0), 0.0, 3.0)) + (isFoliage ? 4u : 0u);
     uint a4 = uint(round(saturate(ao) * 15.0)) & 15u;
-    uint w1 = r8 | (f8 << 8u) | (e7 << 16u) | (en << 23u) | (fl << 24u) | ((s3 & 7u) << 25u) | (a4 << 28u);
+    uint w1 = r8 | (f8 << 8u) | (e7 << 16u) | flags | ((s3 & 7u) << 25u) | (a4 << 28u);
     return uvec2(w0, w1);
 }
 
@@ -441,8 +459,13 @@ uvec2 packGBuffer1(vec3 geoNormal, vec3 shadeNormal, vec2 lightmap, float vertex
 }
 
 void unpackGBufferSpec(uint word, out float roughness, out float f0) {
-    roughness = float(word & 255u) * (1.0 / 255.0);
+    roughness = gBufferRoughness(word);
     f0 = float((word >> 8u) & 255u) * (1.0 / 255.0);
+}
+
+void unpackGBufferNormals(uint word, out vec3 geoNormal, out vec3 shadeNormal) {
+    geoNormal   = unpackNormal16(word & 65535u);
+    shadeNormal = unpackNormal16(word >> 16u);
 }
 
 GBufferMat readGBuffer(ivec2 pixel) {
@@ -459,40 +482,38 @@ GBufferMat readGBuffer(ivec2 pixel) {
     m.gridLightmapFace = faceLight.w > 0.5;
     unpackGBufferSpec(g0.y, m.roughness, m.f0);
     m.emission    = float((g0.y >> 16u) & 127u) * (1.0 / 127.0);
-    m.isEntity    = ((g0.y >> 23u) & 1u) != 0u;
-    m.isHand      = ((g0.y >> 24u) & 1u) != 0u;
+    m.isEntity    = gBufferIsEntity(g0.y);
+    m.isHand      = gBufferIsHand(g0.y);
     uint s3       = (g0.y >> 25u) & 7u;
     m.isFoliage   = (s3 >= 4u);
     m.sss         = m.isFoliage ? (float(s3 - 3u) * 0.25) : (float(s3) * (1.0 / 3.0));
     m.ao          = float((g0.y >> 28u) & 15u) * (1.0 / 15.0);
-    m.geoNormal   = unpackNormal16(g1.x & 65535u);
-    m.shadeNormal = unpackNormal16(g1.x >> 16u);
+    unpackGBufferNormals(g1.x, m.geoNormal, m.shadeNormal);
     return m;
 }
 
 // Fast geometry-only G-Buffer helpers: skip colortex1 albedo unpack & pow(2.2) inside denoisers/SSRT!
 void readGBufferNormals(ivec2 pixel, out vec3 geoNormal, out vec3 shadeNormal) {
     uint g1 = texelFetch(colortex2, pixel, 0).r;
-    geoNormal   = unpackNormal16(g1 & 65535u);
-    shadeNormal = unpackNormal16(g1 >> 16u);
+    unpackGBufferNormals(g1, geoNormal, shadeNormal);
 }
 
 void readGBufferRoughHand(ivec2 pixel, out float roughness, out bool isHand) {
     uint w1 = texelFetch(colortex1, pixel, 0).g;
-    roughness = float(w1 & 255u) * (1.0 / 255.0);
-    isHand    = ((w1 >> 24u) & 1u) != 0u;
+    roughness = gBufferRoughness(w1);
+    isHand    = gBufferIsHand(w1);
 }
 
 void readGBufferSpecMask(ivec2 pixel, out float roughness, out float f0, out bool isHand) {
     uint w1 = texelFetch(colortex1, pixel, 0).g;
     unpackGBufferSpec(w1, roughness, f0);
-    isHand    = ((w1 >> 24u) & 1u) != 0u;
+    isHand    = gBufferIsHand(w1);
 }
 
 void readGBufferFlags(ivec2 pixel, out bool isHand, out bool isEntity) {
     uint w1 = texelFetch(colortex1, pixel, 0).g;
-    isEntity = ((w1 >> 23u) & 1u) != 0u;
-    isHand   = ((w1 >> 24u) & 1u) != 0u;
+    isEntity = gBufferIsEntity(w1);
+    isHand   = gBufferIsHand(w1);
 }
 
 // ---- Full LabPBR 1.3 Specular Decode ----
@@ -575,7 +596,7 @@ bool hasOpaqueCubeFaces(SurfaceVoxel surface) {
     if (surface.primHead != PRIM_END) return false;
     for (int face = 0; face < 6; ++face) {
         uint desc = surface.face[face];
-        if (desc != 0u && (desc & (1u << 26u)) == 0u) return true;
+        if (desc != 0u && !faceIsTranslucent(desc)) return true;
     }
     return false;
 }

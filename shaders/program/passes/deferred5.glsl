@@ -1,3 +1,4 @@
+#include "/fx/lib/Bilinear.glsl"
 #include "/lib/LightFilter.glsl"
 #include "/lib/SurfaceGuide.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
@@ -27,7 +28,7 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
     vec3 n=mat3(gbufferPreviousModelView)*s.face;
     vec2 f=fract(pos);
     for(int i=0;i<4;++i) {
-        ivec2 k=ivec2(i&1,i>>1), q=b.origin+k;
+        ivec2 k=bilinearCorner(i), q=b.origin+k;
         if(!inFrame(q)) continue;
         vec4 prev=texelFetch(prevGuideTex,q+prevGuideOffset(frameCounter-1),0);
         if(prev.w<=0.0 || dot(s.face,unpackNormal16(uint(prev.x)))<0.9) continue;
@@ -40,14 +41,14 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
         if(gap>max(0.008,-receiver.z*(0.01+2.0*texelSize().y))) continue;
         float cosine=dot(s.normal,unpackNormal16(uint(prev.y)));
         if(cosine<0.0) continue;
-        vec2 axis=mix(1.0-f,f,vec2(k));
-        b.weights[i]=axis.x*axis.y;
+        float tapWeight=bilinearTapWeight(f,k,1.0);
+        b.weights[i]=tapWeight;
         #ifdef SPECULAR_REFLECTIONS
             float gw=glossWeight(s.rough,prev.z,cosine);
             // Relax subpixel LabPBR normal variation on same-point surface reprojection to prevent distant block-bevel blackouts;
             // keep virtualPixel strictly matched (allowRelax = 0.0) so it never smears dark rivets or cross-roughness gloss.
             float relaxGw=exp(-abs(s.rough-prev.z)/max(s.rough,0.12))*pow(max(cosine,0.0),8.0)*0.25*allowRelax;
-            b.glossWeights[i]=axis.x*axis.y*max(gw,relaxGw);
+            b.glossWeights[i]=tapWeight*max(gw,relaxGw);
         #endif
     }
     return b;
@@ -58,7 +59,7 @@ History lookup(sampler2D source,Footprint b,bool glossy) {
     for(int i=0;i<4;++i) {
         float w=glossy?b.glossWeights[i]:b.weights[i];
         if(w<=0.0) continue;
-        ivec2 q=b.origin+ivec2(i&1,i>>1);
+        ivec2 q=b.origin+bilinearCorner(i);
         vec4 slow=texelFetch(source,q,0);
         if(slow.a<=0.0) continue;
         h.slow+=w*slow;
@@ -97,7 +98,7 @@ void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     if(!inFrame(p)) return;
     FilterSurface s=filterSurface(p);
-    vec3 view=screenToView(vec3((vec2(p)+0.5)*texelSize(),texelFetch(depthtex1,p,0).r));
+    vec3 view=filterViewPosition(p);
     vec3 worldRay=mat3(gbufferModelViewInverse)*view;
     vec3 receiver=(gbufferPreviousModelView*vec4(viewToWorld(view)+cameraVelocity,1)).xyz;
     vec2 curJitter=vec2(0), jitter=vec2(0);float jitterDelta=0.0;
@@ -162,7 +163,7 @@ void main() {
                 ivec2 delta=ivec2(round(normalize(parallax)));
                 if(inFrame(p+delta)) {
                     FilterSurface n=filterSurface(p+delta);
-                    vec3 adjacent=screenToView(vec3((vec2(p+delta)+0.5)*texelSize(),texelFetch(depthtex1,p+delta,0).r));
+                    vec3 adjacent=filterViewPosition(p+delta);
                     vec3 tangent=mat3(gbufferModelViewInverse)*(adjacent-view);
                     if(dot(s.face,n.face)>0.9 && abs(dot(tangent,s.face))<max(0.008,0.003*s.z))
                         curvature=dot(n.normal-s.normal,tangent)/max(dot(tangent,tangent),1e-8);

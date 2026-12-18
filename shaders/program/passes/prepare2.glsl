@@ -6,14 +6,6 @@
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(64, 1, 1); // 64 * 64 = 4,096 = MAX_SCENE_LIGHTS
 
-float lightTexelEmission(vec2 uv, ivec2 specSize, float blockEmit, vec3 albedo, out bool authored) {
-    ivec2 px = clamp(ivec2(uv * vec2(specSize)), ivec2(0), specSize - 1);
-    vec2 ga = texelFetch(colortex15, px, 0).ga;
-    float pbr = decodeLabPBREmission(ga.y);
-    authored = pbr > 0.0;
-    return surfaceEmission(pbr, blockEmit, ga.x, albedo);
-}
-
 #include "/lib/EmitterBuild.glsl"
 
 void main() {
@@ -30,7 +22,7 @@ void main() {
         }
         uint slot = voxelLinearIndex(v);
         SurfaceVoxel sv = readSurface(slot);
-        ivec2 atlasTexSize = max(textureSize(colortex14, 0), ivec2(1));
+        ivec2 atlasTexSize = sceneAtlasSize();
         vec2  invAtlasSize = 1.0 / vec2(atlasTexSize);
         ivec2 specSize = textureSize(colortex15, 0);
 
@@ -42,7 +34,7 @@ void main() {
         for (uint f = 0u; f < 6u; ++f) {
             uint d = sv.face[f];
             if (d == 0u) continue;
-            uint e4 = (d >> 27u) & 15u;
+            uint e4 = faceEmissionLevel(d);
             if (e4 > 0u) emittingFaces |= 1u << f;
             if (e4 > bestEmit4) {
                 bestEmit4 = e4;
@@ -55,13 +47,11 @@ void main() {
             float blockEmit;
             vec2 uv = decodeFaceAtlasUV(bestDesc, bestFace, vec3(0.5), invAtlasSize, isTinted, isTrans, blockEmit);
             vec4 tex = textureLod(colortex14, uv, 2.0);
-            vec3 tintSrgb = isTinted ? unpackTint(sv.tintAndSky) : vec3(1.0);
+            vec3 tintSrgb = unpackFaceTint(sv.tintAndSky, isTinted);
             vec3 albLin = srgbToLinear(tex.rgb * tintSrgb);
             bool authored;
             float emitStr = lightTexelEmission(uv, specSize, blockEmit * (isTrans ? tex.a : 1.0), albLin, authored);
-            vec3 finalPos = vec3(v) + 0.5;
-            lightList.lights[idx].posAndPower  = vec4(finalPos, emitStr);
-            lightList.lights[idx].colorAndMeta = vec4(albLin, 0.5);
+            writeEmitterLight(idx, vec3(v) + 0.5, emitStr, albLin, 0.5);
             lightList.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 0u);
             binLight(v, sv.primHead, idx, emitStr, albLin);
             return;
@@ -74,7 +64,7 @@ void main() {
             uint face = sv.face[f];
             if (face == 0u) continue;
             vec4 moment = cubeEmitterMoment(face, atlasTexSize);
-            if ((face & (1u << 25u)) != 0u)
+            if (faceIsTinted(face))
                 moment.rgb *= srgbToLinear(unpackTint(sv.tintAndSky));
             if (maxOf(moment.rgb) <= 0.0) continue;
             cubeMoment += moment;
@@ -85,8 +75,7 @@ void main() {
             // strength of the luminous portion rather than the dark area.
             float strength = maxOf(cubeMoment.rgb) / cubeMoment.a;
             vec3 color = cubeMoment.rgb / strength;
-            lightList.lights[idx].posAndPower = vec4(vec3(v) + 0.5, strength);
-            lightList.lights[idx].colorAndMeta = vec4(color, 0.5);
+            writeEmitterLight(idx, vec3(v) + 0.5, strength, color, 0.5);
             lightList.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 1u);
             if (strength > 1e-4) atomicOr(lightList.hasMaterialLight, 1u);
             binLight(v, sv.primHead, idx, strength, color);
@@ -114,8 +103,8 @@ void main() {
             ScenePrim pr = readScenePrimitive(primIdx);
             uint nextIdx = pr.traversal.y;
             uint materialFlags = pr.material.w;
-            uint e4 = (materialFlags >> 24u) & 15u;
-            if (e4 > 0u && (materialFlags & (1u << 29u)) == 0u) {
+            uint e4 = scenePrimEmissionLevel(materialFlags);
+            if (e4 > 0u && !scenePrimWater(materialFlags)) {
                 vec3 p0, e1, e2, tintSrgb;
                 vec2 uv0, uv1, uv2;
                 float primEmit;
@@ -157,8 +146,7 @@ void main() {
         }
         vec3 bestCol = (sumW > 0.0) ? (sumCol / sumW) : vec3(0.0);
         vec3 bestPos = (sumW > 0.0) ? (sumPos / sumW) : (vec3(v) + 0.5);
-        lightList.lights[idx].posAndPower  = vec4(bestPos, bestStr);
-        lightList.lights[idx].colorAndMeta = vec4(bestCol, 0.18);
+        writeEmitterLight(idx, bestPos, bestStr, bestCol, 0.18);
         if (triangleCount > 0u) {
             lightList.shapes[idx] = uvec2(triangleCount, floatBitsToUint(totalArea));
             binLight(v, sv.primHead, idx, bestStr, bestCol);

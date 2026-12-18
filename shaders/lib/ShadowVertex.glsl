@@ -9,5 +9,5 @@ void readShadowVertex(out vec3 voxelPos, out vec2 texCoord, out float skyLight) 
     gl_Position = clipPos;
 
     texCoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
-    skyLight = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
+    skyLight = decodeLightmapChannel(gl_MultiTexCoord1.y);
 }

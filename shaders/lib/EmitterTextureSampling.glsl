@@ -78,7 +78,7 @@ vec2 sampleMaterialFace(uint desc, vec2 random, out float inversePdf) {
         pixel = vec2(a) + random * vec2(extent);
     }
     vec2 uv = (pixel - vec2(lo)) / vec2(span);
-    uint xf = (desc >> 22u) & 7u;
+    uint xf = faceUVTransform(desc);
     if ((xf & 2u) != 0u) uv.x = 1.0 - uv.x;
     if ((xf & 1u) != 0u) uv.y = 1.0 - uv.y;
     return (xf & 4u) != 0u ? uv.yx : uv;
