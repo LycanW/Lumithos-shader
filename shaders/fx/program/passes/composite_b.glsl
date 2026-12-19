@@ -79,9 +79,9 @@ float computeMotionDivergence(vec2 uv, vec2 mv, float currentDepthSample, ivec2 
 
 // Official AMD FSR 3.1.4 ShadingChange (ffx_fsr3upscaler_shading_change.h).
 float computeShadingChange(vec2 uv, ivec2 dRes, ivec2 rRes) {
-    vec2 s0 = fsr3SampleRectBilinear(diffuseWorkTex, uv, fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).rg;
-    vec2 s1 = fsr3SampleRectBilinear(diffuseWorkTex, uv, fsr3ScMip1Off(dRes, rRes), fsr3ScMip1Size(rRes)).rg;
-    vec2 s2 = fsr3SampleRectBilinear(diffuseWorkTex, uv, fsr3ScMip2Off(dRes, rRes), fsr3ScMip2Size(rRes)).rg;
+    vec2 s0 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).rg;
+    vec2 s1 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip1Off(dRes, rRes), fsr3ScMip1Size(rRes)).rg;
+    vec2 s2 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip2Off(dRes, rRes), fsr3ScMip2Size(rRes)).rg;
 
     float sc = max(abs(s0.x * s0.y), max(abs(s1.x * s1.y), abs(s2.x * s2.y)));
     return saturate(sc);
@@ -190,7 +190,7 @@ void main() {
         fShadingChange = max(dilatedReactive, fShadingChange);
     #endif
     float fMotionDivergence = computeMotionDivergence(uv, mv, dilatedDepth, rRes);
-    float fDilatedTransComp = fsr3SampleRectBilinear(scratchTex, uv, rawMaskOff, rRes).g;
+    float fDilatedTransComp = rawMasks.g;
     float fFinalReactiveness = max(fMotionDivergence, fDilatedTransComp);
 
     // Official AMD FSR 3.1.4 UpdateAccumulation (ffx_fsr3upscaler_prepare_reactivity.h).

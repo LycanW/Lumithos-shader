@@ -359,7 +359,7 @@ void main() {
     params.bIsExistingSample = fsr3IsUvInside(params.fReprojectedHrUv);
 
     params.fLumaInstabilityFactor = fsr3SampleRectBilinear(diffuseWorkTex, fHrUv, fsr3LumaInstabTileOff(dRes), rRes).r;
-    params.fFarthestDepthInMeters = fsr3SampleRectBilinear(diffuseWorkTex, params.fLrUvJittered,
+    params.fFarthestDepthInMeters = fsr3SamplePyramid(diffuseWorkTex, params.fLrUvJittered,
                                                            fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).b;
     params.bIsNewSample = (!params.bIsExistingSample) || (frameCounter <= 1);
 

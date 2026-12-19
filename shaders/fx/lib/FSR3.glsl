@@ -90,6 +90,13 @@ ivec2 fsr3ScMip0Off(ivec2 dRes)                   { return ivec2(dRes.x, 0); }
 ivec2 fsr3ScMip1Off(ivec2 dRes, ivec2 rRes)       { return ivec2(dRes.x + fsr3ScMip0Size(rRes).x + 2, 0); }
 ivec2 fsr3ScMip2Off(ivec2 dRes, ivec2 rRes)       { return ivec2(dRes.x + fsr3ScMip0Size(rRes).x + 2, fsr3ScMip1Size(rRes).y + 2); }
 
+// The shading-change mips contain continuous values. Clamp to their texel
+// centres before normalizing, so linear filtering cannot cross a tile edge.
+vec4 fsr3SamplePyramid(sampler2D tex, vec2 uv, ivec2 origin, ivec2 size) {
+    vec2 center = clamp(uv * vec2(size), vec2(0.5), vec2(size) - 0.5);
+    return textureLod(tex, (vec2(origin) + center) / vec2(textureSize(tex, 0)), 0.0);
+}
+
 // ---- Official AMD FSR 3.1.4 Math Helpers ----
 float fsr3Exposure(sampler2D exposureTexSampler) {
     #if DEBUG_VIEW == 0
