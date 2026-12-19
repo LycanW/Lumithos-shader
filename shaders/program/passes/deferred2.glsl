@@ -13,7 +13,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(rgba16f) uniform writeonly image2D colorimg4;
 #if (defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0) || defined(ENTITY_REFLECTION_HISTORY)
-layout(rgba16f) uniform writeonly image2D glossWorkImg;
+layout(rgba16f) uniform writeonly image2D taaHistImg;
 #endif
 
 #ifdef SPECULAR_SSR
@@ -79,7 +79,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     float NdotL = dot(shadeNormal, rayDir);
     if (NdotL <= 1e-4) {
         #ifdef ENTITY_REFLECTION_HISTORY
-            if (!roughReflection) imageStore(glossWorkImg, glossHitPixel(px), vec4(0.0));
+            if (!roughReflection) imageStore(taaHistImg, glossHitPixel(px), vec4(0.0));
         #endif
         return vec4(0.0, 0.0, 0.0, 0.0);
     }
@@ -139,12 +139,12 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
         if (roughReflection && hitDist > 0.0 && hitDist < 65504.0) {
             vec3 hitView = viewPos + mat3(gbufferModelView) * (originOffset + rayDir * hitDist);
-            imageStore(glossWorkImg,glossHitPixel(px),vec4(hitView,0.0));
+            imageStore(taaHistImg,glossHitPixel(px),vec4(hitView,0.0));
         }
     #endif
     #ifdef ENTITY_REFLECTION_HISTORY
         // Two exact half-float integers store the pose in the mirror pixel's unused hit tile.
-        if (!roughReflection) imageStore(glossWorkImg, glossHitPixel(px),
+        if (!roughReflection) imageStore(taaHistImg, glossHitPixel(px),
             vec4(vec2(uvec2(entityPose & 2047u, entityPose >> 11u)), 0.0, 0.0));
     #endif
     float specClamp = (roughness < 0.12) ? 32.0 : 12.0;

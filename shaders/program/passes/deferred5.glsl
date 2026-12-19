@@ -10,9 +10,9 @@ uniform float diffuseHistoryFrameTime;
 
 layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D prevGuideTex, exposureTex;
-layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
+layout(rgba16f) uniform writeonly image2D taaHistImg;
 #ifdef SPECULAR_REFLECTIONS
-layout(rgba16f) uniform writeonly image2D glossWorkImg, glossHistoryImg;
+layout(rgba16f) uniform writeonly image2D glossHistoryImg;
 #endif
 
 struct Footprint { ivec2 origin; vec4 weights, glossWeights; };
@@ -63,8 +63,8 @@ History lookup(sampler2D source,Footprint b,bool glossy) {
         vec4 slow=texelFetch(source,q,0);
         if(slow.a<=0.0) continue;
         h.slow+=w*slow;
-        h.fast+=w*texelFetch(source,workPixel(q,1),0);
-        if(glossy) h.distances+=w*texelFetch(source,workPixel(q,3-(frameCounter&1)),0).xy;
+        h.fast+=w*texelFetch(source,historyPixel(q,1),0);
+        if(glossy) h.distances+=w*texelFetch(source,historyPixel(q,3-(frameCounter&1)),0).xy;
         h.support+=w;
     }
     if(h.support>1e-5) {
@@ -140,8 +140,8 @@ void main() {
     float inferred=mix(1.0/(1.0+cadence),0.5,jitterDelta*camMotion);
     float obs=age<=1.0 || diffuseField(p) ? 1.0 : inferred;
     vec4 slow,fast;
-    updateMeans(diffuse,texelFetch(diffuseWorkTex,workPixel(p,2),0),age,obs,1.0,diffuseLimits,slow,fast);
-    imageStore(diffuseWorkImg,p,slow); imageStore(diffuseWorkImg,workPixel(p,1),fast);
+    updateMeans(diffuse,texelFetch(scratchTex,p,0),age,obs,1.0,diffuseLimits,slow,fast);
+    imageStore(taaHistImg,slowPixel(p,false),slow); imageStore(taaHistImg,p,fast);
     #ifdef SPECULAR_REFLECTIONS
         vec4 tracking=vec4(0.0);
         slow=vec4(0.0);fast=vec4(0.0);
@@ -150,7 +150,7 @@ void main() {
             vec2 staticGlossLimits=mix(vec2(48.0,7.0),diffuseLimits,smoothstep(0.16,0.42,s.rough));
             vec2 glossLimits=mix(staticGlossLimits,vec2(24.0,7.0),camMotion);
             float glossAge=nextHistoryAge(min(diffuse.slow.a,glossLimits.x),coverage,glossLimits.x);
-            vec4 value=texelFetch(glossWorkTex,workPixel(p,2),0);
+            vec4 value=texelFetch(scratchTex,lightPairPixel(p,true),0);
             History real=lookup(glossHistoryTex,surface,true);
             obs=glossAge<=1.0 || glossTraced(p) ? 1.0 : inferred;
             float dominant=dominantFraction(s.rough,noV);
@@ -208,11 +208,11 @@ void main() {
         }
         #ifdef ENTITY_REFLECTION_HISTORY
             else if (s.z > 0.0 && texelFetch(colortex4, p, 0).a >= 0.0) {
-                tracking.xy = texelFetch(glossWorkTex, glossHitPixel(p), 0).xy;
+                tracking.xy = texelFetch(taaHistTex, glossHitPixel(p), 0).xy;
                 tracking.z = any(notEqual(tracking.xy, vec2(0.0))) ? -1.0 : 0.0;
             }
         #endif
-        imageStore(glossHistoryImg,workPixel(p,2+(frameCounter&1)),tracking);
-        imageStore(glossWorkImg,p,slow);imageStore(glossWorkImg,workPixel(p,1),fast);
+        imageStore(glossHistoryImg,historyPixel(p,2+(frameCounter&1)),tracking);
+        imageStore(taaHistImg,slowPixel(p,true),slow);imageStore(taaHistImg,lightPairPixel(p,true),fast);
     #endif
 }

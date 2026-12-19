@@ -12,7 +12,7 @@ uniform sampler2D lightGuideTex;
 uniform sampler2D taaHistTex;
 uniform sampler2D exposureTex;
 
-layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
+layout(rgba16f) uniform writeonly image2D taaHistImg;
 
 shared vec3 sSrc[16][16];  // (diff, sgn, farthestDepthInMeters)
 shared vec2 sMip0[8][8];
@@ -95,7 +95,7 @@ void main() {
 
             if (fsr3IsUvInside(prevReprojUv)) {
                 int prevSide = (frameCounter & 1) ^ 1;
-                ivec2 prevStateOff = fsr3StateTileOff(prevSide, dRes);
+                ivec2 prevStateOff = fsr3StateTileOff(prevSide, rRes);
                 float exposure = fsr3Exposure(exposureTex);
                 ivec2 maxR = rRes - 1;
                 ivec2 currBase = ivec2(floor((uv + getTaaJitterPx(frameCounter) * invR) * vec2(rRes)));
@@ -129,7 +129,7 @@ void main() {
         sMip0[lid.y >> 1][lid.x >> 1] = v0.xy;
         ivec2 px0 = rp >> 1;
         if (all(lessThan(px0, m0))) {
-            imageStore(diffuseWorkImg, fsr3ScMip0Off(dRes) + px0, roundHalf(vec4(v0.xy, v0.z, 0.0)));
+            imageStore(taaHistImg, fsr3ScMip0Off(dRes) + px0, roundHalf(vec4(v0.xy, v0.z, 0.0)));
         }
     }
     barrier();
@@ -142,7 +142,7 @@ void main() {
         sMip1[lid.y >> 2][lid.x >> 2] = v1;
         ivec2 px1 = rp >> 2;
         if (all(lessThan(px1, m1))) {
-            imageStore(diffuseWorkImg, fsr3ScMip1Off(dRes, rRes) + px1, roundHalf(vec4(v1, 0.0, 0.0)));
+            imageStore(taaHistImg, fsr3ScMip1Off(dRes, rRes) + px1, roundHalf(vec4(v1, 0.0, 0.0)));
         }
     }
     barrier();
@@ -154,7 +154,7 @@ void main() {
                  + sMip1[sy + 1][sx] + sMip1[sy + 1][sx + 1]) * 0.25;
         ivec2 px2 = rp >> 3;
         if (all(lessThan(px2, m2))) {
-            imageStore(diffuseWorkImg, fsr3ScMip2Off(dRes, rRes) + px2, roundHalf(vec4(v2, 0.0, 0.0)));
+            imageStore(taaHistImg, fsr3ScMip2Off(dRes, rRes) + px2, roundHalf(vec4(v2, 0.0, 0.0)));
         }
     }
 }

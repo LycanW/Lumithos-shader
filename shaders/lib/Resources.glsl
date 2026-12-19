@@ -235,12 +235,17 @@ vec2 screenSize()       { return vec2(renderRes()); }
 vec2 texelSize()        { return 1.0 / screenSize(); }
 vec2 renderScaleRatio() { return screenSize() / displaySize(); }
 
+// The first row in scratch and taaHist pairs diffuse (left) with glossy (right).
+ivec2 lightPairPixel(ivec2 p, bool glossy) {
+    return p + ivec2(glossy ? displayRes().x : 0, 0);
+}
+
 // Ping-pong tile offset for prevGuideImg (2x1 tiles at renderRes).
 ivec2 prevGuideOffset(int frame) {
     return ivec2((frame & 1) * renderRes().x, 0);
 }
 
-// Tile offset in taaHistTex (3x3 display tiles) for the final resolved HDR color.
+// Display-resolution HDR for metering, bloom and presentation.
 ivec2 cameraHdrTileOffset(ivec2 res) {
     #ifdef RCAS_ACTIVE
         return fsr3RcasTileOff(res);

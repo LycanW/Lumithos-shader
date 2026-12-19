@@ -75,12 +75,10 @@ uint fsr3ReconDepthIndex(ivec2 px, ivec2 rRes) {
 //   Tile (1, 0) [rRes]: RawMasksAndFarthestDepth (r = reactive, g = transComp, b = farthestDepthMeters, a = prevHandOrMirrorFlag)
 ivec2 fsr3RawMaskTileOff(ivec2 dRes)              { return ivec2(dRes.x, 0); }
 
-// diffuseWorkImg (2x2 display tiles, transient per-frame in composite):
-//   Tile (0, 0) [rRes]: DilatedReactiveMasks (r=REACTIVE, g=DISOCCLUSION, b=SHADING_CHANGE, a=ACCUMULATION)
-//   Tile (1, 0) [rRes]: ShadingChangePyramid mips 0/1/2 + FarthestDepthMip1 (in mip0.b)
-//   Tile (0, 1) [rRes]: LumaInstability (r = fLumaInstabilityFactor)
-ivec2 fsr3DilatedMasksTileOff()                   { return ivec2(0, 0); }
-ivec2 fsr3LumaInstabTileOff(ivec2 dRes)           { return ivec2(0, dRes.y); }
+// Cb finishes reading the old state before Cc publishes instability.
+// The pyramid remains live through Cd. RCAS takes its place in Ce.
+ivec2 fsr3DilatedMasksTileOff() { return ivec2(0); }
+ivec2 fsr3LumaInstabTileOff(int side, ivec2 rRes) { return fsr3StateTileOff(side ^ 1, rRes); }
 
 ivec2 fsr3ScMip0Size(ivec2 rRes)                  { return max(rRes >> 1, ivec2(1)); }
 ivec2 fsr3ScMip1Size(ivec2 rRes)                  { return max(fsr3ScMip0Size(rRes) >> 1, ivec2(1)); }
@@ -90,9 +88,9 @@ ivec2 fsr3ScMip0Off(ivec2 dRes)                   { return ivec2(dRes.x, 0); }
 ivec2 fsr3ScMip1Off(ivec2 dRes, ivec2 rRes)       { return ivec2(dRes.x + fsr3ScMip0Size(rRes).x + 2, 0); }
 ivec2 fsr3ScMip2Off(ivec2 dRes, ivec2 rRes)       { return ivec2(dRes.x + fsr3ScMip0Size(rRes).x + 2, fsr3ScMip1Size(rRes).y + 2); }
 
-// The shading-change mips contain continuous values. Clamp to their texel
-// centres before normalizing, so linear filtering cannot cross a tile edge.
-vec4 fsr3SamplePyramid(sampler2D tex, vec2 uv, ivec2 origin, ivec2 size) {
+// For continuous fields only. Clamp to texel centres inside the rectangle
+// before normalizing so the filter never samples a neighboring tile.
+vec4 fsr3SampleLinear(sampler2D tex, vec2 uv, ivec2 origin, ivec2 size) {
     vec2 center = clamp(uv * vec2(size), vec2(0.5), vec2(size) - 0.5);
     return textureLod(tex, (vec2(origin) + center) / vec2(textureSize(tex, 0)), 0.0);
 }

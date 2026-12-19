@@ -4,7 +4,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
 
-layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
+layout(rgba16f) uniform writeonly image2D taaHistImg;
 
 // The upstream input accepts a full or horizontal checkerboard field. For 1/4
 // tracing, fill the missing row from the four true samples across that row.
@@ -41,6 +41,6 @@ void main() {
     float depth = texelFetch(depthtex1, p, 0).r;
     uint normals = texelFetch(colortex2, p, 0).r;
     vec4 guide = currentFilterGuide(normals, depth, rough, f0, hand);
-    imageStore(diffuseWorkImg, p, diffuseInput(p, normals, guide.w));
+    imageStore(taaHistImg, p, diffuseInput(p, normals, guide.w));
     imageStore(lightGuideImg, p, guide);
 }
