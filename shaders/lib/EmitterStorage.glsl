@@ -24,7 +24,7 @@ const uint EMITTER_INVALID_INDEX = 0xFFFFFFFFu;
 
 // Binding 3, std430 (7,939,504 B <= existing bufferObject.3 = 12,780,160 B).
 // buildGroups stays at byte 0 for indirect.prepare1_c / indirect.prepare1_d.
-layout(std430, binding = 3) coherent buffer LightListBuffer {
+layout(std430, binding = 3) buffer LightListBuffer {
     uvec4 buildGroups;
     ivec4 atlasLayout;
     uint lightCount;

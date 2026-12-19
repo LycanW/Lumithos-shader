@@ -55,6 +55,7 @@ void main() {
         lightList.compactLights[dst] = vec4(pAndR.xyz, uintBitsToFloat(packHalf2x16(vec2(flux, pAndR.w))));
         lightList.compactCdf[dst] = flux;
     }
+    memoryBarrierBuffer();
     barrier();
 
     // 3) One thread per non-empty cell builds its inclusive flux CDF with zero inner barriers.
