@@ -32,7 +32,7 @@
 
 ## 特色亮点
 
-Lumithos 关注光线如何照亮你的建筑：发光方块照亮周围空间，表面的颜色通过光线反弹影响邻近物体，而反射中的建筑也不再只有完整方块的轮廓。它与主打轻量高效路线的姊妹光影包 [**Luminuet**](https://github.com/LycanW/Luminuet-shader) 通过 [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) 子模块共享大气、体积云、水体、材质与后处理核心。
+Lumithos 关注光线如何照亮你的建筑：发光方块照亮周围空间，表面的颜色通过光线反弹影响邻近物体，而反射中的建筑也不再只有完整方块的轮廓。它与主打轻量高效路线的姊妹光影包 [**Luminuet**](https://github.com/LycanW/Luminuet-shader) 通过 [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) 共享大气、体积云、水体、材质与后处理核心。
 
 ### 不止完整方块的反射
 
@@ -81,7 +81,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 | **资源包** | 无强制要求。如需资源包制作的 PBR 材质和方块凹凸效果，请使用 **LabPBR 1.3** 资源包。 |
 
 > [!NOTE]
-> Lumithos 通过 Git 子模块将共享核心挂载在 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）。GitHub 页面自动生成的分支 ZIP 压缩包**不包含子模块内容**，请使用 `git clone --recursive` 克隆或下载打包好的发布版压缩包。
+> 本仓库在 `shaders/fx/` 内置 [Lumi-FX](https://github.com/LycanW/Lumi-FX) 源码。下载 GitHub ZIP 后解压，将直接包含 `shaders/` 的文件夹放入 `shaderpacks/`。
 
 ## 性能参考
 
@@ -100,15 +100,14 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 
 1. **优先推荐 Vulkan**：安装与你的 Minecraft 版本匹配、支持 Vulkan 的 Iris 构建，按该构建的说明配置渲染器与依赖，并启用 Vulkan 后端。
    - **OpenGL 备选**：安装与你的 Minecraft 版本匹配的标准版 **Iris + Sodium**，然后启动对应的游戏实例。
-2. 将仓库连同子模块一起克隆到游戏实例的 `shaderpacks/` 目录：
+2. 如使用 Git 安装，在游戏实例的 `shaderpacks/` 目录中执行以下命令。
    ```bash
-   git clone --recursive https://github.com/LycanW/Lumithos-shader.git Lumithos
+   git clone https://github.com/LycanW/Lumithos-shader.git Lumithos
    ```
-   *（若此前未带 `--recursive` 克隆，请在光影包目录内执行 `git submodule update --init --recursive`。）*
 3. 在游戏中打开 **选项 → 视频设置 → 光影包**，选择 **Lumithos** 并应用。
 4. 建议先使用默认设置。需要调整时，再打开**光影包设置**。
 
-**列表里找不到？** 请确认 `shaderpacks/` 下直接对应的光影包文件夹内包含 `shaders/`（且 `shaders/fx/` 子模块已完整拉取）。注意不要在光影包文件夹与 `shaders/` 之间多套一层目录。
+**列表里找不到？** 请确认 `shaderpacks/` 下直接对应的光影包文件夹内包含 `shaders/`（且 `shaders/fx/` 文件完整）。注意不要在光影包文件夹与 `shaders/` 之间多套一层目录。
 
 ## 按需调整
 
@@ -141,7 +140,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 
 ### 光影加载失败，或者画面不正常怎么办？
 
-先更新显卡驱动、核对所选后端的要求，并确认 `shaders/fx/` 子模块文件完整；再使用默认光影设置、不加载额外资源包进行测试。建议只保留对应 Iris 构建及其必需的渲染器与依赖；标准 OpenGL 路径下即为 Iris + Sodium。如果问题仅在 Vulkan 下出现，可以对比 OpenGL 路径，帮助定位原因。
+先更新显卡驱动、核对所选后端的要求，并确认 `shaders/fx/` 文件完整；再使用默认光影设置、不加载额外资源包进行测试。建议只保留对应 Iris 构建及其必需的渲染器与依赖；标准 OpenGL 路径下即为 Iris + Sodium。如果问题仅在 Vulkan 下出现，可以对比 OpenGL 路径，帮助定位原因。
 
 [提交问题反馈](https://github.com/LycanW/Lumithos-shader/issues)时，请附上：
 

@@ -32,7 +32,7 @@
 
 ## Highlights
 
-Lumithos focuses on how light moves through your builds: light spilling from glowing blocks, color bouncing onto nearby surfaces, and reflections that preserve more than just full-block shapes. It shares its atmosphere, water, cloud, material, and post-processing core with its lighter sister pack [**Luminuet**](https://github.com/LycanW/Luminuet-shader) via the [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) submodule.
+Lumithos focuses on how light moves through your builds: light spilling from glowing blocks, color bouncing onto nearby surfaces, and reflections that preserve more than just full-block shapes. It shares its atmosphere, water, cloud, material, and post-processing core with its lighter sister pack [**Luminuet**](https://github.com/LycanW/Luminuet-shader) via the [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) core.
 
 ### Reflections beyond full cubes
 
@@ -81,7 +81,7 @@ With a height-map resource pack, opaque terrain gains pixel-defined recesses and
 | **Resource pack** | None required. Use a **LabPBR 1.3** resource pack for authored PBR materials and block relief. |
 
 > [!NOTE]
-> Lumithos mounts its shared core as a Git submodule at `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)). GitHub's automatic branch ZIP archives do **not** include submodule files; clone with `git clone --recursive` or download a packaged release archive.
+> This pack includes [Lumi-FX](https://github.com/LycanW/Lumi-FX) in `shaders/fx/`. For a GitHub ZIP, extract the archive and place the folder containing `shaders/` directly in `shaderpacks/`.
 
 ## Performance reference
 
@@ -100,11 +100,10 @@ Reference setup and performance during everyday gameplay:
 
 1. **Recommended: Vulkan.** Install a Vulkan-enabled Iris build for your Minecraft version, follow that build's renderer/dependency instructions, and enable the Vulkan backend.
    - **OpenGL alternative**: install standard **Iris + Sodium** for your Minecraft version and launch that game profile.
-2. Clone the repository with submodules into your `shaderpacks/` folder:
+2. To install with Git, run the following command in your game instance’s `shaderpacks/` folder.
    ```bash
-   git clone --recursive https://github.com/LycanW/Lumithos-shader.git Lumithos
+   git clone https://github.com/LycanW/Lumithos-shader.git Lumithos
    ```
-   *(If you already cloned without `--recursive`, run `git submodule update --init --recursive` inside the pack folder.)*
 3. In Minecraft, open **Options → Video Settings → Shader Packs**, select **Lumithos**, and apply it.
 4. Start with the default settings. Open **Shader Pack Settings** to adjust the options below.
 
@@ -141,7 +140,7 @@ Ray-traced effects use a **finite scene around the camera**, not the entire load
 
 ### The pack fails to load, or something looks wrong
 
-Update your graphics driver, check the requirements for your chosen backend, and verify that the `shaders/fx/` submodule is initialized. Test with the default shader settings without a resource pack and only your Iris build and its required renderer/dependencies; for the standard OpenGL path, that means Iris + Sodium. If a problem occurs only on Vulkan, comparing it with OpenGL can help isolate the cause.
+Update your graphics driver, check the requirements for your chosen backend, and verify that the `shaders/fx/` folder contains the bundled files. Test with the default shader settings without a resource pack and only your Iris build and its required renderer/dependencies; for the standard OpenGL path, that means Iris + Sodium. If a problem occurs only on Vulkan, comparing it with OpenGL can help isolate the cause.
 
 [Open an issue](https://github.com/LycanW/Lumithos-shader/issues) and include:
 
