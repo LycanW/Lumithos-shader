@@ -9,6 +9,7 @@ const vec2 workGroupsRender = vec2(1.0, 1.0);
 
 uniform sampler2D scratchTex;
 uniform sampler2D lightGuideTex;
+uniform sampler2D diffuseWorkTex;
 uniform sampler2D taaHistTex;
 uniform sampler2D exposureTex;
 
@@ -315,8 +316,8 @@ void main() {
     vec2 renderCenter = (vec2(px) + 0.5) * downscaleFactor;
     ivec2 renderBase = clamp(ivec2(floor(renderCenter)), ivec2(0), rRes - 1);
 
-    #ifndef FSR_SEPARATE_LOCKS
-        float newLockRaw = texelFetch(taaHistTex, px + fsr3StateTileOff(currSide, rRes), 0).b;
+    #ifdef LUMI_FSR_NATIVE_AA
+        float newLockRaw = texelFetch(taaHistTex, px + fsr3StateTileOff(currSide, dRes), 0).b;
     #else
 
         // Clear NewLocks for the sparse scatter from the next frame.
@@ -357,18 +358,12 @@ void main() {
     params.fReprojectedHrUv = params.fHrUv + params.fMotionVector;
     params.bIsExistingSample = fsr3IsUvInside(params.fReprojectedHrUv);
 
-    // Instability is sampled on the unjittered output grid. At 1:1 the
-    // footprint collapses to the current texel, even when the camera moves.
-    #ifdef LUMI_FSR_NATIVE_AA
-        params.fLumaInstabilityFactor = texelFetch(taaHistTex, px + fsr3LumaInstabTileOff(currSide, rRes), 0).r;
-    #else
-        params.fLumaInstabilityFactor = fsr3SampleLinear(taaHistTex, fHrUv, fsr3LumaInstabTileOff(currSide, rRes), rRes).r;
-    #endif
-    params.fFarthestDepthInMeters = fsr3SampleLinear(taaHistTex, params.fLrUvJittered,
+    params.fLumaInstabilityFactor = fsr3SampleRectBilinear(diffuseWorkTex, fHrUv, fsr3LumaInstabTileOff(dRes), rRes).r;
+    params.fFarthestDepthInMeters = fsr3SamplePyramid(diffuseWorkTex, params.fLrUvJittered,
                                                            fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).b;
     params.bIsNewSample = (!params.bIsExistingSample) || (frameCounter <= 1);
 
-    vec4 fDilatedReactiveMasks = fsr3SampleRectBilinear(taaHistTex, params.fLrUvJittered, fsr3DilatedMasksTileOff(), rRes);
+    vec4 fDilatedReactiveMasks = fsr3SampleRectBilinear(diffuseWorkTex, params.fLrUvJittered, fsr3DilatedMasksTileOff(), rRes);
     params.fReactiveMask  = saturate(fDilatedReactiveMasks.r);
     params.fDisocclusion  = saturate(fDilatedReactiveMasks.g);
     params.fShadingChange = saturate(fDilatedReactiveMasks.b);

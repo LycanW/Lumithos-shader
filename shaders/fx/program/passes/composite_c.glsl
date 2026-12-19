@@ -2,7 +2,8 @@
 // Official AMD FidelityFX FSR 3.1.4 Pass 4: LumaInstability (MIT).
 // Reference: ffx_fsr3upscaler_luma_instability.h
 // Runs at render resolution (renderRes).
-// - Store four-frame luma history and reuse the expired state for instability.
+// - Tracks 4-frame un-exposed linear LumaHistory in taaHistImg tile (currSide, 1).
+// - Computes scale-invariant MinDividedByMax LumaInstabilityFactor -> diffuseWorkImg tile (0, 1).
 // - Clears ReconstructedPrevDepth SSBO to 0u (far plane = 1.0) for the next frame.
 #include "/fx/lib/FSR3.glsl"
 
@@ -10,10 +11,12 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 uniform sampler2D scratchTex;
 uniform sampler2D lightGuideTex;
+uniform sampler2D diffuseWorkTex;
 uniform sampler2D taaHistTex;
 uniform sampler2D exposureTex;
 
 layout(rgba16f) uniform writeonly image2D taaHistImg;
+layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
 
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -26,16 +29,16 @@ void main() {
     ivec2 dRes = displayRes();
     int currSide = frameCounter & 1;
     int prevSide = currSide ^ 1;
-    ivec2 currLumaHistOff = fsr3LumaHistTileOff(currSide, rRes);
-    ivec2 prevLumaHistOff = fsr3LumaHistTileOff(prevSide, rRes);
-    ivec2 lumaInstabOff = fsr3LumaInstabTileOff(currSide, rRes);
+    ivec2 currLumaHistOff = fsr3LumaHistTileOff(currSide, dRes);
+    ivec2 prevLumaHistOff = fsr3LumaHistTileOff(prevSide, dRes);
+    ivec2 lumaInstabOff = fsr3LumaInstabTileOff(dRes);
 
     vec4 fLumaHistory = vec4(0.0);
     float fLumaInstabilityFactor = 0.0;
 
     if (texelFetch(scratchTex, px, 0).a < -0.5) {
         imageStore(taaHistImg, px + currLumaHistOff, vec4(0.0));
-        imageStore(taaHistImg, px + lumaInstabOff, vec4(0.0));
+        imageStore(diffuseWorkImg, px + lumaInstabOff, vec4(0.0));
         return;
     }
 
@@ -46,7 +49,7 @@ void main() {
     vec2 fReprojectedUv = fUvPrevFrameJittered + fDilatedMotionVector;
 
     if (frameCounter > 1 && fsr3IsUvInside(fReprojectedUv)) {
-        vec4 fDilatedReactiveMasks = fsr3SampleRectBilinear(taaHistTex, fUvCurrFrameJittered, fsr3DilatedMasksTileOff(), rRes);
+        vec4 fDilatedReactiveMasks = fsr3SampleRectBilinear(diffuseWorkTex, fUvCurrFrameJittered, fsr3DilatedMasksTileOff(), rRes);
         float fReactiveMask  = saturate(fDilatedReactiveMasks.r);
         float fDisocclusion  = saturate(fDilatedReactiveMasks.g);
         float fShadingChange = saturate(fDilatedReactiveMasks.b);
@@ -85,5 +88,5 @@ void main() {
     }
 
     imageStore(taaHistImg, px + currLumaHistOff, roundHalf(fLumaHistory));
-    imageStore(taaHistImg, px + lumaInstabOff, roundHalf(vec4(fLumaInstabilityFactor, 0.0, 0.0, 0.0)));
+    imageStore(diffuseWorkImg, px + lumaInstabOff, roundHalf(vec4(fLumaInstabilityFactor, 0.0, 0.0, 0.0)));
 }

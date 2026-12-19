@@ -5,16 +5,20 @@
 // - ComputeDisocclusions using ReconstructedPrevDepth SSBO.
 // - ComputeShadingChange from ShadingChangePyramid mips 0..2 + 3x3 DilateReactiveMasks.
 // - ComputeMotionDivergence + DilateTransparencyAndCompositionMasks.
-// - Store the current state and dilated masks. Native locks share the state.
+// - UpdateAccumulation -> persists (currLuma, nextAccumulation) to taaHistImg tile (currSide, 2).
+// - ComputeThinFeatureConfidence -> writes NewLocks to taaHistImg tile (2, 1).
+// - Writes DilatedReactiveMasks (REACTIVE, DISOCCLUSION, SHADING_CHANGE, ACCUMULATION) -> diffuseWorkImg tile (0, 0).
 #include "/fx/lib/FSR3.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
 uniform sampler2D scratchTex;
 uniform sampler2D lightGuideTex;
+uniform sampler2D diffuseWorkTex;
 uniform sampler2D taaHistTex;
 uniform sampler2D exposureTex;
 
+layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
 layout(rgba16f) uniform writeonly image2D taaHistImg;
 
 // Official AMD FSR 3.1.4 ComputeDisocclusions (ffx_fsr3upscaler_prepare_reactivity.h).
@@ -75,9 +79,9 @@ float computeMotionDivergence(vec2 uv, vec2 mv, float currentDepthSample, ivec2 
 
 // Official AMD FSR 3.1.4 ShadingChange (ffx_fsr3upscaler_shading_change.h).
 float computeShadingChange(vec2 uv, ivec2 dRes, ivec2 rRes) {
-    vec2 s0 = fsr3SampleLinear(taaHistTex, uv, fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).rg;
-    vec2 s1 = fsr3SampleLinear(taaHistTex, uv, fsr3ScMip1Off(dRes, rRes), fsr3ScMip1Size(rRes)).rg;
-    vec2 s2 = fsr3SampleLinear(taaHistTex, uv, fsr3ScMip2Off(dRes, rRes), fsr3ScMip2Size(rRes)).rg;
+    vec2 s0 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).rg;
+    vec2 s1 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip1Off(dRes, rRes), fsr3ScMip1Size(rRes)).rg;
+    vec2 s2 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip2Off(dRes, rRes), fsr3ScMip2Size(rRes)).rg;
 
     float sc = max(abs(s0.x * s0.y), max(abs(s1.x * s1.y), abs(s2.x * s2.y)));
     return saturate(sc);
@@ -151,13 +155,13 @@ void main() {
     ivec2 dRes = displayRes();
     int currSide = frameCounter & 1;
     int prevSide = currSide ^ 1;
-    ivec2 currStateOff = fsr3StateTileOff(currSide, rRes);
-    ivec2 prevStateOff = fsr3StateTileOff(prevSide, rRes);
+    ivec2 currStateOff = fsr3StateTileOff(currSide, dRes);
+    ivec2 prevStateOff = fsr3StateTileOff(prevSide, dRes);
     ivec2 rawMaskOff = fsr3RawMaskTileOff(dRes);
 
     vec4 colorAndLuma = texelFetch(scratchTex, px, 0);
     if (colorAndLuma.a < -0.5) {
-        imageStore(taaHistImg, px + fsr3DilatedMasksTileOff(), vec4(1.0, 1.0, 0.0, 0.0));
+        imageStore(diffuseWorkImg, px + fsr3DilatedMasksTileOff(), vec4(1.0, 1.0, 0.0, 0.0));
         imageStore(taaHistImg, px + currStateOff, vec4(0.0));
         return;
     }
@@ -200,11 +204,11 @@ void main() {
     fAccumulation *= float(round(fAccumulation * 100.0) > 1.0);
 
     float nextAccumulation = saturate(fAccumulation + FSR3_ACCUM_ADDED_PER_FRAME);
-    imageStore(taaHistImg, px + fsr3DilatedMasksTileOff(), roundHalf(vec4(fFinalReactiveness, fDisocclusion, fShadingChange, fAccumulation)));
+    imageStore(diffuseWorkImg, px + fsr3DilatedMasksTileOff(), roundHalf(vec4(fFinalReactiveness, fDisocclusion, fShadingChange, fAccumulation)));
 
     float exposure = fsr3Exposure(exposureTex);
     float lockStrength = computeThinFeatureConfidence(px, rRes, exposure);
-    #ifndef FSR_SEPARATE_LOCKS
+    #ifdef LUMI_FSR_NATIVE_AA
         // At 1:1, jitter strictly inside (-0.5, 0.5) maps the lock to the same pixel.
         // Overwrite it with the state each frame, including zero for a rejected lock.
         float newLock = lockStrength > (1.0 / 100.0) ? lockStrength : 0.0;

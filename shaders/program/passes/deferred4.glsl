@@ -2,7 +2,10 @@
 #include "/lib/GlossLobe.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-layout(rgba16f) uniform writeonly image2D scratchImg;
+layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
+#ifdef SPECULAR_REFLECTIONS
+layout(rgba16f) uniform writeonly image2D glossWorkImg;
+#endif
 
 // Reconstruct existing samples on a rotating equal-area disk.
 const int LIGHT_SPIRAL_TAPS = 8;
@@ -138,7 +141,7 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             if (reuseTail) {
                 if (w <= 1e-5 || v.a <= 0.0 || v.a >= 65504.0) continue;
-                vec3 toHit = texelFetch(taaHistTex,glossHitPixel(q),0).xyz - viewPos;
+                vec3 toHit = texelFetch(glossWorkTex,glossHitPixel(q),0).xyz - viewPos;
                 vec3 angular = viewToLobe * toHit;
                 if (angular.z <= 1e-4 || dot(faceView,toHit) <= 0.0) continue;
                 vec2 offset = angular.xy * invTailWidth / angular.z;
@@ -171,8 +174,8 @@ void main() {
     FilterSurface s=filterSurface(p);
     FilterPlane plane=filterPlane(p,s.face);
     vec3 viewPos = filterViewPosition(p);
-    imageStore(scratchImg,p,prepareLight(p,s,plane,taaHistTex,false,viewPos));
+    imageStore(diffuseWorkImg,workPixel(p,2),prepareLight(p,s,plane,diffuseWorkTex,false,viewPos));
     #ifdef SPECULAR_REFLECTIONS
-        imageStore(scratchImg,lightPairPixel(p,true),prepareLight(p,s,plane,colortex4,true,viewPos));
+        imageStore(glossWorkImg,workPixel(p,2),prepareLight(p,s,plane,colortex4,true,viewPos));
     #endif
 }

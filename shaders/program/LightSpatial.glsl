@@ -9,22 +9,14 @@ layout(local_size_x = 8, local_size_y = 8) in;
     #define GLOSS_FILTER_STEP FILTER_STEP
 #endif
 
-// D7 seeds the first row of taaHist. Each spatial step swaps the
-// two-signal row with scratch, and D12 resolves directly to colortex.
-#if FILTER_SOURCE == 1
-    #define spatialSource taaHistTex
-#else
-    #define spatialSource scratchTex
-#endif
 #ifdef FILTER_RESOLVE
 layout(rgba32f) uniform writeonly image2D exposureImg;
 layout(rgba16f) uniform writeonly image2D colorimg3, colorimg4;
-#elif FILTER_SOURCE == 1
-layout(rgba16f) uniform writeonly image2D scratchImg;
-    #define spatialTarget scratchImg
 #else
-layout(rgba16f) uniform writeonly image2D taaHistImg;
-    #define spatialTarget taaHistImg
+layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
+#ifdef SPECULAR_REFLECTIONS
+layout(rgba16f) uniform writeonly image2D glossWorkImg;
+#endif
 #endif
 
 #if FILTER_STEP == 1
@@ -40,10 +32,11 @@ void preloadFirstSpatialTile() {
     ivec2 lastPixel = ivec2(screenSize()) - 1;
     for (int i=int(gl_LocalInvocationIndex); i<144; i+=64) {
         ivec2 q=clamp(origin+ivec2(i%12,i/12),ivec2(0),lastPixel);
+        ivec2 qWork=workPixel(q,FILTER_SOURCE);
         tileGuide[i]=texelFetch(lightGuideTex,q,0);
-        tileDiffuse[i]=texelFetch(spatialSource,q,0);
+        tileDiffuse[i]=texelFetch(diffuseWorkTex,qWork,0);
         #ifdef SPECULAR_REFLECTIONS
-            tileGloss[i]=texelFetch(spatialSource,lightPairPixel(q,true),0);
+            tileGloss[i]=texelFetch(glossWorkTex,qWork,0);
         #endif
     }
     barrier();
@@ -162,7 +155,7 @@ void addGlossTap(inout WaveletSum result,ivec2 tap,FilterSurface s,FilterSurface
     #if FILTER_STEP == 1
         vec4 signal=firstSpatialSignal(tap,true);
     #else
-        vec4 signal=texelFetch(spatialSource,lightPairPixel(tap,true),0);
+        vec4 signal=texelFetch(glossWorkTex,workPixel(tap,FILTER_SOURCE),0);
     #endif
     addTap(result,signal,weight*roughW);
 }
@@ -183,10 +176,11 @@ void main() {
         FilterSurface s=filterSurface(p);
     #endif
     FilterPlane plane=filterPlane(p,s.face);
-    vec4 diffuse=texelFetch(spatialSource,p,0);
+    ivec2 src=workPixel(p,FILTER_SOURCE);
+    vec4 diffuse=texelFetch(diffuseWorkTex,src,0);
     float dv=max(diffuse.a,0.0);
     #ifdef SPECULAR_REFLECTIONS
-        vec4 gloss=texelFetch(spatialSource,lightPairPixel(p,true),0);
+        vec4 gloss=texelFetch(glossWorkTex,src,0);
         float sv=max(gloss.a,0.0);
     #endif
     bool filterNeighbors=s.z>0.0;
@@ -203,7 +197,7 @@ void main() {
     if(filterNeighbors) {
         WaveletSum d=startSum(diffuse,dv,0.5);
         #ifdef SPECULAR_REFLECTIONS
-            float confidence=texelFetch(glossHistoryTex,historyPixel(p,2+(frameCounter&1)),0).z;
+            float confidence=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0).z;
             // Smooth glossy surfaces keep strict edge-stopping; rough surfaces match diffuse's smoother sensitivity,
             // and low-confidence moving pixels relax edge-stopping to reconstruct rough blur cleanly.
             float roughSpecSens=mix(1.0,0.45,smoothstep(0.15,0.50,s.rough));
@@ -224,7 +218,7 @@ void main() {
                 #if FILTER_STEP == 1
                     addTap(d,firstSpatialSignal(q,false),w);
                 #else
-                    addTap(d,texelFetch(spatialSource,p+delta,0),w);
+                    addTap(d,texelFetch(diffuseWorkTex,src+delta,0),w);
                 #endif
                 #ifdef SPECULAR_REFLECTIONS
                     #if FILTER_STEP == GLOSS_FILTER_STEP
@@ -259,9 +253,9 @@ void main() {
         if (all(equal(p,ivec2(0))))
             imageStore(exposureImg,ivec2(1,0),vec4(float(frameCounter+1), screenSize(),0.0));
     #else
-        imageStore(spatialTarget,p,diffuse);
+        imageStore(diffuseWorkImg,workPixel(p,FILTER_DEST),diffuse);
         #ifdef SPECULAR_REFLECTIONS
-            imageStore(spatialTarget,lightPairPixel(p,true),gloss);
+            imageStore(glossWorkImg,workPixel(p,FILTER_DEST),gloss);
         #endif
     #endif
 }

@@ -5,9 +5,10 @@
 #include "/lib/SpecularSampling.glsl"
 
 uniform sampler2D lightGuideTex;
-uniform sampler2D scratchTex, taaHistTex;
+uniform sampler2D diffuseWorkTex;
 uniform sampler2D diffuseHistoryTex;
 #ifdef SPECULAR_REFLECTIONS
+uniform sampler2D glossWorkTex;
 uniform sampler2D glossHistoryTex;
 #endif
 
@@ -32,21 +33,9 @@ FilterSurface filterSurface(ivec2 p) {
     return decodeFilterSurface(texelFetch(lightGuideTex, p, 0));
 }
 
-// Persistent diffuse/gloss histories are indexed at render resolution.
-ivec2 historyPixel(ivec2 p, int tile) {
-    return p + ivec2(tile & 1, tile >> 1) * renderRes();
-}
-
-// D5-D7 borrow the current side before Cb/Cc publish state and luma.
-ivec2 slowPixel(ivec2 p, bool glossy) {
-    int side = frameCounter & 1;
-    return p + (glossy ? fsr3StateTileOff(side, renderRes()) : fsr3LumaHistTileOff(side, renderRes()));
-}
-
-// D5 is the last reader of previous glossy tracking. D6-D7 use it for
-// glossy repair and the current HDR tile (not written until Cd) for diffuse.
-ivec2 repairPixel(ivec2 p, bool glossy) {
-    return glossy ? historyPixel(p, 3 - (frameCounter & 1)) : p + fsr3HistTileOff(frameCounter & 1, displayRes());
+// Four full-resolution tiles: slow/intermediate, fast, prepared sample, spatial result.
+ivec2 workPixel(ivec2 p, int tile) {
+    return p + ivec2(tile & 1, tile >> 1) * ivec2(screenSize());
 }
 
 // Dot the difference between the two perspective view positions with the receiver plane normal.
