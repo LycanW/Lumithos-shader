@@ -41,7 +41,7 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
         if(gap>max(0.008,-receiver.z*(0.01+2.0*texelSize().y))) continue;
         float cosine=dot(s.normal,unpackNormal16(uint(prev.y)));
         if(cosine<0.0) continue;
-        float tapWeight=bilinearTapWeight(f,k,1.0);
+        float tapWeight=bilinearTapWeight(f,k);
         b.weights[i]=tapWeight;
         #ifdef SPECULAR_REFLECTIONS
             float gw=glossWeight(s.rough,prev.z,cosine);
