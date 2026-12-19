@@ -139,9 +139,7 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
     if (next == PRIM_END) {
         ENTITY_OCCUPIED_SLOT(localIndex) = slot;
         uint brick = voxelBrickIndex(cell >> 2);
-        uint super = voxelNodeIndex(cell >> 4, SUPER_RES_XZ);
         atomicOr(ENTITY_BRICK_BITS(voxelOccupancyWord(brick)), voxelOccupancyMask(brick));
-        atomicOr(ENTITY_SUPER_BITS(voxelOccupancyWord(super)), voxelOccupancyMask(super));
     }
     return true;
 }

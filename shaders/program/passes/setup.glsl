@@ -29,7 +29,10 @@ void main() {
     imageStore(voxelGridImg, v, uvec4(0u));
     uint slot = voxelLinearIndex(v);
     if (slot < uint(VOXEL_SUPER_COUNT)) headers[slot] = uvec4(0u);
-    if (slot < uint(VOXEL_BRICK_COUNT)) prevMask[slot] = uvec4(0u);
+    if (slot < uint(VOXEL_BRICK_COUNT)) {
+        prevMask[slot] = uvec4(0u);
+        boxes[slot] = 0u;
+    }
     if (all(lessThan(v, ivec3(BRICK_RES_XZ, BRICK_RES_Y, BRICK_RES_XZ)))) {
         imageStore(brickOccImg, v, uvec4(0u));
     }

@@ -1,8 +1,12 @@
 layout(std430, binding = 4) restrict buffer AADFData {
+    // Per 16^3 region: combined brick mask, terrain presence, mask reuse.
     uvec4 headers[VOXEL_SUPER_COUNT];
+    // Per 4^3 brick: 0 = classify, otherwise an empty R16UI descriptor
+    // with an optional bit 16 when the whole brick already holds that value.
     uint boxes[VOXEL_BRICK_COUNT];
     uvec4 prevMask[VOXEL_BRICK_COUNT];
 };
+const uint BRICK_REUSE = 1u << 16u;
 
 #ifdef ENTITY_REFLECTIONS_ENABLED
 bool entityBrickOccupied(uint brick) {

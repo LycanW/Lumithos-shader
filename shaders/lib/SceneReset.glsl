@@ -22,7 +22,6 @@ void resetPrimitiveCounters() {
 #ifdef ENTITY_REFLECTIONS_ENABLED
 void resetEntityOccupancy(uint slot) {
     if (slot < ENTITY_BRICK_WORDS) ENTITY_BRICK_BITS(slot) = 0u;
-    if (slot < ENTITY_SUPER_WORDS) ENTITY_SUPER_BITS(slot) = 0u;
 }
 #endif
 

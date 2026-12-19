@@ -4,50 +4,36 @@
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/Resources.glsl"
 
-uint emptyCellShift(bool superOccupied, bool brickOccupied) { return !superOccupied ? 4u : !brickOccupied ? 2u : 0u; }
-
 #include "/fx/lib/VoxelOccupancy.glsl"
 
 // Return the terrain list head from the same surface read used for classification.
 // Empty cells, entity-only cells and simple cubes have no terrain list.
 uint classifyVoxel(ivec3 v) {
-    uint terrain = imageLoad(voxelGridImg, v).r & CELL_TERRAIN;
-    bool superFilled = texelFetch(superOccTex, v >> 4, 0).r != 0u;
-    bool brickFilled = texelFetch(brickOccTex, v >> 2, 0).r != 0u;
-    uint terrainShift = emptyCellShift(superFilled, brickFilled);
-    uint sceneShift = terrainShift;
-
     uint brickIndex = voxelBrickIndex(v >> 2);
-    bool entity = false;
-#ifdef ENTITY_REFLECTIONS_ENABLED
-    uint superIndex = voxelNodeIndex(v >> 4, SUPER_RES_XZ);
-    bool superEntity = (ENTITY_SUPER_BITS(voxelOccupancyWord(superIndex)) & voxelOccupancyMask(superIndex)) != 0u;
-    bool brickEntity = entityBrickOccupied(brickIndex);
-    sceneShift = emptyCellShift(superFilled || superEntity, brickFilled || brickEntity);
-    entity = brickEntity && ENTITY_HEAD(voxelLinearIndex(v)) != PRIM_END;
-#endif
-    bool present = terrain != 0u || entity;
-    if (sceneShift == 4u) {
-        imageStore(voxelGridImg, v, uvec4(0xfe00u));
+    uint box = boxes[brickIndex];
+    if (box != 0u) {
+        if ((box & BRICK_REUSE) == 0u) imageStore(voxelGridImg, v, uvec4(box));
         return PRIM_END;
     }
-    if (sceneShift == 2u) {
-        uint box = boxes[brickIndex];
-        imageStore(voxelGridImg, v, uvec4(32768u | (box << 3u)));
-        return PRIM_END;
-    }
-    if (!present) {
-        uvec3 state = prevMask[brickIndex].xyz;
-        uint unchanged = state.z;
-        uvec2 mask = state.xy;
+
+    uvec4 state = prevMask[brickIndex];
+    uint bit = uint((v.x & 3) + 4 * (v.y & 3) + 16 * (v.z & 3));
+    if ((state[bit >> 5u] & (1u << (bit & 31u))) == 0u) {
         // Empty voxels are not cleared in begin. A matching occupancy mask
         // implies exactly the same clipped box, independent of camera pose.
-        if (unchanged == 0u || all(equal(mask, uvec2(0u)))) {
-            uint localBox = expandBox(v & 3, mask);
+        if (state.z == 0u) {
+            uint localBox = expandBox(v & 3, state.xy);
             imageStore(voxelGridImg, v, uvec4(localBox << 3u));
         }
         return PRIM_END;
     }
+    // The combined mask already proves terrain except where an entity is present.
+    uint terrain = CELL_TERRAIN;
+    bool entity = false;
+#ifdef ENTITY_REFLECTIONS_ENABLED
+    entity = state.w != 0u && ENTITY_HEAD(voxelLinearIndex(v)) != PRIM_END;
+    if (entity) terrain = imageLoad(voxelGridImg, v).r & CELL_TERRAIN;
+#endif
     uint first = PRIM_END;
     bool solid = false;
     if (terrain != 0u) {
@@ -56,7 +42,7 @@ uint classifyVoxel(ivec3 v) {
         first = surface.primHead;
     }
     uint cell = terrain | (solid ? CELL_OPAQUE_CUBE : 0u) | (entity ? CELL_ENTITY : 0u);
-    imageStore(voxelGridImg, v, uvec4(cell | (terrainShift << 2u) | (sceneShift << 5u)));
+    imageStore(voxelGridImg, v, uvec4(cell));
     return first;
 }
 
