@@ -63,22 +63,31 @@ EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2
         ScenePrim prim = readScenePrimitive(entry.x);
         unpackScenePrim(prim, p0, e1, e2, uv0, uv1, uv2, samplePoint.tint,
                         samplePoint.blockEmission, samplePoint.translucent, nextIndex);
+        bool isQuad = isSceneQuad(prim.traversal.x);
         vec3 crossN = cross(e1, e2);
         float crossLen = length(crossN);
-        float area = 0.5 * crossLen;
+        float area = (isQuad ? 1.0 : 0.5) * crossLen;
         if (area <= 1e-7) return samplePoint;
         // Reuse residual inside the selected flux CDF interval as uniform draw.
         float u0 = clamp((draw - lower) / triFlux, 0.0, 1.0);
-        float root = sqrt(u0);
-        float u = root * random.y;
-        float v = root - u;
-        vec3 local = p0 + e1 * u + e2 * v;
+        vec3 local;
+        vec2 sUV;
+        if (isQuad) {
+            local = p0 + e1 * u0 + (e2 - e1) * random.y;
+            sUV = uv0 + (uv1 - uv0) * u0 + (uv2 - uv1) * random.y;
+        } else {
+            float root = sqrt(u0);
+            float u = root * random.y;
+            float v = root - u;
+            local = p0 + e1 * u + e2 * v;
+            sUV = uv0 * (1.0 - root) + uv1 * u + uv2 * v;
+        }
         vec3 normal = crossN / crossLen;
         if (!inEmitterCell(local, normal)) return samplePoint;
 
         samplePoint.position = voxelOrigin + local;
         samplePoint.normal = normal;
-        samplePoint.uv = uv0 * (1.0 - root) + uv1 * u + uv2 * v;
+        samplePoint.uv = sUV;
         samplePoint.inverseAreaPdf = area * (totalFlux / triFlux);
     } else {
         uint faces = frontEmitterFaces(shape.x & 63u, receiver - voxelOrigin);

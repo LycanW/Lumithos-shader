@@ -17,10 +17,17 @@ uvec2 buildVoxelPrimitiveBounds(inout uint next) {
         int member = 0;
         for (; member < TERRAIN_TRACE_GROUP_SIZE && next != PRIM_END; ++member) {
             vec3 p0, e1, e2;
-                uint current = next;
-                unpackScenePrimGeo(current, p0, e1, e2, next);
+            uint current = next;
+            uvec4 trav = PRIM_TRAVERSAL(current);
+            next = trav.y;
+            unpackScenePrimGeo(PRIM_GEO(current), trav.x, p0, e1, e2);
             low = min(low, min(p0, min(p0 + e1, p0 + e2)));
             high = max(high, max(p0, max(p0 + e1, p0 + e2)));
+            if (isSceneQuad(trav.x)) {
+                vec3 p3 = p0 + e2 - e1;
+                low = min(low, p3);
+                high = max(high, p3);
+            }
         }
         if (member == TERRAIN_TRACE_GROUP_SIZE) {
             uvec2 groupBounds = packVoxelPrimitiveBounds(low, high);

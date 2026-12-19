@@ -177,18 +177,30 @@ void main() {
             bool primTrans;
             uint dummyNext;
             unpackScenePrim(pr, p0, e1, e2, uv0, uv1, uv2, tintSrgb, primEmit, primTrans, dummyNext);
-            bool maybeEmit = (e4 > 0u) || triAtlasMayEmit(uv0, uv1, uv2, atlasTexSize);
+            bool isQuad = isSceneQuad(pr.traversal.x);
+            bool maybeEmit = (e4 > 0u) || triAtlasMayEmit(uv0, uv1, uv2, atlasTexSize)
+                          || (isQuad && triAtlasMayEmit(uv0, uv2, uv0 + uv2 - uv1, atlasTexSize));
             if (maybeEmit) {
-                float area = 0.5 * length(cross(e1, e2));
+                float area = (isQuad ? 1.0 : 0.5) * length(cross(e1, e2));
                 if (area > 1e-6) {
                     vec3 triRgbSum = vec3(0.0);
                     vec3 triPosSum = vec3(0.0);
                     float triWSum = 0.0;
                     bool triAuthored = false;
                     for (int s = 0; s < 6; ++s) {
-                        vec2 buv = baryUV[s];
-                        float b0 = 1.0 - buv.x - buv.y;
-                        vec2 sUV = uv0 * b0 + uv1 * buv.x + uv2 * buv.y;
+                        vec2 sUV;
+                        vec3 localPt;
+                        if (isQuad) {
+                            float qa = (float(s % 3) + 0.5) * (1.0 / 3.0);
+                            float qb = (float(s / 3) + 0.5) * 0.5;
+                            sUV = uv0 + (uv1 - uv0) * qa + (uv2 - uv1) * qb;
+                            localPt = p0 + e1 * qa + (e2 - e1) * qb;
+                        } else {
+                            vec2 buv = baryUV[s];
+                            float b0 = 1.0 - buv.x - buv.y;
+                            sUV = uv0 * b0 + uv1 * buv.x + uv2 * buv.y;
+                            localPt = p0 + e1 * buv.x + e2 * buv.y;
+                        }
                         vec4 tex = textureLod(colortex14, sUV, 0.0);
                         if (tex.a < 0.1) continue;
                         vec3 albLin = srgbToLinear(tex.rgb * tintSrgb);
@@ -198,7 +210,7 @@ void main() {
                         vec3 eRgb = albLin * emitStr;
                         float w = luma(eRgb);
                         triRgbSum += eRgb;
-                        triPosSum += (vec3(v) + clamp(p0 + e1 * buv.x + e2 * buv.y, vec3(0.02), vec3(0.98))) * w;
+                        triPosSum += (vec3(v) + clamp(localPt, vec3(0.02), vec3(0.98))) * w;
                         triWSum += w;
                         if (authored) triAuthored = true;
                     }

@@ -190,16 +190,21 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                     // Match the precision of ScenePrim instead of exact transformed floats.
                     vec3 edge = sceneSnorm(e1);
                     vec3 diag = sceneSnorm(e2);
+                    vec3 side2 = e2 - e1;
                     vec3 opposite = subgroupShuffle(edge, src);
-                    bool sameShape = all(equal(edge, -opposite)) && all(equal(edge * (diag - edge), vec3(0.0)))
+                    uint peerEmissive4 = subgroupShuffle(emissive4, src);
+                    float edgeLen2 = dot(e1, e1) * dot(side2, side2);
+                    bool ortho = edgeLen2 > 0.0 && dot(e1, side2) * dot(e1, side2) <= 1e-4 * edgeLen2;
+                    bool sameShape = all(equal(edge, -opposite)) && ortho
                                   && all(lessThan(abs(vp0 - fourth + (vp2 - vp1)), vec3(0.5 / 16383.5)));
                     ivec2 uvA = quadAtlasCoord(vTexCoord[0]);
                     ivec2 uvB = quadAtlasCoord(vTexCoord[1]);
                     ivec2 uvC = quadAtlasCoord(vTexCoord[2]);
                     ivec2 uvD = quadAtlasCoord(uv3);
-                    bool affine = all(equal(uvA + uvC, uvB + uvD));
+                    bool affine = all(lessThanEqual(abs(uvA + uvC - (uvB + uvD)), ivec2(1)));
                     uint otherSlot = subgroupShuffle(slot, src);
-                    bool eligible = paired && slot == otherSlot && !isWater && !isTranslucent && emissive4 == 0u
+                    bool eligible = paired && slot == otherSlot && !isWater && !isTranslucent
+                                 && emissive4 == peerEmissive4
                                  && sameShape && affine && tint == peerTint;
                     uint ok = subgroupShuffle(uint(eligible), src);
                     mergeQuad = eligible && ok != 0u;
