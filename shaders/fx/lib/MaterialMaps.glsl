@@ -20,6 +20,11 @@ vec4 sampleLabPBRSpec(sampler2D atlas, vec2 uv, vec2 uvDx, vec2 uvDy) {
     return material;
 }
 
+// Iris supplies B = 1 for a missing normal map. An authored zero is full occlusion.
+float labPBRMaterialAO(vec4 normalSample) {
+    return normalSample.b;
+}
+
 vec3 applyLabPBRNormal(vec3 baseNormal, vec4 tangent, vec2 normalRG) {
     vec2 xy = normalRG * 2.0 - 1.0;
     vec3 T = tangent.xyz - baseNormal * dot(tangent.xyz, baseNormal);

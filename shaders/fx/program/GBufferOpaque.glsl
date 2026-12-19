@@ -103,10 +103,7 @@
                     shadeNormal = normalize(mix(shadeNormal, wallNormal, wallWeight));
                 }
             #endif
-            // LabPBR 1.3 normals.b encodes micro-surface AO (guard near-zero empty channels).
-            if (normTex.b > 0.01) {
-                matAO = saturate(normTex.b);
-            }
+            matAO = labPBRMaterialAO(normTex);
         #endif
 
         float roughness = 0.92;
@@ -155,6 +152,6 @@
         #else
             const bool gridFace = false;
         #endif
-        gbuf0Out = packGBuffer0(albedoSrgb, roughness, f0, emission, vSkyLight, sss, vIsFoliage > 0.5, matAO, isHand, isEntity);
+        gbuf0Out = packGBuffer0(albedoSrgb, roughness, f0, emission, sss, vIsFoliage > 0.5, matAO, isHand, isEntity);
         gbuf1Out = packGBuffer1(geoNormal, shadeNormal, vec2(vBlockLight, vSkyLight), vVertexAO, gridFace);
     }

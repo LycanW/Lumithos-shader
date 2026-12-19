@@ -434,25 +434,11 @@ struct GBufferMat {
     bool  isEntity;
 };
 
-// colortex1.r: albedoRGB8 | skyLight8
-// colortex1.g: rough8 | f0_8 | emit7 | isEntity(1b) | isHand(1b) | sss+foliage(3b: 0=none, 1..3=solid SSS, 4..7=foliage SSS) | ao(4b)
-uvec2 packGBuffer0(vec3 albedoSrgb, float roughness, float f0, float emission, float skyLight, float sss, bool isFoliage, float ao, bool isHand, bool isEntity) {
-    uint w0 = packUnorm4x8(vec4(saturate(albedoSrgb), saturate(skyLight)));
-    uint r8 = uint(round(saturate(roughness) * 255.0));
-    uint f8 = uint(round(saturate(f0) * 255.0));
-    uint e7 = uint(round(saturate(emission) * 127.0));
-    uint flags = (isEntity ? GBUFFER_ENTITY_BIT : 0u) | (isHand ? GBUFFER_HAND_BIT : 0u);
-    uint s3 = uint(clamp(round(saturate(sss) * 3.0), 0.0, 3.0)) + (isFoliage ? 4u : 0u);
-    uint a4 = uint(round(saturate(ao) * 15.0)) & 15u;
-    uint w1 = r8 | (f8 << 8u) | (e7 << 16u) | flags | ((s3 & 7u) << 25u) | (a4 << 28u);
-    return uvec2(w0, w1);
-}
-
 // Keep both lightmap channels beside the normal for the face reconstruction:
 // neighbours need only a depth fetch and a single surface fetch.
 uvec2 packGBuffer1(vec3 geoNormal, vec3 shadeNormal, vec2 lightmap, float vertexAO, bool gridFace) {
     uint packedNormals = packNormal16(geoNormal) | (packNormal16(shadeNormal) << 16u);
-    return uvec2(packedNormals, packUnorm4x8(vec4(lightmap, vertexAO, float(gridFace))));
+    return uvec2(packedNormals, packGBufferLight(lightmap, vertexAO, gridFace));
 }
 
 void unpackGBufferSpec(uint word, out float roughness, out float f0) {
@@ -472,11 +458,12 @@ GBufferMat readGBuffer(ivec2 pixel) {
 
     GBufferMat m;
     m.albedo      = srgbToLinear(c0.rgb);
-    m.skyLight    = c0.a;
+    m.ao          = c0.a;
     vec4 faceLight = unpackUnorm4x8(g1.y);
     m.blockLight  = faceLight.x;
+    m.skyLight    = faceLight.y;
     m.vertexAO    = faceLight.z;
-    m.gridLightmapFace = faceLight.w > 0.5;
+    m.gridLightmapFace = gBufferIsGridFace(g1.y);
     unpackGBufferSpec(g0.y, m.roughness, m.f0);
     m.emission    = float((g0.y >> 16u) & 127u) * (1.0 / 127.0);
     m.isEntity    = gBufferIsEntity(g0.y);
@@ -484,7 +471,6 @@ GBufferMat readGBuffer(ivec2 pixel) {
     uint s3       = (g0.y >> 25u) & 7u;
     m.isFoliage   = (s3 >= 4u);
     m.sss         = m.isFoliage ? (float(s3 - 3u) * 0.25) : (float(s3) * (1.0 / 3.0));
-    m.ao          = float((g0.y >> 28u) & 15u) * (1.0 / 15.0);
     unpackGBufferNormals(g1.x, m.geoNormal, m.shadeNormal);
     return m;
 }

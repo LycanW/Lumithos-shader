@@ -113,7 +113,7 @@ void main() {
     {
         vec4 normTex = textureGrad(normals, vTexCoord, uvDx, uvDy);
         N = applyLabPBRNormal(geoN, vTangent, normTex.rg);
-        ao = normTex.b > 0.01 ? normTex.b : 1.0;
+        ao = labPBRMaterialAO(normTex);
         vec4 specTex = sampleLabPBRSpec(specular, vTexCoord, uvDx, uvDy);
         if (maxOf(specTex.rgb) > 0.0 || (specTex.a > 0.0 && specTex.a < 1.0)) {
             float porosity;

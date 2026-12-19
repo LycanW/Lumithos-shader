@@ -134,7 +134,7 @@ const bool  shadowcolor0Nearest = true;
 
 /*
     const int colortex0Format = RGBA16F;  // lit scene / final
-    const int colortex1Format = RG32UI;   // G-Buffer 0: albedoRGB8+sky8, pbr+flags+sss+ao
+    const int colortex1Format = RG32UI;   // G-Buffer 0: albedoRGB8+materialAO8, pbr+flags+sss
     const int colortex2Format = RG32UI;   // Packed normals; lightmap, vertex AO and grid face flag
     const int colortex3Format = RGBA16F;  // Diffuse GI, then LOD water radiance
     const int colortex4Format = RGBA16F;  // Specular GI, then LOD water transmission (alpha retains mirror hit distance)
