@@ -2,43 +2,60 @@
 #define LIB_EMITTER_STORAGE_GLSL
 
 struct SceneLight {
-    vec4 posAndPower;  // xyz: voxel-space emitter center, w: block emission level (0..1)
-    vec4 colorAndMeta; // rgb: linear rich emitter color, w: packed emitter voxel flags/radius
+    vec4 posAndPower;  // xyz: voxel-space emitter center/centroid, w: local sampling reach [4..16]
+    vec4 colorAndMeta; // rgb: linear emission color (vanilla unit-face or total integrated flux RGB), w: scalar flux (luma)
 };
 
 // Cover exactly the primitive prefix used by bounds and indirect emitter attribution.
 const int EMITTER_TRIANGLE_LIMIT = TERRAIN_TRACE_MAX_PRIMITIVES;
-const uint EMITTER_ATLAS_TAIL_BASE = (MAX_SCENE_LIGHTS * uint(EMITTER_TRIANGLE_LIMIT)) / 2u;
+const uint MAX_EMITTER_TRIANGLES = 131072u; // Compactly allocated across all genuinely emitting Track 2 triangles.
+const int EMITTER_ATLAS_GRID = 512;
 
-// Binding 3, std430: dispatch at 0, atlas layout at 16, counters at 32.
-// Cells at 40, pending at 640, indices at 17024, lights at 33408,
-// shapes at 164480, triangle/atlas tail at 197248. Total 12,780,160 bytes.
+// NEE-AT screen-tile feedback tables (128x72 max tiles, adaptive power-of-2 tileShift keeps every 8x8 WG in 1 tile).
+const int NEE_TILE_GRID_X = 128;
+const int NEE_TILE_GRID_Y = 72;
+const uint NEE_TILE_COUNT = uint(NEE_TILE_GRID_X * NEE_TILE_GRID_Y); // 9,216
+const uint NEE_TILE_K = 16u;
+const uint NEE_TILE_SLOTS_TOTAL = NEE_TILE_COUNT * NEE_TILE_K; // 147,456 uvec2 entries per ping-pong buffer
+
+const uint EMITTER_CUBE = 0x80000000u;
+const uint EMITTER_MATERIAL_BIT = 0x40000000u;
+const uint EMITTER_INVALID_INDEX = 0xFFFFFFFFu;
+
+// Binding 3, std430 (7,939,504 B <= existing bufferObject.3 = 12,780,160 B).
+// buildGroups stays at byte 0 for indirect.prepare1_c / indirect.prepare1_d.
 layout(std430, binding = 3) coherent buffer LightListBuffer {
     uvec4 buildGroups;
     ivec4 atlasLayout;
     uint lightCount;
-    uint hasMaterialLight; // Nonzero if this frame registered a material-only cube emitter.
-    uvec2 cells[LIGHT_CELL_TOTAL];   // x = compact base, y = accepted count
-    uint pending[MAX_SCENE_LIGHTS]; // one cell/rank pair per candidate, zero if rejected
-    uint cellLights[MAX_SCENE_LIGHTS];
-    SceneLight lights[MAX_SCENE_LIGHTS];                // 4096 * 32B
-    uvec2 shapes[MAX_SCENE_LIGHTS];                     // Cube face mask, or triangle count and total area.
-    uvec4 tail[];                                       // Emitter triangles + summed-area atlas table.
+    uint hasMaterialLight; // Nonzero if this frame registered a material-only emitter.
+    uint triCount;         // Compact bump allocator for emitterTris[].
+    uint _pad0;
+    uvec4 cellMeta[LIGHT_CELL_TOTAL];       // x = compact base, y = count, z = floatBitsToUint(cellFlux), w = 0
+    uint pending[MAX_SCENE_LIGHTS];         // cell/rank ticket from prepare2, zero if rejected
+    uint lightToCompact[MAX_SCENE_LIGHTS];  // rawIdx -> compact slot (or EMITTER_INVALID_INDEX)
+    SceneLight lights[MAX_SCENE_LIGHTS];    // 4096 * 32B
+    uvec4 shapes[MAX_SCENE_LIGHTS];         // cube: (flags|faceMask, fluxBits, packedFaceWeights, avgEmitBits)
+                                            // tri:  (triCount, triStart, fluxBits, totalAreaBits)
+    vec4 compactLights[MAX_SCENE_LIGHTS];   // xyz = pos, w = uintBitsToFloat(packHalf2x16(flux, reach))
+    float compactCdf[MAX_SCENE_LIGHTS];     // cell-local inclusive flux prefix sum
+    uint compactRawIdx[MAX_SCENE_LIGHTS];   // compact slot -> rawIdx
+    uvec2 emitterTris[MAX_EMITTER_TRIANGLES]; // x = primIdx, y = floatBitsToUint(inclusiveFluxCdf)
+    uvec4 atlasSum[EMITTER_ATLAS_GRID * EMITTER_ATLAS_GRID];
+    uvec2 tiles[2u * NEE_TILE_SLOTS_TOTAL]; // ping-pong NEE-AT tile feedback: (worldVoxelKey, weight)
+    uint emitMacroMask[128];                // 64x64 coarse L1 bitmask over the 512x512 atlas grid (512 B)
 } lightList;
 
-void writeEmitterLight(uint index, vec3 position, float strength, vec3 color, float radius) {
-    lightList.lights[index].posAndPower = vec4(position, strength);
-    lightList.lights[index].colorAndMeta = vec4(color, radius);
+void writeEmitterLight(uint index, vec3 position, float reach, vec3 color, float flux) {
+    lightList.lights[index].posAndPower = vec4(position, reach);
+    lightList.lights[index].colorAndMeta = vec4(color, flux);
 }
 
-uvec2 emitterTriangleRead(uint index) {
-    uvec4 pair = lightList.tail[index >> 1u];
-    return (index & 1u) == 0u ? pair.xy : pair.zw;
-}
-
-void emitterTriangleWrite(uint index, uvec2 value) {
-    if ((index & 1u) == 0u) lightList.tail[index >> 1u].xy = value;
-    else                    lightList.tail[index >> 1u].zw = value;
+vec4 unpackCompactLight(vec4 packedLight, out float flux, out float reach) {
+    vec2 fr = unpackHalf2x16(floatBitsToUint(packedLight.w));
+    flux = max(fr.x, 0.0);
+    reach = fr.y;
+    return packedLight;
 }
 
 uint emitterCandidateCount() {
@@ -49,12 +66,47 @@ bool hasEmitterCandidates() {
     return lightList.lightCount != 0u;
 }
 
+uint neeActiveTileBuffer() {
+    return uint(frameCounter) & 1u;
+}
+
+int neeTileShift(ivec2 res) {
+    int sx = res.x > NEE_TILE_GRID_X * 32 ? 6 : (res.x > NEE_TILE_GRID_X * 16 ? 5 : 4);
+    int sy = res.y > NEE_TILE_GRID_Y * 32 ? 6 : (res.y > NEE_TILE_GRID_Y * 16 ? 5 : 4);
+    return max(sx, sy);
+}
+
+uint encodeWorldVoxelKey(ivec3 v) {
+    uvec3 wb = uvec3(cameraPositionInt + v) & uvec3(1023u, 511u, 1023u);
+    return 0x80000000u | wb.x | (wb.y << 10u) | (wb.z << 19u);
+}
+
+ivec3 decodeWorldVoxelKey(uint key) {
+    int dx = (int(key & 1023u) - cameraPositionInt.x) & 1023;
+    if (dx >= 512) dx -= 1024;
+    int dy = (int((key >> 10u) & 511u) - cameraPositionInt.y) & 511;
+    if (dy >= 256) dy -= 512;
+    int dz = (int((key >> 19u) & 1023u) - cameraPositionInt.z) & 1023;
+    if (dz >= 512) dz -= 1024;
+    return ivec3(dx, dy, dz);
+}
+
 void resetEmitterIndex(uint slot) {
     if (slot == 0u) {
         lightList.lightCount = 0u;
         lightList.hasMaterialLight = 0u;
+        lightList.triCount = 0u;
     }
-    if (slot < LIGHT_CELL_TOTAL) lightList.cells[slot] = uvec2(0u);
+    if (slot < LIGHT_CELL_TOTAL) lightList.cellMeta[slot] = uvec4(0u);
+    if (slot < NEE_TILE_SLOTS_TOTAL) {
+        lightList.tiles[neeActiveTileBuffer() * NEE_TILE_SLOTS_TOTAL + slot] = uvec2(0u);
+    }
+}
+
+void resetAllNeeTiles(uint slot) {
+    if (slot < 2u * NEE_TILE_SLOTS_TOTAL) {
+        lightList.tiles[slot] = uvec2(0u);
+    }
 }
 
 uint emitterCellId(ivec3 cell) {

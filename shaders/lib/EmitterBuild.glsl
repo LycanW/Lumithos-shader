@@ -3,12 +3,12 @@
 
 #include "/lib/Resources.glsl"
 
-void binLight(ivec3 voxel, uint head, uint idx, float strength, vec3 color) {
-    if (strength <= 1e-4 || maxOf(color) <= 0.0) return;
+void binLight(ivec3 voxel, uint head, uint idx, float reach, float flux) {
+    if (flux <= 1e-5 || reach <= 0.0) return;
     // Capture already deduplicated this voxel. Only its owning candidate
     // publishes a reference, and only after emission has been validated.
     uint id = emitterCellId(voxel / LIGHT_CELL_SIZE);
-    uint rank = atomicAdd(lightList.cells[id].y, 1u);
+    uint rank = atomicAdd(lightList.cellMeta[id].y, 1u);
     lightList.pending[idx] = emitterTicket(id, rank);
 
     uint address = voxelLinearIndex(voxel);

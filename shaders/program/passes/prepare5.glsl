@@ -35,17 +35,18 @@ void evalCameraDirectLight(uint idx, vec3 vPos, float strideWeight, inout vec3 d
     float share = localLightWindow(rawDist2, light.posAndPower.w);
     if (share <= 0.0) return;
 
-    uvec2 shape = lightList.shapes[idx];
-    if (shape.x == 0u) return;
+    uvec4 shape = lightList.shapes[idx];
+    if ((shape.x & 0x00FFFFFFu) == 0u) return;
     ivec3 voxel = ivec3(floor(light.posAndPower.xyz));
 
     if ((shape.x & EMITTER_CUBE) != 0u) {
-        uint faces = frontEmitterFaces(shape.x, vPos - vec3(voxel));
+        uint faces = frontEmitterFaces(shape.x & 63u, vPos - vec3(voxel));
         if (faces == 0u) return;
         float emitFaceCount = max(float(bitCount(shape.x & 63u)), 1.0);
-        vec3 faceEmission = (shape.y == 1u)
-            ? (light.colorAndMeta.rgb * (light.posAndPower.w * EMISSIVE_SCALE / emitFaceCount))
-            : (light.colorAndMeta.rgb * (light.posAndPower.w * EMISSIVE_SCALE));
+        float avgUnitEmit = uintBitsToFloat(shape.w);
+        vec3 faceEmission = ((shape.x & EMITTER_MATERIAL_BIT) != 0u)
+            ? (light.colorAndMeta.rgb * (EMISSIVE_SCALE / emitFaceCount))
+            : (light.colorAndMeta.rgb * (avgUnitEmit * EMISSIVE_SCALE));
         while (faces != 0u) {
             uint f = uint(findLSB(faces));
             faces &= faces - 1u;
@@ -144,14 +145,34 @@ void main() {
         // Deterministic direct illumination from nearby local emitters around the camera.
         if (hasEmitterCandidates()) {
             vec3 vPos = worldToVoxelPos(vec3(0.0));
-            EmitterNeighborhood list;
-            gatherEmitters(vPos, list);
-            if (list.total > 0u) {
-                uint nCand = min(list.total, 256u);
-                float stride = float(list.total) / float(nCand);
+            ivec3 cMin, cMax;
+            emitterCellBounds(vPos, vPos, cMin, cMax);
+            uint totalLights = 0u;
+            for (int z = cMin.z; z <= cMax.z; ++z)
+                for (int y = cMin.y; y <= cMax.y; ++y)
+                    for (int x = cMin.x; x <= cMax.x; ++x)
+                        totalLights += lightList.cellMeta[emitterCellId(ivec3(x, y, z))].y;
+            if (totalLights > 0u) {
+                uint nCand = min(totalLights, 256u);
+                float stride = float(totalLights) / float(nCand);
                 for (uint i = index; i < nCand; i += gl_WorkGroupSize.x) {
-                    uint target = min(uint(float(i) * stride), list.total - 1u);
-                    evalCameraDirectLight(emitterAt(list, target), vPos, stride, directAxis);
+                    uint rank = min(uint(float(i) * stride), totalLights - 1u);
+                    uint chosenRaw = EMITTER_INVALID_INDEX;
+                    for (int z = cMin.z; z <= cMax.z && chosenRaw == EMITTER_INVALID_INDEX; ++z) {
+                        for (int y = cMin.y; y <= cMax.y && chosenRaw == EMITTER_INVALID_INDEX; ++y) {
+                            for (int x = cMin.x; x <= cMax.x; ++x) {
+                                uvec4 meta = lightList.cellMeta[emitterCellId(ivec3(x, y, z))];
+                                if (rank < meta.y) {
+                                    chosenRaw = lightList.compactRawIdx[meta.x + rank];
+                                    break;
+                                }
+                                rank -= meta.y;
+                            }
+                        }
+                    }
+                    if (chosenRaw != EMITTER_INVALID_INDEX) {
+                        evalCameraDirectLight(chosenRaw, vPos, stride, directAxis);
+                    }
                 }
             }
         }

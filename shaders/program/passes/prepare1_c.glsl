@@ -20,7 +20,12 @@ void main() {
             vec4 sum = sumEmissiveAtlasRect(lo, hi);
             ivec2 size = hi - lo;
             vec4 moment = sum * (EMITTER_ATLAS_SCALE / float(size.x * size.y));
-            localSum += uvec4(min(ceil(moment), vec4(EMITTER_ATLAS_SCALE)));
+            uvec4 q = uvec4(min(ceil(moment), vec4(EMITTER_ATLAS_SCALE)));
+            localSum += q;
+            if (q.w != 0u) {
+                uint macroIdx = uint((row >> 3) * 64 + ((first + i) >> 3));
+                atomicOr(lightList.emitMacroMask[macroIdx >> 5u], 1u << (macroIdx & 31u));
+            }
         }
         rowSums[i] = localSum;
     }

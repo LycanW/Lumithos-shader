@@ -77,40 +77,17 @@ void main() {
     scFaceBasis(faceIdx, faceNormal, T, B);
     float cSize = scCellSize(lod);
     vec3 uNee3 = stbn3D(modCell, updateSeq, faceIdx + 12u);
-    // Count ordinary lights only on the first draw. Material lights use all
-    // four draws from the original distribution (including zero-valued draws).
-    const int materialSamples = 4;
-    int draws = lightList.hasMaterialLight != 0u ? materialSamples : 1;
-    vec3 ordinaryRad = vec3(0.0), ordinaryGuide = vec3(0.0);
-    vec3 materialSum = vec3(0.0), materialGuide = vec3(0.0);
     vec2 surfaceRandom = stbn3D(modCell, updateSeq, faceIdx + 18u).xy;
+    vec3 neeRad = vec3(0.0), neeGuide = vec3(0.0);
     if (hasEmitterCandidates()) {
-        for (int i = 0; i < draws; ++i) {
-            vec2 lightUV = uNee3.xy;
-            vec2 faceUV = surfaceRandom;
-            if (i > 0) {
-                lightUV = fract(lightUV + vec2(float(i) * 0.25, float((i * 3) % 4) * 0.25));
-                faceUV = fract(faceUV + float(i) * vec2(0.754877666, 0.569840296));
-            }
-            vec3 drawDir;
-            bool material;
-            vec3 draw = sampleDirectLightsNEE(rayOrig, surfaceNormal, 24, lightUV, faceUV, drawDir, material);
-            if (any(isnan(draw)) || any(isinf(draw))) continue;
-            draw = max(draw, vec3(0.0));
-            if (material) {
-                materialSum += draw;
-                materialGuide += drawDir * luma(draw);
-            } else if (i == 0) {
-                ordinaryRad = min(draw, vec3(16.0));
-                ordinaryGuide = drawDir * luma(ordinaryRad);
-            }
+        vec3 drawDir;
+        bool material;
+        vec3 draw = sampleDirectLightsNEE(rayOrig, surfaceNormal, 4, uNee3.xy, surfaceRandom, drawDir, material);
+        if (!any(isnan(draw)) && !any(isinf(draw))) {
+            neeRad = min(max(draw, vec3(0.0)), vec3(16.0));
+            neeGuide = drawDir * luma(neeRad);
         }
     }
-    vec3 rawMaterial = materialSum / float(materialSamples);
-    vec3 materialRad = min(rawMaterial, vec3(16.0));
-    materialGuide *= luma(materialRad) / max(luma(rawMaterial), 1e-8);
-    vec3 neeRad = ordinaryRad + materialRad;
-    vec3 neeGuide = ordinaryGuide + materialGuide / float(materialSamples);
 
     indRad /= float(bounceSamples);
     indGuide /= float(bounceSamples);

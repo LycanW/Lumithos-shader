@@ -40,6 +40,8 @@ void main() {
         imageStore(superOccImg, v, uvec4(0u));
     }
     resetEmitterIndex(slot);
+    resetAllNeeTiles(slot);
+    if (slot < 128u) lightList.emitMacroMask[slot] = 0u;
     resetSurface(slot);
 
     #ifdef ENTITY_REFLECTIONS_ENABLED

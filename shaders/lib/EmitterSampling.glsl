@@ -29,72 +29,94 @@ bool evaluateEmitterMaterial(EmitterSample point, ivec2 specSize, out vec3 albed
     return !(emission <= 0.0 || maxOf(albedo) <= 0.0);
 }
 
-EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 random) {
+EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2 random) {
     EmitterSample samplePoint;
     samplePoint.inverseAreaPdf = 0.0;
-    uvec2 shape = lightList.shapes[index];
-    if (shape.x == 0u) return samplePoint;
+    uvec4 shape = lightList.shapes[rawIdx];
+    uint countPart = shape.x & 0x00FFFFFFu;
+    if (countPart == 0u) return samplePoint;
     vec3 voxelOrigin = vec3(voxel);
     samplePoint.triangle = (shape.x & EMITTER_CUBE) == 0u;
 
     if (samplePoint.triangle) {
-        float area = uintBitsToFloat(shape.y);
-        float draw = random.x * area;
-        uint first = index * EMITTER_TRIANGLE_LIMIT;
+        uint start = shape.y;
+        float totalFlux = uintBitsToFloat(shape.z);
+        if (totalFlux <= 0.0) return samplePoint;
+        float draw = clamp(random.x, 0.0, 0.99999994) * totalFlux;
         uint lo = 0u;
-        uint hi = shape.x - 1u;
-        float lower = 0.0;
+        uint hi = countPart - 1u;
         while (lo < hi) {
             uint mid = (lo + hi) >> 1u;
-            float upper = uintBitsToFloat(emitterTriangleRead(first + mid).y);
-            if (draw < upper) {
-                hi = mid;
-            } else {
-                lo = mid + 1u;
-                lower = upper;
-            }
+            float upper = uintBitsToFloat(lightList.emitterTris[start + mid].y);
+            if (draw < upper) hi = mid;
+            else lo = mid + 1u;
         }
 
-        uvec2 entry = emitterTriangleRead(first + lo);
-        float triangleArea = uintBitsToFloat(entry.y) - lower;
-        if (triangleArea <= 0.0) return samplePoint;
+        float lower = (lo == 0u) ? 0.0 : uintBitsToFloat(lightList.emitterTris[start + lo - 1u].y);
+        uvec2 entry = lightList.emitterTris[start + lo];
+        float triFlux = max(uintBitsToFloat(entry.y) - lower, 0.0);
+        if (triFlux <= 0.0) return samplePoint;
+
         vec3 p0, e1, e2;
         vec2 uv0, uv1, uv2;
         uint nextIndex;
         ScenePrim prim = readScenePrimitive(entry.x);
         unpackScenePrim(prim, p0, e1, e2, uv0, uv1, uv2, samplePoint.tint,
                         samplePoint.blockEmission, samplePoint.translucent, nextIndex);
-        // Reuse the residual within the selected CDF interval as a uniform draw.
-        float root = sqrt(saturate((draw - lower) / triangleArea));
+        vec3 crossN = cross(e1, e2);
+        float crossLen = length(crossN);
+        float area = 0.5 * crossLen;
+        if (area <= 1e-7) return samplePoint;
+        // Reuse residual inside the selected flux CDF interval as uniform draw.
+        float u0 = clamp((draw - lower) / triFlux, 0.0, 1.0);
+        float root = sqrt(u0);
         float u = root * random.y;
         float v = root - u;
         vec3 local = p0 + e1 * u + e2 * v;
-        // A spanning triangle can be registered in multiple voxels. Each voxel samples
-        // its part of the triangle by rejecting points outside that voxel.
-        vec3 normal = normalize(cross(e1, e2));
+        vec3 normal = crossN / crossLen;
         if (!inEmitterCell(local, normal)) return samplePoint;
 
         samplePoint.position = voxelOrigin + local;
         samplePoint.normal = normal;
         samplePoint.uv = uv0 * (1.0 - root) + uv1 * u + uv2 * v;
-        samplePoint.inverseAreaPdf = area;
+        samplePoint.inverseAreaPdf = area * (totalFlux / triFlux);
     } else {
-        uint faces = frontEmitterFaces(shape.x, receiver - voxelOrigin);
-        int count = bitCount(faces);
-        if (count == 0) return samplePoint;
-        float faceDraw = random.x * float(count);
-        uint skip = min(uint(faceDraw), uint(count - 1));
-        for (uint i = 0u; i < skip; ++i) faces &= faces - 1u;
-
-        uint face = uint(findLSB(faces));
+        uint faces = frontEmitterFaces(shape.x & 63u, receiver - voxelOrigin);
+        if (faces == 0u) return samplePoint;
+        // Weight front-facing faces by quantized per-face flux stored in shape.z (6x5 bits).
+        uint packedW = shape.z;
+        float totalW = 0.0;
+        uint m = faces;
+        while (m != 0u) {
+            uint f = uint(findLSB(m));
+            m &= m - 1u;
+            totalW += float(max((packedW >> (5u * f)) & 31u, 1u));
+        }
+        float drawW = clamp(random.x, 0.0, 0.99999994) * totalW;
+        uint face = 0u;
+        float faceW = 1.0;
+        m = faces;
+        while (m != 0u) {
+            uint f = uint(findLSB(m));
+            m &= m - 1u;
+            float w = float(max((packedW >> (5u * f)) & 31u, 1u));
+            if (drawW < w || m == 0u) {
+                face = f;
+                faceW = w;
+                break;
+            }
+            drawW -= w;
+        }
+        float invFacePickPdf = totalW / faceW;
         vec3 normal = faceIndexToNormal(face);
         vec3 tangent, bitangent;
         faceBasis(face, tangent, bitangent);
-        float inverseFacePdf = 1.0;
-        vec2 faceST = vec2(fract(faceDraw), random.y);
+        float inverseTexPdf = 1.0;
+        vec2 faceST = vec2(clamp(drawW / faceW, 0.0, 0.99999994), random.y);
         SurfaceVoxel surface = readSurface(voxelLinearIndex(voxel));
-        if (shape.y == 1u)
-            faceST = sampleMaterialFace(surface.face[face], faceST, inverseFacePdf);
+        if ((shape.x & EMITTER_MATERIAL_BIT) != 0u) {
+            faceST = sampleMaterialFace(surface.face[face], faceST, inverseTexPdf);
+        }
         float u = faceST.x;
         float v = faceST.y;
         vec3 local = 0.5 + normal * 0.5 + tangent * (u - 0.5) + bitangent * (v - 0.5);
@@ -106,77 +128,28 @@ EmitterSample sampleEmitterSurface(uint index, ivec3 voxel, vec3 receiver, vec2 
         samplePoint.position = voxelOrigin + local;
         samplePoint.normal = normal;
         samplePoint.tint = unpackFaceTint(surface.tintAndSky, tinted);
-        samplePoint.inverseAreaPdf = float(count) * inverseFacePdf;
+        samplePoint.inverseAreaPdf = invFacePickPdf * inverseTexPdf;
     }
     return samplePoint;
 }
 
-// Score a small subset of the existing local light grid, then evaluate one
-// point on the selected emitter's geometry.
-vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 lightRandom, vec2 surfaceRandom,
-                           out vec3 outLightDir, out bool selectedMaterial) {
+// Evaluate one chosen emitter (compactIdx) with an already known sampling PDF (inverseLightPdf).
+// Returns unbiased direct radiance (before clamping); outRawLuma carries unoccluded-feedback magnitude.
+vec3 evaluateChosenEmitter(uint rawIdx, ivec3 voxel, vec3 vPos, vec3 normal, float inverseLightPdf,
+                           vec2 surfaceRandom, out vec3 outLightDir, out bool outMaterial, out float outContribLuma) {
     outLightDir = vec3(0.0, 1.0, 0.0);
-    selectedMaterial = false;
-    if (!hasEmitterCandidates()) return vec3(0.0);
+    outMaterial = false;
+    outContribLuma = 0.0;
+    vec4 lamp = lightList.lights[rawIdx].posAndPower;
+    vec3 deltaCenter = lamp.xyz - vPos;
+    float share = localLightWindow(dot(deltaCenter, deltaCenter), lamp.w);
+    if (share <= 0.0) return vec3(0.0);
 
-    vec3 vPos = worldToVoxelPos(worldPos);
-    EmitterNeighborhood list;
-    gatherEmitters(vPos, list);
-    uint localTotal = list.total;
-    if (localTotal == 0u) return vec3(0.0);
-
-    uint nCand = min(localTotal, uint(maxCandidates));
-    float stepF = float(localTotal) / float(nCand);
-    float startF = lightRandom.x * stepF;
-
-    float wSum = 0.0;
-    float selW = 0.0;
-    float selectedShare = 0.0;
-    uint selected = 0u;
-    float pick = lightRandom.y;
-    float extent = emitterHorizonExtent(normal);
-
-    for (uint i = 0u; i < nCand; ++i) {
-        uint target = uint(startF + float(i) * stepF) % localTotal;
-        uint idx = emitterAt(list, target);
-        SceneLight light = lightList.lights[idx];
-        vec3 delta = light.posAndPower.xyz - vPos;
-        float dist2 = dot(delta, delta);
-        float share = localLightWindow(dist2, light.posAndPower.w);
-        if (share <= 0.0) continue;
-
-        vec3 center = floor(light.posAndPower.xyz) + 0.5 - vPos;
-        float projected = dot(center, normal);
-        if (projected + extent <= 0.0) continue;
-        float cosine = saturate(max(dot(delta, normal), 0.25 * (projected + extent)) *
-                                inversesqrt(max(dist2, 1e-4)));
-        float w = luma(light.colorAndMeta.rgb) * (light.posAndPower.w * share * cosine / (dist2 + 0.35));
-        if (w <= 0.0) continue;
-
-        // A uniform draw remains uniform within the interval it selected.
-        // Remap it so the next reservoir decision can reuse the blue-noise draw.
-        float total = wSum + w;
-        float draw = pick * total;
-        if (draw < w) {
-            selected = idx;
-            selectedShare = share;
-            selW = w;
-            pick = draw / w;
-        } else {
-            pick = (draw - w) / wSum;
-        }
-        pick = min(pick, 0.99999994);
-        wSum = total;
-    }
-    if (selW <= 0.0) return vec3(0.0);
-
-    // Classify the RIS draw before geometry/visibility rejection: zero-valued
-    // material draws still count toward the material sub-estimator's PDF.
-    uvec2 selectedShape = lightList.shapes[selected];
-    selectedMaterial = (selectedShape.x & EMITTER_CUBE) != 0u && selectedShape.y == 1u;
-    ivec3 voxel = ivec3(floor(lightList.lights[selected].posAndPower.xyz));
-    EmitterSample point = sampleEmitterSurface(selected, voxel, vPos, surfaceRandom);
+    uvec4 shape = lightList.shapes[rawIdx];
+    outMaterial = (shape.x & EMITTER_MATERIAL_BIT) != 0u;
+    EmitterSample point = sampleEmitterSurface(rawIdx, voxel, vPos, surfaceRandom);
     if (point.inverseAreaPdf <= 0.0) return vec3(0.0);
+
     vec3 delta = point.position - vPos;
     float dist2 = dot(delta, delta);
     if (dist2 <= 1e-8) return vec3(0.0);
@@ -184,7 +157,6 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
     vec3 direction = delta / distanceToLight;
     float NoL = dot(normal, direction);
     float projected = dot(point.normal, -direction);
-    // The non-cube path intersection shades both sides of packed triangles.
     float emitterCosine = point.triangle ? abs(projected) : projected;
     if (min(NoL, emitterCosine) <= 0.0) return vec3(0.0);
 
@@ -196,10 +168,100 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
     if (maxOf(visibility) <= 1e-4) return vec3(0.0);
     outLightDir = direction;
 
-    float inversePdf = (stepF * wSum / selW) * point.inverseAreaPdf;
     float geometry = NoL * emitterCosine * INV_PI / dist2;
-    // Diffuse emitter hits integrate the complementary share of this range window.
-    return albedo * visibility * (emission * EMISSIVE_SCALE * geometry * inversePdf * selectedShare);
+    vec3 unscaled = albedo * visibility * (emission * EMISSIVE_SCALE * geometry * point.inverseAreaPdf * share);
+    outContribLuma = luma(unscaled);
+    return unscaled * inverseLightPdf;
+}
+
+// Flux-weighted spatial-cell RIS used by world-space consumers (prepare3 RC update).
+vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 lightRandom, vec2 surfaceRandom,
+                           out vec3 outLightDir, out bool selectedMaterial) {
+    outLightDir = vec3(0.0, 1.0, 0.0);
+    selectedMaterial = false;
+    if (!hasEmitterCandidates()) return vec3(0.0);
+
+    vec3 vPos = worldToVoxelPos(worldPos);
+    if (!inVoxelBounds(ivec3(floor(vPos)))) return vec3(0.0);
+    ivec3 cMin, cMax;
+    emitterCellBounds(vPos, vPos, cMin, cMax);
+
+    float totalCellW = 0.0;
+    for (int z = cMin.z; z <= cMax.z; ++z)
+        for (int y = cMin.y; y <= cMax.y; ++y)
+            for (int x = cMin.x; x <= cMax.x; ++x)
+                totalCellW += emitterCellWeight(emitterCellId(ivec3(x, y, z)), ivec3(x, y, z), vPos, vPos);
+    if (totalCellW <= 0.0) return vec3(0.0);
+
+    int nCand = max(min(maxCandidates, 8), 1);
+    float wSum = 0.0;
+    float selTarget = 0.0;
+    uint selectedRaw = EMITTER_INVALID_INDEX;
+    float pick = lightRandom.y;
+    float extent = emitterHorizonExtent(normal);
+
+    for (int i = 0; i < nCand; ++i) {
+        float uC = fract(lightRandom.x + float(i) / float(nCand));
+        float uL = fract(lightRandom.y * 0.754877666 + float(i) * 0.569840296);
+        float drawC = uC * totalCellW;
+        uint chosenCell = 0u;
+        float chosenCW = 0.0;
+        bool foundCell = false;
+        for (int z = cMin.z; z <= cMax.z && !foundCell; ++z) {
+            for (int y = cMin.y; y <= cMax.y && !foundCell; ++y) {
+                for (int x = cMin.x; x <= cMax.x; ++x) {
+                    uint id = emitterCellId(ivec3(x, y, z));
+                    float cw = emitterCellWeight(id, ivec3(x, y, z), vPos, vPos);
+                    if (cw <= 0.0) continue;
+                    if (drawC < cw) {
+                        chosenCell = id;
+                        chosenCW = cw;
+                        foundCell = true;
+                        break;
+                    }
+                    drawC -= cw;
+                }
+            }
+        }
+        if (!foundCell) continue;
+        float lightProb;
+        uint compactIdx = sampleLightInCell(chosenCell, uL, lightProb);
+        if (compactIdx == EMITTER_INVALID_INDEX || lightProb <= 0.0) continue;
+        float qPdf = (chosenCW / totalCellW) * lightProb;
+
+        float flux, reach;
+        vec4 compact = unpackCompactLight(lightList.compactLights[compactIdx], flux, reach);
+        vec3 delta = compact.xyz - vPos;
+        float dist2 = dot(delta, delta);
+        float share = localLightWindow(dist2, reach);
+        if (share <= 0.0 || flux <= 0.0) continue;
+        vec3 center = floor(compact.xyz) + 0.5 - vPos;
+        float projected = dot(center, normal);
+        if (projected + extent <= 0.0) continue;
+        float cosine = saturate(max(dot(delta, normal), 0.25 * (projected + extent)) * inversesqrt(max(dist2, 1e-4)));
+        float targetW = flux * share * cosine / (dist2 + 0.35);
+        float risW = targetW / max(qPdf, 1e-8);
+        if (risW <= 0.0) continue;
+
+        float nextSum = wSum + risW;
+        float draw = pick * nextSum;
+        if (draw < risW) {
+            selectedRaw = lightList.compactRawIdx[compactIdx];
+            selTarget = targetW;
+            pick = draw / risW;
+        } else {
+            pick = (draw - risW) / wSum;
+        }
+        pick = min(pick, 0.99999994);
+        wSum = nextSum;
+    }
+    if (selectedRaw == EMITTER_INVALID_INDEX || selTarget <= 0.0) return vec3(0.0);
+
+    float invRisPdf = wSum / (float(nCand) * selTarget);
+    ivec3 voxel = ivec3(floor(lightList.lights[selectedRaw].posAndPower.xyz));
+    float contribLuma;
+    return evaluateChosenEmitter(selectedRaw, voxel, vPos, normal, invRisPdf, surfaceRandom,
+                                 outLightDir, selectedMaterial, contribLuma);
 }
 
 vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates,

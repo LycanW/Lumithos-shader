@@ -1,6 +1,5 @@
-
-// Pass: Dedicated Lightweight 1-SPP Direct Light NEE (RIS + Stained-Glass Visibility Ray)
-// Separated from deferred.csh to eliminate GRF register spilling on Xe-HPG; early-outs in ~0.00ms when no lights!
+// Pass: NEE-AT Direct Local-Light Sampling (Screen-Tile Temporal Feedback + Flux-Weighted Spatial Grid MIS)
+// Shares both the 16-slot tile feedback CDF and the 27-cell spatial CDF in workgroup shared memory.
 #include "/lib/EmitterSampling.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -8,26 +7,280 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(rgba16f) uniform image2D colorimg3;
 
+const int NEE_MAX_CELLS = 27;
+const float NEE_FEEDBACK_ALPHA = 0.75;
+#ifndef NEE_AT_SAMPLES
+#define NEE_AT_SAMPLES 1
+#endif
+
+shared ivec3 sMinV, sMaxV;
+shared uint sHasValid;
+shared float sAnchorX, sAnchorY, sAnchorZ;
+shared ivec3 sCMin, sCMax;
+shared int sCellCount;
+shared uint sCellIds[NEE_MAX_CELLS];
+shared float sCellCdf[NEE_MAX_CELLS];
+shared float sCellTotal;
+
+shared uint sTileCompact[NEE_TILE_K];
+shared uint sTileKey[NEE_TILE_K];
+shared float sTileW[NEE_TILE_K];
+shared float sTileCdf[NEE_TILE_K];
+shared float sTileTotal;
+
+uint neeTileHash(uint key) {
+    uint h = (key ^ (key >> 16u)) * 0x45d9f3bu;
+    return (h ^ (h >> 16u)) & (NEE_TILE_K - 1u);
+}
+
+void recordTileFeedbackGlobal(uint tileBase, uint key, uint weight) {
+    if (key == 0u || weight == 0u) return;
+    uint h = neeTileHash(key);
+    for (uint probe = 0u; probe < 2u; ++probe) {
+        uint idx = tileBase + ((h + probe) & (NEE_TILE_K - 1u));
+        uint prev = atomicCompSwap(lightList.tiles[idx].x, 0u, key);
+        if (prev == 0u || prev == key) {
+            atomicAdd(lightList.tiles[idx].y, weight);
+            return;
+        }
+    }
+}
+
+float evalTilePdf(uint compactIdx) {
+    if (sTileTotal <= 0.0) return 0.0;
+    float w = 0.0;
+    for (uint k = 0u; k < NEE_TILE_K; ++k) {
+        if (sTileCompact[k] == compactIdx) w += sTileW[k];
+    }
+    return w / sTileTotal;
+}
+
+uint sampleTileLight(float u) {
+    float draw = clamp(u, 0.0, 0.99999994) * sTileTotal;
+    for (uint k = 0u; k < NEE_TILE_K; ++k) {
+        if (sTileW[k] > 0.0 && draw < sTileCdf[k]) return sTileCompact[k];
+    }
+    for (int k = int(NEE_TILE_K) - 1; k >= 0; --k) {
+        if (sTileW[k] > 0.0) return sTileCompact[k];
+    }
+    return EMITTER_INVALID_INDEX;
+}
+
+uint sampleWorkgroupGridLight(float uCell, float uLight, out float outGridPdf) {
+    outGridPdf = 0.0;
+    if (sCellTotal <= 0.0 || sCellCount <= 0) return EMITTER_INVALID_INDEX;
+    float draw = clamp(uCell, 0.0, 0.99999994) * sCellTotal;
+    int chosen = sCellCount - 1;
+    for (int i = 0; i < sCellCount; ++i) {
+        if (draw < sCellCdf[i]) {
+            chosen = i;
+            break;
+        }
+    }
+    float lower = (chosen == 0) ? 0.0 : sCellCdf[chosen - 1];
+    float cellW = max(sCellCdf[chosen] - lower, 0.0);
+    float lightProb;
+    uint compactIdx = sampleLightInCell(sCellIds[chosen], uLight, lightProb);
+    if (compactIdx == EMITTER_INVALID_INDEX || lightProb <= 0.0 || cellW <= 0.0) return EMITTER_INVALID_INDEX;
+    outGridPdf = (cellW / sCellTotal) * lightProb;
+    return compactIdx;
+}
+
 void main() {
     if (!hasEmitterCandidates()) return;
 
+    uint lane = gl_LocalInvocationIndex;
     ivec2 bnPx = ivec2(gl_GlobalInvocationID.xy);
     ivec2 px = diffusePixel(bnPx);
     ivec2 res = ivec2(screenSize());
-    if (any(greaterThanEqual(px, res))) return;
-    int bnSeq = diffuseNoiseIndex();
-    vec3 viewPos, worldPos, geoNormal, shadeNormal;
-    if (!loadDiffuseReceiver(px, viewPos, worldPos, geoNormal, shadeNormal)) return;
-    if (rasterDiffuseWeights(worldPos).y >= 1.0) return;
-    vec3 rayOrig = diffuseRayOrigin(viewPos, worldPos, geoNormal);
+    bool isValid = all(lessThan(px, res));
 
-    vec3 neeDir = vec3(0.0, 1.0, 0.0);
-    vec2 lightRandom = sampleBlueNoiseRG(bnPx + ivec2(0, 64), bnSeq);
-    // Use a separate blue-noise sequence for the point on the chosen emitter.
-    vec2 surfaceRandom = sampleBlueNoiseRG(bnPx + ivec2(47, 29), bnSeq + 137);
-    vec3 neeRad = sampleDirectLightsNEE(rayOrig, shadeNormal, 16, lightRandom, surfaceRandom, neeDir);
-    if (any(isnan(neeRad)) || any(isinf(neeRad)) || maxOf(neeRad) <= 1e-5) return;
+    vec3 viewPos = vec3(0.0);
+    vec3 worldPos = vec3(0.0);
+    vec3 geoNormal = vec3(0.0, 1.0, 0.0);
+    vec3 shadeNormal = vec3(0.0, 1.0, 0.0);
+    vec3 vPos = vec3(0.0);
+    if (isValid) {
+        isValid = loadDiffuseReceiver(px, viewPos, worldPos, geoNormal, shadeNormal)
+               && rasterDiffuseWeights(worldPos).y < 1.0;
+        if (isValid) {
+            vPos = worldToVoxelPos(diffuseRayOrigin(viewPos, worldPos, geoNormal));
+            isValid = inVoxelBounds(ivec3(floor(vPos)));
+        }
+    }
 
-    vec4 prev = imageLoad(colorimg3, px);
-    imageStore(colorimg3, px, vec4(min(prev.rgb + min(neeRad, vec3(16.0)), vec3(24.0)), prev.a));
+    if (lane == 0u) {
+        sMinV = ivec3(1000000);
+        sMaxV = ivec3(-1000000);
+        sHasValid = 0u;
+        sCellCount = 0;
+        sCellTotal = 0.0;
+        sTileTotal = 0.0;
+    }
+    barrier();
+
+    if (isValid) {
+        ivec3 lo = ivec3(floor(vPos));
+        ivec3 hi = lo + 1;
+        atomicMin(sMinV.x, lo.x); atomicMin(sMinV.y, lo.y); atomicMin(sMinV.z, lo.z);
+        atomicMax(sMaxV.x, hi.x); atomicMax(sMaxV.y, hi.y); atomicMax(sMaxV.z, hi.z);
+        if (atomicExchange(sHasValid, 1u) == 0u) {
+            sAnchorX = worldPos.x;
+            sAnchorY = worldPos.y;
+            sAnchorZ = worldPos.z;
+        }
+    }
+    barrier();
+    if (sHasValid == 0u) return;
+
+    int shift = neeTileShift(res);
+    int mask = (1 << shift) - 1;
+    // Exact workgroup origin in full-res pixels (independent of per-frame Bayer/checkerboard jitter).
+    ivec2 wgStepPx = ivec2(DIFFUSE_MODE == 2 ? 8 : 16, DIFFUSE_MODE == 0 ? 16 : 8);
+    ivec2 wgOriginPx = ivec2(gl_WorkGroupID.xy) * wgStepPx;
+    ivec2 maxTile = ivec2(NEE_TILE_GRID_X - 1, NEE_TILE_GRID_Y - 1);
+    ivec2 currTile = clamp(wgOriginPx >> shift, ivec2(0), maxTile);
+    bool isSeedWg = all(equal(wgOriginPx & ivec2(mask), ivec2(0)));
+
+    ivec2 prevTile = currTile;
+    if (frameCounter > 0) {
+        vec3 anchor = vec3(sAnchorX, sAnchorY, sAnchorZ);
+        vec3 prevWorld = anchor + vec3(cameraPositionInt - previousCameraPositionInt)
+                                + (cameraPositionFract - previousCameraPositionFract);
+        vec4 prevClip = gbufferPreviousProjection * (gbufferPreviousModelView * vec4(prevWorld, 1.0));
+        if (prevClip.w > 1e-4) {
+            vec2 prevUV = prevClip.xy / prevClip.w * 0.5 + 0.5;
+            if (all(greaterThanEqual(prevUV, vec2(0.0))) && all(lessThan(prevUV, vec2(1.0)))) {
+                prevTile = clamp(ivec2(prevUV * vec2(res)) >> shift, ivec2(0), maxTile);
+            }
+        }
+    }
+
+    uint currBuf = neeActiveTileBuffer();
+    uint prevBuf = currBuf ^ 1u;
+    uint currBase = currBuf * NEE_TILE_SLOTS_TOTAL + uint(currTile.x + currTile.y * NEE_TILE_GRID_X) * NEE_TILE_K;
+    uint prevBase = prevBuf * NEE_TILE_SLOTS_TOTAL + uint(prevTile.x + prevTile.y * NEE_TILE_GRID_X) * NEE_TILE_K;
+
+    if (lane < NEE_TILE_K) {
+        uvec2 slotVal = lightList.tiles[prevBase + lane];
+        uint compactIdx = EMITTER_INVALID_INDEX;
+        float wf = 0.0;
+        if (slotVal.x != 0u && slotVal.y > 0u) {
+            ivec3 lv = decodeWorldVoxelKey(slotVal.x);
+            uint rawIdx;
+            if (inVoxelBounds(lv) && findEmitter(lv, rawIdx)) {
+                uint cIdx = lightList.lightToCompact[rawIdx];
+                if (cIdx != EMITTER_INVALID_INDEX) {
+                    compactIdx = cIdx;
+                    wf = float(slotVal.y);
+                    // Decay live entries once per tile into the current frame's feedback buffer.
+                    if (isSeedWg) {
+                        uint decayed = (slotVal.y * 3u) >> 2u;
+                        if (decayed > 0u) recordTileFeedbackGlobal(currBase, slotVal.x, decayed);
+                    }
+                }
+            }
+        }
+        sTileCompact[lane] = compactIdx;
+        sTileKey[lane] = slotVal.x;
+        sTileW[lane] = wf;
+    }
+
+    if (lane == 0u) {
+        ivec3 cMin, cMax;
+        emitterCellBounds(vec3(sMinV), vec3(sMaxV), cMin, cMax);
+        sCMin = cMin;
+        sCMax = cMax;
+        int n = 0;
+        float sumCW = 0.0;
+        vec3 pMinF = vec3(sMinV);
+        vec3 pMaxF = vec3(sMaxV);
+        for (int z = cMin.z; z <= cMax.z; ++z) {
+            for (int y = cMin.y; y <= cMax.y; ++y) {
+                for (int x = cMin.x; x <= cMax.x; ++x) {
+                    if (n >= NEE_MAX_CELLS) break;
+                    uint id = emitterCellId(ivec3(x, y, z));
+                    float cw = emitterCellWeight(id, ivec3(x, y, z), pMinF, pMaxF);
+                    if (cw <= 0.0) continue;
+                    sumCW += cw;
+                    sCellIds[n] = id;
+                    sCellCdf[n] = sumCW;
+                    n++;
+                }
+            }
+        }
+        sCellCount = n;
+        sCellTotal = sumCW;
+    }
+    barrier();
+
+    if (lane == 0u) {
+        float sumTW = 0.0;
+        for (uint k = 0u; k < NEE_TILE_K; ++k) {
+            sumTW += sTileW[k];
+            sTileCdf[k] = sumTW;
+        }
+        sTileTotal = sumTW;
+    }
+    barrier();
+
+    if (sCellTotal <= 0.0) return;
+
+    if (isValid) {
+        int bnSeq = diffuseNoiseIndex();
+        vec3 pMinF = vec3(sMinV);
+        vec3 pMaxF = vec3(sMaxV);
+        float alpha = (sTileTotal > 0.0) ? NEE_FEEDBACK_ALPHA : 0.0;
+        vec3 totalRad = vec3(0.0);
+
+        for (int s = 0; s < NEE_AT_SAMPLES; ++s) {
+            vec2 uPick = sampleBlueNoiseRG(bnPx + ivec2(s * 31, 64 + s * 17), bnSeq + s * 53);
+            vec2 uSurf = sampleBlueNoiseRG(bnPx + ivec2(47 + s * 23, 29 + s * 41), bnSeq + 137 + s * 71);
+            bool fromTile = (alpha > 0.0) && (uPick.x < alpha);
+            float uRemapped = fromTile ? (uPick.x / alpha) : ((uPick.x - alpha) / max(1.0 - alpha, 1e-6));
+
+            uint compactIdx;
+            float pGrid = 0.0;
+            if (fromTile) {
+                compactIdx = sampleTileLight(uRemapped);
+            } else {
+                compactIdx = sampleWorkgroupGridLight(uRemapped, uPick.y, pGrid);
+            }
+            if (compactIdx == EMITTER_INVALID_INDEX) continue;
+
+            float cFlux, cReach;
+            vec4 cPack = unpackCompactLight(lightList.compactLights[compactIdx], cFlux, cReach);
+            vec3 cDelta = cPack.xyz - vPos;
+            if (cFlux <= 0.0 || localLightWindow(dot(cDelta, cDelta), cReach) <= 0.0) continue;
+            if (dot(floor(cPack.xyz) + 0.5 - vPos, shadeNormal) + emitterHorizonExtent(shadeNormal) <= 0.0) continue;
+
+            if (fromTile) {
+                ivec3 lightCell = ivec3(floor(cPack.xyz)) / LIGHT_CELL_SIZE;
+                pGrid = pdfLightInCell(compactIdx, lightCell, sCMin, sCMax, pMinF, pMaxF, sCellTotal);
+            }
+            float pTile = (alpha > 0.0) ? evalTilePdf(compactIdx) : 0.0;
+            float pCombined = alpha * pTile + (1.0 - alpha) * pGrid;
+            if (pCombined <= 1e-8) continue;
+
+            uint rawIdx = lightList.compactRawIdx[compactIdx];
+            ivec3 voxel = ivec3(floor(cPack.xyz));
+            vec3 neeDir;
+            bool isMat;
+            float contribLuma;
+            vec3 sampleRad = evaluateChosenEmitter(rawIdx, voxel, vPos, shadeNormal, 1.0 / pCombined,
+                                                   uSurf, neeDir, isMat, contribLuma);
+            if (any(isnan(sampleRad)) || any(isinf(sampleRad)) || maxOf(sampleRad) <= 1e-5) continue;
+            totalRad += sampleRad;
+            if (contribLuma > 1e-4 && ((int(lane) & 15) == (frameCounter & 15))) {
+                uint fw = clamp(uint(min(contribLuma, 8.0) * 4096.0 + 1.0), 1u, 65535u);
+                recordTileFeedbackGlobal(currBase, encodeWorldVoxelKey(voxel), fw);
+            }
+        }
+
+        totalRad *= (1.0 / float(NEE_AT_SAMPLES));
+        if (maxOf(totalRad) > 1e-5) {
+            vec4 prev = imageLoad(colorimg3, px);
+            imageStore(colorimg3, px, vec4(min(prev.rgb + min(totalRad, vec3(16.0)), vec3(24.0)), prev.a));
+        }
+    }
 }

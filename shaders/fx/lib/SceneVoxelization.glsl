@@ -228,7 +228,11 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 if (!isWater) {
                     writeTintAndSky(slot, avgColor, avgSky, isTinted, emissive4);
                     #ifdef VOXEL_EMITTER_LIST
-                    if (emissive4 > 0u) registerEmissiveVoxel(slot, c);
+                    bool emits = emissive4 > 0u;
+                    #ifndef SHADOW_ENTITY_PROGRAM
+                        emits = emits || triAtlasMacroMayEmit(vTexCoord[0], vTexCoord[1], vTexCoord[2], ivec2(textureSize(gtexture, 0)));
+                    #endif
+                    if (emits) registerEmissiveVoxel(slot, c);
                     #endif
                 }
 

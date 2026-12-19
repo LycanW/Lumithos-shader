@@ -5,10 +5,9 @@
 
 // A shared summed-area table over the block atlas. One material distribution
 // serves every voxel that uses the same sprite (including rotated faces).
-const int EMITTER_ATLAS_GRID = 512;
 const float EMITTER_ATLAS_SCALE = 16383.0;
 
-#define EMITTER_ATLAS_SUM(i) lightList.tail[EMITTER_ATLAS_TAIL_BASE + uint(i)]
+#define EMITTER_ATLAS_SUM(i) lightList.atlasSum[uint(i)]
 
 float lightTexelEmission(vec2 uv, ivec2 specSize, float blockEmit, vec3 albedo, out bool authored) {
     vec2 ga = fetchSceneSpecular(uv, specSize).ga;
@@ -57,6 +56,34 @@ uvec4 cubeAtlasSum(uint desc, ivec2 atlasPixels, out ivec2 lo, out ivec2 hi,
 bool cubeAtlasMayEmit(uint desc, ivec2 atlasPixels) {
     ivec2 lo, hi, start, end;
     return cubeAtlasSum(desc, atlasPixels, lo, hi, start, end).w != 0u;
+}
+
+bool triAtlasMacroMayEmit(vec2 uv0, vec2 uv1, vec2 uv2, ivec2 atlasPixels) {
+    if (any(notEqual(atlasPixels, lightList.atlasLayout.xy))) return false;
+    vec2 loF = min(uv0, min(uv1, uv2)) * vec2(atlasPixels) + 0.001;
+    vec2 hiF = max(uv0, max(uv1, uv2)) * vec2(atlasPixels) - 0.001;
+    ivec2 lo = clamp(ivec2(floor(loF)), ivec2(0), atlasPixels - 1);
+    ivec2 hi = clamp(ivec2(ceil(hiF)), lo + 1, atlasPixels);
+    ivec2 cell = lightList.atlasLayout.zw;
+    ivec2 mLo = (lo / cell) >> 3;
+    ivec2 mHi = ((hi + cell - 1) / cell - 1) >> 3;
+    for (int my = mLo.y; my <= mHi.y; ++my) {
+        for (int mx = mLo.x; mx <= mHi.x; ++mx) {
+            uint macroIdx = uint(my * 64 + mx);
+            if ((lightList.emitMacroMask[macroIdx >> 5u] & (1u << (macroIdx & 31u))) != 0u) return true;
+        }
+    }
+    return false;
+}
+
+bool triAtlasMayEmit(vec2 uv0, vec2 uv1, vec2 uv2, ivec2 atlasPixels) {
+    if (!triAtlasMacroMayEmit(uv0, uv1, uv2, atlasPixels)) return false;
+    vec2 loF = min(uv0, min(uv1, uv2)) * vec2(atlasPixels) + 0.001;
+    vec2 hiF = max(uv0, max(uv1, uv2)) * vec2(atlasPixels) - 0.001;
+    ivec2 lo = clamp(ivec2(floor(loF)), ivec2(0), atlasPixels - 1);
+    ivec2 hi = clamp(ivec2(ceil(hiF)), lo + 1, atlasPixels);
+    ivec2 cell = lightList.atlasLayout.zw;
+    return emitterAtlasRect(lo / cell, (hi + cell - 1) / cell).w != 0u;
 }
 
 // Use the exact half-open pixel rectangle before any normalization or quantization.

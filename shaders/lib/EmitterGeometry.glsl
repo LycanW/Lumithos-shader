@@ -3,7 +3,6 @@
 
 #include "/fx/lib/SceneGeo.glsl"
 
-const uint EMITTER_CUBE = 0x80000000u;
 const float EMITTER_CELL_EPSILON = 1e-4;
 
 bool beyondEmitterRange(float distance) {

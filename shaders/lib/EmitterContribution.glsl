@@ -6,8 +6,8 @@
 #include "/fx/lib/VoxelTraceHit.glsl"
 
 // Direct samples and indirect emitter hits share the same distance and coverage window.
-float localLightWindow(float dist2, float strength) {
-    float reach = clamp(strength * LOCAL_LIGHT_MAX_REACH, 4.0, LOCAL_LIGHT_MAX_REACH);
+float localLightWindow(float dist2, float reach) {
+    if (reach <= 0.0) return 0.0;
     float r2 = dist2 / (reach * reach);
     float window = max(1.0 - r2 * r2, 0.0);
     return window * window;
@@ -17,8 +17,8 @@ float emitterHorizonExtent(vec3 normal) {
     return 0.5 * dot(abs(normal), vec3(1.0));
 }
 
-float sampledEmitterShare(ivec3 voxel, vec3 receiver, vec3 normal, out uvec2 shape) {
-    shape = uvec2(0u);
+float sampledEmitterShare(ivec3 voxel, vec3 receiver, vec3 normal, out uvec4 shape) {
+    shape = uvec4(0u);
     if (!inVoxelBounds(voxel) || !inVoxelBounds(ivec3(floor(receiver)))) return 0.0;
     if (dot(vec3(voxel) + 0.5 - receiver, normal) + emitterHorizonExtent(normal) <= 0.0) return 0.0;
 
@@ -26,9 +26,9 @@ float sampledEmitterShare(ivec3 voxel, vec3 receiver, vec3 normal, out uvec2 sha
     if (!findEmitter(voxel, index)) return 0.0;
     shape = lightList.shapes[index];
     if ((shape.x & EMITTER_CUBE) != 0u) {
-        shape.x = EMITTER_CUBE | frontEmitterFaces(shape.x, receiver - vec3(voxel));
+        shape.x = (shape.x & ~63u) | frontEmitterFaces(shape.x & 63u, receiver - vec3(voxel));
     }
-    if ((shape.x & ~EMITTER_CUBE) == 0u) return 0.0;
+    if ((shape.x & 0x00FFFFFFu) == 0u) return 0.0;
 
     vec4 lamp = lightList.lights[index].posAndPower;
     vec3 delta = lamp.xyz - receiver;
@@ -36,7 +36,7 @@ float sampledEmitterShare(ivec3 voxel, vec3 receiver, vec3 normal, out uvec2 sha
 }
 
 bool directLightCovers(ivec3 voxel, vec3 receiver, vec3 normal) {
-    uvec2 shape;
+    uvec4 shape;
     return sampledEmitterShare(voxel, worldToVoxelPos(receiver), normal, shape) > 0.0;
 }
 
@@ -65,13 +65,13 @@ vec3 indirectHitEmission(TraceHit hit, vec3 receiver, vec3 normal) {
     float emission = coveredHitEmission(hit, receiver);
     if (emission <= 0.0) return vec3(0.0);
 
-    if (hit.blockEmission > 0.0 || (!hit.fromTrack2 && hit.pbrEmission > 0.0)) {
-        uvec2 shape;
+    // Both Track 1 and Track 2 pure-material emitters now enter the unified light table.
+    if (hit.blockEmission > 0.0 || hit.pbrEmission > 0.0) {
+        uvec4 shape;
         float share = sampledEmitterShare(hit.voxel, worldToVoxelPos(receiver), normal, shape);
         if (share > 0.0) {
             bool cube = (shape.x & EMITTER_CUBE) != 0u;
             if (hit.fromTrack2 && !cube) {
-                // The light table covers the primitive prefix searched by diffuse rays.
                 vec3 local = worldToVoxelPos(hit.worldPos) - vec3(hit.voxel);
                 if (inEmitterCell(local, hit.normal)) emission *= 1.0 - share;
             } else if (!hit.fromTrack2 && cube && (shape.x & (1u << normalToFaceIndex(hit.normal))) != 0u) {
