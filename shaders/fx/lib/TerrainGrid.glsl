@@ -41,11 +41,6 @@ const int fogBoundsRecord = (fogHeightWord + fogCellCount) / 4;
 #define FOG_BOTTOM lumiFrame.terrainRecords[fogBoundsRecord].x
 #define FOG_TOP    lumiFrame.terrainRecords[fogBoundsRecord].y
 
-// The first two rows of the camera image are reserved for metering and the histogram.
-// Fog texels store camera-relative ground height, thickness, extinction and valid weight.
-const ivec2 fogLayerOrigin = ivec2(0, 2);
-const ivec2 fogAtlasSize = fogLayerOrigin + ivec2(fogGridSide);
-
 vec2 fogGridPosition(vec2 relativeXZ) {
     return (vec2(cameraPositionInt.xz & 7) + cameraPositionFract.xz + relativeXZ) * 0.125 + 32.0;
 }

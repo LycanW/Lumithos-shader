@@ -18,7 +18,7 @@ struct WaterMedium {
 };
 
 WaterMedium waterMedium(vec3 biomeSrgb, float skyAccess) {
-    vec3 ambient = texelFetch(handSkyIrradianceTex, ivec2(2, 1), 0).rgb * skyAccess;
+    vec3 ambient = frameIrradiance(2, 1).rgb * skyAccess;
     return WaterMedium(waterExtinction(biomeSrgb), ambient, getDirectLightColor(), getShadowLightDir(), skyAccess);
 }
 
@@ -29,7 +29,7 @@ WaterMedium cameraWaterMedium() {
     #ifdef DIFFUSE_PATH_TRACING
         // The camera already has a visibility-traced sky hemisphere. A roof
         // should also remove that incident light from the surrounding water.
-        medium.ambient = texelFetch(handSkyIrradianceTex, ivec2(2, 0), 0).rgb;
+        medium.ambient = frameIrradiance(2, 0).rgb;
     #endif
     return medium;
 }
@@ -54,12 +54,7 @@ float sampleWaterSurfaceY(vec2 xz, float posY, out float surfaceY) {
     ivec2 c = ivec2(floor(column));
     vec2 f = fract(column);
     vec4 w = bilinearWeights(f);
-    vec4 h = vec4(
-        waterColumnHeight(c),
-        waterColumnHeight(c + ivec2(1, 0)),
-        waterColumnHeight(c + ivec2(0, 1)),
-        waterColumnHeight(c + ivec2(1, 1))
-    );
+    vec4 h = waterHeightQuad(c);
     vec4 valid = step(vec4(noWaterHeight + 1.0), h) * step(vec4(posY - 0.15), h);
     float mask = dot(w, valid);
     surfaceY = mask > 1e-4 ? dot(w * valid, h) / mask : noWaterHeight;

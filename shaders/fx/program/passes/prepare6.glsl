@@ -7,6 +7,8 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(48, 48, 1);
 
 #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
+#define WRITE_FRAME_ATLAS
+#include "/fx/lib/FrameAtlas.glsl"
 void depositWaterFlux(ivec2 cell, int layer, float weight) {
     if (all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, ivec2(160))))
         atomicAdd(WATER_FLUX(cell, layer), int(round(weight * (0.25 * waterFluxUnit))));
@@ -17,6 +19,9 @@ void main() {
     #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
         ivec2 sampleID = ivec2(gl_GlobalInvocationID.xy);
         float top = waterColumnHeight(sampleID / 6);
+        // Publish each column once, including dry cells, before any early exit.
+        if (all(equal(sampleID % 6, ivec2(0))))
+            imageStore(exposureImg, waterHeightOrigin + sampleID / 6, vec4(top));
         vec3 lightDir = getShadowLightDir();
         if (top == noWaterHeight || lightDir.y <= 0.0) return;
         // Four equal-flux rays per receiver texel on a world-locked lattice.

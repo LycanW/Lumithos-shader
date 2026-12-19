@@ -25,17 +25,17 @@ float waterColumnHeight(ivec2 cell) {
 }
 
 #ifndef WRITE_WATER_BEAMS
-float waterInterfaceWeight(ivec2 cell, float top) {
-    return 1.0 - smoothstep(0.45, 1.5, abs(waterColumnHeight(cell) - top));
+#include "/fx/lib/FrameAtlas.glsl"
+vec4 waterHeightQuad(ivec2 c) {
+    vec2 uv = vec2(waterHeightOrigin + c + 1) / vec2(frameAtlasSize);
+    // Gather returns 01, 11, 10, 00. Mask neighbours outside the height tile.
+    vec4 h = textureGather(exposureTex, uv, 0).wzxy;
+    ivec4 x = c.x + ivec4(0, 1, 0, 1);
+    ivec4 y = c.y + ivec4(0, 0, 1, 1);
+    return mix(vec4(noWaterHeight), h, lessThan(uvec4(x | y), uvec4(64)));
 }
 
-float waterFluxSlice(ivec2 cell, vec2 f, int layer) {
-    int a = WATER_FLUX(cell, layer);
-    int b = WATER_FLUX(cell + ivec2(1, 0), layer);
-    int c = WATER_FLUX(cell + ivec2(0, 1), layer);
-    int d = WATER_FLUX(cell + 1, layer);
-    return mix(mix(float(a), float(b), f.x), mix(float(c), float(d), f.x), f.y) / waterFluxUnit;
-}
+uniform sampler3D waterFluxTex;
 
 // Coordinates follow the mean refracted ray. Only the deviation caused by
 // waves shifts between slices, so oblique shafts do not break up into plates.
@@ -51,14 +51,11 @@ float waterBeamGain(vec3 pos, vec3 toLightInWater, float depth, out float covera
     ivec2 c = ivec2(floor(column));
     vec2 w = fract(column);
     float top = pos.y + depth;
-    coverage *= mix(mix(waterInterfaceWeight(c, top), waterInterfaceWeight(c + ivec2(1, 0), top), w.x),
-                    mix(waterInterfaceWeight(c + ivec2(0, 1), top), waterInterfaceWeight(c + 1, top), w.x), w.y);
+    vec4 heightWeights = 1.0 - smoothstep(vec4(0.15), vec4(0.45), abs(waterHeightQuad(c) - top));
+    coverage *= mix(mix(heightWeights.x, heightWeights.y, w.x), mix(heightWeights.z, heightWeights.w, w.x), w.y);
     if (coverage <= 0.0) return 1.0;
     float layer = sqrt(max(depth, 0.0) / 0.375);
-    int lo = min(int(layer), waterFluxLayers - 2);
-    ivec2 cell = ivec2(floor(q));
-    vec2 f = fract(q);
-    return mix(waterFluxSlice(cell, f, lo), waterFluxSlice(cell, f, lo + 1), layer - float(lo));
+    return textureLod(waterFluxTex, (vec3(q, layer) + 0.5) / vec3(160.0, 160.0, float(waterFluxLayers)), 0.0).r;
 }
 #endif
 #endif

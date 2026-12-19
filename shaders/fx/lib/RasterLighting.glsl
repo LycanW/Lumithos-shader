@@ -4,14 +4,14 @@
 #include "/fx/lib/DistantDepth.glsl"
 #include "/fx/lib/GBufferEncoding.glsl"
 
-uniform sampler2D handSkyIrradianceTex;
+#include "/fx/lib/FrameAtlas.glsl"
 
 vec4 handSkyForNormal(vec3 normal, int row) {
     vec3 weight = normal * normal;
     ivec3 face = ivec3(0, 2, 4) + ivec3(lessThan(normal, vec3(0.0)));
-    return weight.x * texelFetch(handSkyIrradianceTex, ivec2(face.x, row), 0)
-         + weight.y * texelFetch(handSkyIrradianceTex, ivec2(face.y, row), 0)
-         + weight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, row), 0);
+    return weight.x * frameIrradiance(face.x, row)
+         + weight.y * frameIrradiance(face.y, row)
+         + weight.z * frameIrradiance(face.z, row);
 }
 
 vec3 diffuseSkyForNormal(vec3 normal, int row) {
@@ -146,7 +146,7 @@ vec3 rasterSkyLighting(vec3 normal, float skyLight) {
         // Open-sky samples cover only the upper hemisphere. Approximate a
         // neutral diffuse ground return for undersides and the lower half of
         // vertical faces. A sealed room still receives no exterior light.
-        vec3 upSky = texelFetch(handSkyIrradianceTex, ivec2(2, 1), 0).rgb;
+        vec3 upSky = frameIrradiance(2, 1).rgb;
         sky += upSky * (0.18 * 0.5 * (1.0 - normal.y));
         sky *= smoothstep(0.0, 1.0, skyLight);
     #endif

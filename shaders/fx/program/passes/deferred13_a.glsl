@@ -4,7 +4,8 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(8, 8, 1);
 
 #ifdef LUMI_FOG_TERRAIN_GRID
-layout(rgba32f) uniform writeonly image2D exposureImg;
+#define WRITE_FRAME_ATLAS
+#include "/fx/lib/FrameAtlas.glsl"
 
 int groundAt(ivec2 cell) {
     if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(fogGridSide)))) return fogMissing;

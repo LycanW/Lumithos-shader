@@ -8,7 +8,8 @@ layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
 
 uniform ivec2 eyeBrightness;
-layout(rgba16f) uniform writeonly image2D handSkyIrradianceImg;
+#define WRITE_FRAME_ATLAS
+#include "/fx/lib/FrameAtlas.glsl"
 
 shared vec3 skyDirections[64];
 shared vec3 openSky[64];
@@ -203,8 +204,8 @@ void main() {
     }
 
     if (index < 6u) {
-        imageStore(handSkyIrradianceImg, ivec2(index, 0), vec4(skyIrr, skyVis));
-        imageStore(handSkyIrradianceImg, ivec2(index, 1), vec4(openIrr, 1.0));
-        imageStore(handSkyIrradianceImg, ivec2(index, 2), vec4(handIrr, 1.0));
+        imageStore(exposureImg, irradianceCoord(int(index), 0), vec4(skyIrr, skyVis));
+        imageStore(exposureImg, irradianceCoord(int(index), 1), vec4(openIrr, 1.0));
+        imageStore(exposureImg, irradianceCoord(int(index), 2), vec4(handIrr, 1.0));
     }
 }

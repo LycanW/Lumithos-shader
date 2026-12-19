@@ -7,8 +7,6 @@
 #include "/fx/lib/RasterLighting.glsl"
 
 #ifdef LUMI_FOG_TERRAIN_GRID
-uniform sampler2D exposureTex;
-
 // Sample the per-column terrain valley fog layer solved by deferred13_a.
 // Returns the local valley extinction and outputs the smoothed ground Y (camera-relative)
 // plus ground coverage weight in [0, 1] for anchoring the atmospheric haze baseline.
@@ -18,7 +16,7 @@ float sampleValleyMedium(vec3 relPos, out float groundRelY, out float groundWeig
     vec2 grid = fogGridPosition(relPos.xz) - 0.5;
     ivec2 i = ivec2(floor(grid));
     if (any(lessThan(i, ivec2(0))) || any(greaterThanEqual(i, ivec2(fogGridSide - 1)))) return 0.0;
-    vec2 fogUV = (grid + (vec2(fogLayerOrigin) + 0.5)) / vec2(fogAtlasSize);
+    vec2 fogUV = (grid + (vec2(fogLayerOrigin) + 0.5)) / vec2(frameAtlasSize);
     vec4 field = textureLod(exposureTex, fogUV, 0.0);
     if (field.w < 0.01) return 0.0;
     groundRelY = field.x / field.w;
@@ -171,7 +169,7 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
 
     // Ambient fog radiance follows the precomputed sky hemisphere; direct shafts remain visible
     // even when viewing sunlit openings from inside shaded arches or caves.
-    vec3 skyAmbient = texelFetch(handSkyIrradianceTex, ivec2(2, 1), 0).rgb * (INV_PI * 0.85);
+    vec3 skyAmbient = frameIrradiance(2, 1).rgb * (INV_PI * 0.85);
     float weatherSunFade = 1.0 - smoothstep(0.35, 1.0, rainStrength) * 0.85;
     vec3 inScatterAmbient = skyAmbient * (ambientIntegral * eyeSkySmooth);
     vec3 inScatterDirect  = directCol * directIntegral * (directPhase * 1.15 * weatherSunFade);
