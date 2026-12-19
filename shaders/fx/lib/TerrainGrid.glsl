@@ -36,20 +36,15 @@ const int fogHeightWord = int(lodLightSlots + lodRegionWords);
 #else
 const int fogHeightWord = 0;
 #endif
-const int fogLayerRecord = (fogHeightWord + fogCellCount) / 4;
-const int fogBoundsRecord = fogLayerRecord + fogCellCount;
+const int fogBoundsRecord = (fogHeightWord + fogCellCount) / 4;
 #define FOG_HEIGHT(i) TERRAIN_WORD(fogHeightWord + int(i))
 #define FOG_BOTTOM lumiFrame.terrainRecords[fogBoundsRecord].x
 #define FOG_TOP    lumiFrame.terrainRecords[fogBoundsRecord].y
 
-// Layer components: camera-relative ground height, thickness, extinction and valid weight.
-vec4 readFogLayer(int cell) {
-    return intBitsToFloat(lumiFrame.terrainRecords[fogLayerRecord + cell]);
-}
-
-void writeFogLayer(int cell, vec4 layer) {
-    lumiFrame.terrainRecords[fogLayerRecord + cell] = floatBitsToInt(layer);
-}
+// The first two rows of the camera image are reserved for metering and the histogram.
+// Fog texels store camera-relative ground height, thickness, extinction and valid weight.
+const ivec2 fogLayerOrigin = ivec2(0, 2);
+const ivec2 fogAtlasSize = fogLayerOrigin + ivec2(fogGridSide);
 
 vec2 fogGridPosition(vec2 relativeXZ) {
     return (vec2(cameraPositionInt.xz & 7) + cameraPositionFract.xz + relativeXZ) * 0.125 + 32.0;

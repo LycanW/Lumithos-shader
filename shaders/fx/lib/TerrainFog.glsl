@@ -7,6 +7,8 @@
 #include "/fx/lib/RasterLighting.glsl"
 
 #ifdef LUMI_FOG_TERRAIN_GRID
+uniform sampler2D exposureTex;
+
 // Sample the per-column terrain valley fog layer solved by deferred13_a.
 // Returns the local valley extinction and outputs the smoothed ground Y (camera-relative)
 // plus ground coverage weight in [0, 1] for anchoring the atmospheric haze baseline.
@@ -16,10 +18,8 @@ float sampleValleyMedium(vec3 relPos, out float groundRelY, out float groundWeig
     vec2 grid = fogGridPosition(relPos.xz) - 0.5;
     ivec2 i = ivec2(floor(grid));
     if (any(lessThan(i, ivec2(0))) || any(greaterThanEqual(i, ivec2(fogGridSide - 1)))) return 0.0;
-    vec2 f = fract(grid);
-    int k = fogCellIndex(i);
-    vec4 field = mix(mix(readFogLayer(k), readFogLayer(k + 1), f.x),
-                     mix(readFogLayer(k + fogGridSide), readFogLayer(k + fogGridSide + 1), f.x), f.y);
+    vec2 fogUV = (grid + (vec2(fogLayerOrigin) + 0.5)) / vec2(fogAtlasSize);
+    vec4 field = textureLod(exposureTex, fogUV, 0.0);
     if (field.w < 0.01) return 0.0;
     groundRelY = field.x / field.w;
     groundWeight = saturate(field.w);

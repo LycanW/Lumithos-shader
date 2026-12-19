@@ -3,9 +3,9 @@
 #include "/fx/lib/TerrainGrid.glsl"
 
 #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
-// Append to binding 12 after the largest LOD + fog layout (221200 bytes).
+// Append to binding 8 after the largest LOD + fog height and bounds layout.
 // Keeping the offsets fixed also works in dimensions with neither feature.
-const int waterHeightWord = 221200 / 4;
+const int waterHeightWord = 155664 / 4;
 const int waterFluxWord = waterHeightWord + 64 * 64;
 const int waterFluxLayers = 9;
 #define WATER_HEIGHT(cell) TERRAIN_WORD(waterHeightWord + (cell).x + 64 * (cell).y)
