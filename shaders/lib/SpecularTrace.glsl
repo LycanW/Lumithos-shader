@@ -1,7 +1,9 @@
 #ifndef LIB_SPECULAR_TRACE_GLSL
 #define LIB_SPECULAR_TRACE_GLSL
 
+#define VOXEL_TRACE_ALLOW_ENTITIES
 #include "/lib/Raytrace.glsl"
+#undef VOXEL_TRACE_ALLOW_ENTITIES
 #include "/lib/HitLighting.glsl"
 #include "/lib/RadianceCache.glsl"
 #include "/lib/GlossLobe.glsl"

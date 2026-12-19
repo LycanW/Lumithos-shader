@@ -120,7 +120,7 @@ TraceHit finishVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tint
         float triArea = 0.5 * length(hitSample.rawNormal);
         vec3 triN = hitSample.rawNormal / max(2.0 * triArea, 1e-6);
         result.normal = dot(triN, safeDir) > 0.0 ? -triN : triN;
-        #ifdef ENTITY_REFLECTIONS_ENABLED
+        #if defined(ENTITY_REFLECTIONS_ENABLED) && defined(VOXEL_TRACE_ALLOW_ENTITIES)
             if (includeEntities && (winner & VGR_ENTITY_HIT) != 0u) {
                 result.albedo = srgbToLinear(hitSample.tintedTexel.rgb);
                 result.skyLight = hitSample.emission;
@@ -175,7 +175,7 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
         u = st.x; v = st.y;
         hitUV = scenePrimHitUV(packedShade, u, v);
         rawNormal = cross(e1, e2);
-        #ifdef ENTITY_REFLECTIONS_ENABLED
+        #if defined(ENTITY_REFLECTIONS_ENABLED) && defined(VOXEL_TRACE_ALLOW_ENTITIES)
             bool entity = includeEntities && (winner & VGR_ENTITY_HIT) != 0u;
             if (entity) {
                 tex = sampleEntityPatch(readScenePrimTexturePatch(primitive), hitUV);
