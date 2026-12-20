@@ -294,17 +294,8 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         vec2 hitUV = scenePrimHitUV(packedShade, u, v);
                         bool primTrans = scenePrimTranslucent(material);
                         float primEmit = unpackScenePrimEmission(material);
-                        #ifdef LUMI_TRANSLUCENT_VGR_RECORD
-                            vec4 tex = primWater ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
-                        #elif defined(LUMI_COARSE_ALPHA_LOD) && !defined(VOXEL_TRACE_VISIBILITY)
-                            // Diffuse 1-SPP GI tolerates coarser Track 2 cutout mip to cut atlas L1 pressure.
-                            vec4 tex = primWater ? vec4(1.0) : textureLod(colortex14, hitUV, max(atlasLod, 2.0));
-                        #elif defined(VOXEL_TRACE_ALLOW_ENTITIES) && !defined(VOXEL_TRACE_VISIBILITY)
-                            // Keep near-field mirror silhouettes sharp; coarsen distant Track 2 cutout checks.
-                            vec4 tex = primWater ? vec4(1.0) : textureLod(colortex14, hitUV, t > 4.0 ? max(atlasLod, 2.0) : atlasLod);
-                        #else
-                            vec4 tex = primWater ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
-                        #endif
+                        // Coverage, transmission and shading all use the ray's requested material LOD.
+                        vec4 tex = primWater ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
                         if (!primWater && tex.a < 0.1) continue;
 
                         if (passTranslucent && (primWater || (primTrans && primEmit <= 0.0 && tex.a < 0.98))) {

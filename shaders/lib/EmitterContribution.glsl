@@ -61,6 +61,20 @@ float specularHitEmission(TraceHit hit, vec3 receiver, float roughness) {
     return emission;
 }
 
+// Only primitives with a nonempty interval in the direct sampler are covered.
+// The traced prefix can also contain rejected, undersampled or over-budget faces.
+bool emitterIncludesPrimitive(uvec4 shape, uint primitive) {
+    uint count = shape.x & 0x00FFFFFFu;
+    float lower = 0.0;
+    for (uint k = 0u; k < count; ++k) {
+        uvec2 entry = EMITTER_TRI(shape.y + k);
+        float upper = uintBitsToFloat(entry.y);
+        if (entry.x == primitive) return upper > lower;
+        lower = upper;
+    }
+    return false;
+}
+
 vec3 indirectHitEmission(TraceHit hit, vec3 receiver, vec3 normal) {
     float emission = coveredHitEmission(hit, receiver);
     if (emission <= 0.0) return vec3(0.0);
@@ -73,7 +87,8 @@ vec3 indirectHitEmission(TraceHit hit, vec3 receiver, vec3 normal) {
             bool cube = (shape.x & EMITTER_CUBE) != 0u;
             if (hit.fromTrack2 && !cube) {
                 vec3 local = worldToVoxelPos(hit.worldPos) - vec3(hit.voxel);
-                if (inEmitterCell(local, hit.normal)) emission *= 1.0 - share;
+                if (inEmitterCell(local, hit.normal) && emitterIncludesPrimitive(shape, hit.primitive))
+                    emission *= 1.0 - share;
             } else if (!hit.fromTrack2 && cube && (shape.x & (1u << normalToFaceIndex(hit.normal))) != 0u) {
                 emission *= 1.0 - share;
             }

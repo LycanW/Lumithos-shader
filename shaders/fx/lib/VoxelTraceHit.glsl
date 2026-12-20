@@ -10,6 +10,7 @@ struct TraceHit {
     bool  hit;
     bool  exitedGrid;
     bool  fromTrack2;
+    uint  primitive; // Frame-local pool index, PRIM_END for a cube or a miss.
     float dist;
     vec3  worldPos;
     vec3  normal;
@@ -35,6 +36,7 @@ TraceHit makeMissHit() {
     h.hit = false;
     h.exitedGrid = false;
     h.fromTrack2 = false;
+    h.primitive = PRIM_END;
     h.dist = 1e6;
     h.worldPos = vec3(0.0);
     h.normal = vec3(0.0, 1.0, 0.0);
@@ -117,6 +119,7 @@ TraceHit finishVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tint
     result.worldPos = voxelToWorldPos(voxelOrigin + safeDir * distance);
     result.fromTrack2 = (winner & VGR_CUBE_HIT) == 0u;
     if (result.fromTrack2) {
+        result.primitive = winner & PRIM_END;
         float triArea = 0.5 * length(hitSample.rawNormal);
         vec3 triN = hitSample.rawNormal / max(2.0 * triArea, 1e-6);
         result.normal = dot(triN, safeDir) > 0.0 ? -triN : triN;
