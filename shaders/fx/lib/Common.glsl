@@ -84,17 +84,17 @@ vec2 stbn2D(ivec2 px, int frame, uint salt) {
     return fract(bn + vec2(0.7548776662, 0.5698402909) * t);
 }
 
-// ---- 3D Spatiotemporal Blue Noise (4x4x4 Recursive 3D Bayer-Sobol + Stride-1 Temporal R2) ----
-// Guarantees face-adjacent 3D Radiance Cache cells sample opposite hemispheres (0.000000 4x4x4 variance!),
-// turning 1-SPP Monte Carlo probe errors strictly into high-frequency blue noise that cancels out cleanly!
+// 4x4x4 Bayer-Sobol ranks. Each bit plane must distinguish all eight octants.
+// The parity bit alternates across faces. The other two bits recover x and z via XOR with parity.
 uint bayer3D64(ivec3 c) {
     uint x = uint(c.x) & 3u;
     uint y = uint(c.y) & 3u;
     uint z = uint(c.z) & 3u;
     uint xy = x ^ y;
+    uint yz = y ^ z;
     uint xyz = xy ^ z;
-    return ((xyz & 1u) << 5u) | ((xy & 1u) << 4u) | ((z & 1u) << 3u)
-         | (((xyz >> 1u) & 1u) << 2u) | (((xy >> 1u) & 1u) << 1u) | ((z >> 1u) & 1u);
+    return ((xyz & 1u) << 5u) | ((xy & 1u) << 4u) | ((yz & 1u) << 3u)
+         | (((xyz >> 1u) & 1u) << 2u) | (((xy >> 1u) & 1u) << 1u) | ((yz >> 1u) & 1u);
 }
 
 vec3 stbn3D(ivec3 cell, uint seq, uint salt) {

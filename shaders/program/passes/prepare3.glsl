@@ -77,7 +77,8 @@ void main() {
     vec3 faceNormal, T, B;
     scFaceBasis(faceIdx, faceNormal, T, B);
     float cSize = scCellSize(lod);
-    float cellRandom = stbn3D(modCell, updateSeq, faceIdx + 12u).x;
+    // A salt only shifts the sequence. Use a separate dimension from the emitter's surface U/V.
+    float cellRandom = uDir3.z;
     uint neeSeed = surfaceKey + updateSeq * 0x9e3779b9u;
     vec2 surfaceRandom = stbn3D(modCell, updateSeq, faceIdx + 18u).xy;
     vec3 neeRad = vec3(0.0), neeGuide = vec3(0.0);
