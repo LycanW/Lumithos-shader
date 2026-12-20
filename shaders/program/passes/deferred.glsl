@@ -1,5 +1,6 @@
 
 #define LUMI_OPAQUE_TERRAIN_TRACE
+#define LUMI_COARSE_ALPHA_LOD
 
 // Pass: Pure Indirect Diffuse GI (1 SPP + L1 SH vMF Path Guiding + Hybrid 64-Way Trace)
 // Direct block-light NEE runs in dedicated lightweight deferred1.csh to eliminate GRF register spilling!
