@@ -30,6 +30,11 @@ float emitterCellWeight(uint cellId, ivec3 cell, vec3 pMin, vec3 pMax) {
     return flux / (emitterCellBoxDist2(cell, pMin, pMax) + 1.0);
 }
 
+float lightProbability(uint compactIdx, uint base, float totalFlux) {
+    float lower = (compactIdx == base) ? 0.0 : lightList.compactCdf[compactIdx - 1u];
+    return max(lightList.compactCdf[compactIdx] - lower, 0.0) / totalFlux;
+}
+
 // Binary search an inclusive flux CDF stored in lightList.compactCdf[base .. base + count - 1].
 uint sampleLightInCell(uint cellId, float u, out float outLightProb) {
     uvec4 meta = lightList.cellMeta[cellId];
@@ -46,23 +51,8 @@ uint sampleLightInCell(uint cellId, float u, out float outLightProb) {
         if (draw < lightList.compactCdf[mid]) hi = mid;
         else lo = mid + 1u;
     }
-    float lower = (lo == meta.x) ? 0.0 : lightList.compactCdf[lo - 1u];
-    float f = max(lightList.compactCdf[lo] - lower, 0.0);
-    outLightProb = f / totalFlux;
+    outLightProb = lightProbability(lo, meta.x, totalFlux);
     return lo;
-}
-
-float pdfLightInCell(uint compactIdx, ivec3 cell, ivec3 cMin, ivec3 cMax, vec3 pMin, vec3 pMax, float totalCellW) {
-    if (totalCellW <= 0.0) return 0.0;
-    if (any(lessThan(cell, cMin)) || any(greaterThan(cell, cMax))) return 0.0;
-    uint cellId = emitterCellId(cell);
-    uvec4 meta = lightList.cellMeta[cellId];
-    float cellFlux = uintBitsToFloat(meta.z);
-    if (meta.y == 0u || cellFlux <= 0.0) return 0.0;
-    float cw = cellFlux / (emitterCellBoxDist2(cell, pMin, pMax) + 1.0);
-    float lower = (compactIdx == meta.x) ? 0.0 : lightList.compactCdf[compactIdx - 1u];
-    float lf = max(lightList.compactCdf[compactIdx] - lower, 0.0);
-    return (cw / totalCellW) * (lf / cellFlux);
 }
 
 #endif

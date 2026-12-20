@@ -1,5 +1,5 @@
 // Pass: NEE-AT Direct Local-Light Sampling (Screen-Tile Temporal Feedback + Flux-Weighted Spatial Grid MIS)
-// Shares both the 16-slot tile feedback CDF and the 27-cell spatial CDF in workgroup shared memory.
+// A workgroup can span the entire grid at depth discontinuities.
 #include "/lib/EmitterSampling.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -7,7 +7,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(rgba16f) uniform image2D colorimg3;
 
-const int NEE_MAX_CELLS = 27;
 const float NEE_FEEDBACK_ALPHA = 0.75;
 #ifndef NEE_AT_SAMPLES
 #define NEE_AT_SAMPLES 1
@@ -16,14 +15,13 @@ const float NEE_FEEDBACK_ALPHA = 0.75;
 shared ivec3 sMinV, sMaxV;
 shared uint sHasValid;
 shared float sAnchorX, sAnchorY, sAnchorZ;
-shared ivec3 sCMin, sCMax;
 shared int sCellCount;
-shared uint sCellIds[NEE_MAX_CELLS];
-shared float sCellCdf[NEE_MAX_CELLS];
+shared uint sCellIds[LIGHT_CELL_TOTAL];
+shared float sCellCdf[LIGHT_CELL_TOTAL];
 shared float sCellTotal;
 
 shared uint sTileCompact[NEE_TILE_K];
-shared uint sTileKey[NEE_TILE_K];
+shared float sTileGridPdf[NEE_TILE_K];
 shared float sTileW[NEE_TILE_K];
 shared float sTileCdf[NEE_TILE_K];
 shared float sTileTotal;
@@ -55,15 +53,37 @@ float evalTilePdf(uint compactIdx) {
     return w / sTileTotal;
 }
 
-uint sampleTileLight(float u) {
+uint sampleTileSlot(float u) {
     float draw = clamp(u, 0.0, 0.99999994) * sTileTotal;
     for (uint k = 0u; k < NEE_TILE_K; ++k) {
-        if (sTileW[k] > 0.0 && draw < sTileCdf[k]) return sTileCompact[k];
+        if (sTileW[k] > 0.0 && draw < sTileCdf[k]) return k;
     }
     for (int k = int(NEE_TILE_K) - 1; k >= 0; --k) {
-        if (sTileW[k] > 0.0) return sTileCompact[k];
+        if (sTileW[k] > 0.0) return uint(k);
     }
     return EMITTER_INVALID_INDEX;
+}
+
+float cellProbability(int i) {
+    float lower = (i == 0) ? 0.0 : sCellCdf[i - 1];
+    return (sCellCdf[i] - lower) / sCellTotal;
+}
+
+// Evaluate the same CDF intervals once per reprojected light, including cells
+// outside this workgroup's distribution (zero probability).
+float feedbackGridPdf(uint compactIdx) {
+    if (compactIdx == EMITTER_INVALID_INDEX || sCellTotal <= 0.0) return 0.0;
+    uint raw = lightList.compactRawIdx[compactIdx];
+    uint id = decodeEmitterTicket(lightList.pending[raw]).x;
+    int lo = 0, hi = sCellCount;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (sCellIds[mid] < id) lo = mid + 1;
+        else hi = mid;
+    }
+    if (lo >= sCellCount || sCellIds[lo] != id) return 0.0;
+    uvec4 meta = lightList.cellMeta[id];
+    return cellProbability(lo) * lightProbability(compactIdx, meta.x, uintBitsToFloat(meta.z));
 }
 
 uint sampleWorkgroupGridLight(float uCell, float uLight, out float outGridPdf) {
@@ -77,13 +97,29 @@ uint sampleWorkgroupGridLight(float uCell, float uLight, out float outGridPdf) {
             break;
         }
     }
-    float lower = (chosen == 0) ? 0.0 : sCellCdf[chosen - 1];
-    float cellW = max(sCellCdf[chosen] - lower, 0.0);
     float lightProb;
     uint compactIdx = sampleLightInCell(sCellIds[chosen], uLight, lightProb);
-    if (compactIdx == EMITTER_INVALID_INDEX || lightProb <= 0.0 || cellW <= 0.0) return EMITTER_INVALID_INDEX;
-    outGridPdf = (cellW / sCellTotal) * lightProb;
+    if (compactIdx == EMITTER_INVALID_INDEX || lightProb <= 0.0) return EMITTER_INVALID_INDEX;
+    outGridPdf = cellProbability(chosen) * lightProb;
     return compactIdx;
+}
+
+// Preserve the blue-noise rank in the high byte and stratify inside its bin.
+// A fixed 8-bit midpoint would leave narrow light CDF intervals unreachable.
+vec2 sampleEmitterBlueNoise(ivec2 px, int seq) {
+    vec2 rank = floor(sampleBlueNoiseRG(px, seq) * 256.0);
+    uint bits = emitterRandomBits(uint(px.x) + uint(px.y) * 65536u + uint(seq) * 0x9e3779b9u);
+    vec2 sub = vec2(bits & 65535u, bits >> 16u) * (1.0 / 65536.0);
+    return (rank + sub) * (1.0 / 256.0);
+}
+
+// One lane per 4x4 quadrant every frame. Rotate the phase across 16-frame
+// cycles so every lane also visits each sparse receiver phase.
+bool writesFeedback() {
+    uint phase = uint(frameCounter) + (uint(frameCounter) >> 4u)
+               + gl_WorkGroupID.x * 5u + gl_WorkGroupID.y * 11u;
+    uint local = (gl_LocalInvocationID.x & 3u) + (gl_LocalInvocationID.y & 3u) * 4u;
+    return local == (phase & 15u);
 }
 
 void main() {
@@ -182,23 +218,20 @@ void main() {
             }
         }
         sTileCompact[lane] = compactIdx;
-        sTileKey[lane] = slotVal.x;
         sTileW[lane] = wf;
     }
 
     if (lane == 0u) {
         ivec3 cMin, cMax;
         emitterCellBounds(vec3(sMinV), vec3(sMaxV), cMin, cMax);
-        sCMin = cMin;
-        sCMax = cMax;
         int n = 0;
         float sumCW = 0.0;
         vec3 pMinF = vec3(sMinV);
         vec3 pMaxF = vec3(sMaxV);
-        for (int z = cMin.z; z <= cMax.z; ++z) {
-            for (int y = cMin.y; y <= cMax.y; ++y) {
+        // Ascending emitterCellId order for the inverse lookup above.
+        for (int y = cMin.y; y <= cMax.y; ++y) {
+            for (int z = cMin.z; z <= cMax.z; ++z) {
                 for (int x = cMin.x; x <= cMax.x; ++x) {
-                    if (n >= NEE_MAX_CELLS) break;
                     uint id = emitterCellId(ivec3(x, y, z));
                     float cw = emitterCellWeight(id, ivec3(x, y, z), pMinF, pMaxF);
                     if (cw <= 0.0) continue;
@@ -214,6 +247,7 @@ void main() {
     }
     barrier();
 
+    if (lane < NEE_TILE_K) sTileGridPdf[lane] = feedbackGridPdf(sTileCompact[lane]);
     if (lane == 0u) {
         float sumTW = 0.0;
         for (uint k = 0u; k < NEE_TILE_K; ++k) {
@@ -228,21 +262,22 @@ void main() {
 
     if (isValid) {
         int bnSeq = diffuseNoiseIndex();
-        vec3 pMinF = vec3(sMinV);
-        vec3 pMaxF = vec3(sMaxV);
         float alpha = (sTileTotal > 0.0) ? NEE_FEEDBACK_ALPHA : 0.0;
         vec3 totalRad = vec3(0.0);
 
         for (int s = 0; s < NEE_AT_SAMPLES; ++s) {
-            vec2 uPick = sampleBlueNoiseRG(bnPx + ivec2(s * 31, 64 + s * 17), bnSeq + s * 53);
-            vec2 uSurf = sampleBlueNoiseRG(bnPx + ivec2(47 + s * 23, 29 + s * 41), bnSeq + 137 + s * 71);
+            vec2 uPick = sampleEmitterBlueNoise(bnPx + ivec2(s * 31, 64 + s * 17), bnSeq + s * 53);
+            vec2 uSurf = sampleEmitterBlueNoise(bnPx + ivec2(47 + s * 23, 29 + s * 41), bnSeq + 137 + s * 71);
             bool fromTile = (alpha > 0.0) && (uPick.x < alpha);
             float uRemapped = fromTile ? (uPick.x / alpha) : ((uPick.x - alpha) / max(1.0 - alpha, 1e-6));
 
             uint compactIdx;
             float pGrid = 0.0;
             if (fromTile) {
-                compactIdx = sampleTileLight(uRemapped);
+                uint tileSlot = sampleTileSlot(uRemapped);
+                if (tileSlot == EMITTER_INVALID_INDEX) continue;
+                compactIdx = sTileCompact[tileSlot];
+                pGrid = sTileGridPdf[tileSlot];
             } else {
                 compactIdx = sampleWorkgroupGridLight(uRemapped, uPick.y, pGrid);
             }
@@ -254,10 +289,6 @@ void main() {
             if (cFlux <= 0.0 || localLightWindow(dot(cDelta, cDelta), cReach) <= 0.0) continue;
             if (dot(floor(cPack.xyz) + 0.5 - vPos, shadeNormal) + emitterHorizonExtent(shadeNormal) <= 0.0) continue;
 
-            if (fromTile) {
-                ivec3 lightCell = ivec3(floor(cPack.xyz)) / LIGHT_CELL_SIZE;
-                pGrid = pdfLightInCell(compactIdx, lightCell, sCMin, sCMax, pMinF, pMaxF, sCellTotal);
-            }
             float pTile = (alpha > 0.0) ? evalTilePdf(compactIdx) : 0.0;
             float pCombined = alpha * pTile + (1.0 - alpha) * pGrid;
             if (pCombined <= 1e-8) continue;
@@ -271,7 +302,7 @@ void main() {
                                                    uSurf, neeDir, isMat, contribLuma);
             if (any(isnan(sampleRad)) || any(isinf(sampleRad)) || maxOf(sampleRad) <= 1e-5) continue;
             totalRad += sampleRad;
-            if (contribLuma > 1e-4 && ((int(lane) & 15) == (frameCounter & 15))) {
+            if (contribLuma > 1e-4 && writesFeedback()) {
                 uint fw = clamp(uint(min(contribLuma, 8.0) * 4096.0 + 1.0), 1u, 65535u);
                 recordTileFeedbackGlobal(currBase, encodeWorldVoxelKey(voxel), fw);
             }

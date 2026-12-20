@@ -183,8 +183,15 @@ vec3 evaluateChosenEmitter(uint rawIdx, ivec3 voxel, vec3 vPos, vec3 normal, flo
     return unscaled * inverseLightPdf;
 }
 
+// PCG RXS-M-XS. Keep discrete choices independent of the blue-noise texel rank.
+uint emitterRandomBits(uint seed) {
+    uint state = seed * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
 // Flux-weighted spatial-cell RIS used by world-space consumers (prepare3 RC update).
-vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 lightRandom, vec2 surfaceRandom,
+vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, uint seed, float cellRandom, vec2 surfaceRandom,
                            out vec3 outLightDir, out bool selectedMaterial) {
     outLightDir = vec3(0.0, 1.0, 0.0);
     selectedMaterial = false;
@@ -206,12 +213,14 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
     float wSum = 0.0;
     float selTarget = 0.0;
     uint selectedRaw = EMITTER_INVALID_INDEX;
-    float pick = lightRandom.y;
+    // The reservoir draw must be independent of the entire candidate sequence.
+    float pick = float(emitterRandomBits(seed) >> 8u) * (1.0 / 16777216.0);
+    float lightOffset = float(emitterRandomBits(seed ^ 0x68bc21ebu) >> 8u) * (1.0 / 16777216.0);
     float extent = emitterHorizonExtent(normal);
 
     for (int i = 0; i < nCand; ++i) {
-        float uC = fract(lightRandom.x + float(i) / float(nCand));
-        float uL = fract(lightRandom.y * 0.754877666 + float(i) * 0.569840296);
+        float uC = fract(cellRandom + float(i) / float(nCand));
+        float uL = fract(lightOffset + float(i) * 0.569840296);
         float drawC = uC * totalCellW;
         uint chosenCell = 0u;
         float chosenCW = 0.0;
@@ -271,13 +280,6 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, vec2 l
     float contribLuma;
     return evaluateChosenEmitter(selectedRaw, voxel, vPos, normal, invRisPdf, surfaceRandom,
                                  outLightDir, selectedMaterial, contribLuma);
-}
-
-vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates,
-                            vec2 lightRandom, vec2 surfaceRandom, out vec3 outLightDir) {
-    bool selectedMaterial;
-    return sampleDirectLightsNEE(worldPos, normal, maxCandidates, lightRandom,
-                                 surfaceRandom, outLightDir, selectedMaterial);
 }
 
 #endif

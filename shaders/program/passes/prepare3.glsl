@@ -46,7 +46,8 @@ void main() {
     uint accum = meta & 1023u;
     ivec3 modCell;
     uint faceIdx, lod;
-    scUnpackKey(scReadKey(slot), modCell, faceIdx, lod);
+    uint surfaceKey = scReadKey(slot);
+    scUnpackKey(surfaceKey, modCell, faceIdx, lod);
 
     vec3 patchWorld = scCellCenter(modCell, lod);
 
@@ -76,13 +77,14 @@ void main() {
     vec3 faceNormal, T, B;
     scFaceBasis(faceIdx, faceNormal, T, B);
     float cSize = scCellSize(lod);
-    vec3 uNee3 = stbn3D(modCell, updateSeq, faceIdx + 12u);
+    float cellRandom = stbn3D(modCell, updateSeq, faceIdx + 12u).x;
+    uint neeSeed = surfaceKey + updateSeq * 0x9e3779b9u;
     vec2 surfaceRandom = stbn3D(modCell, updateSeq, faceIdx + 18u).xy;
     vec3 neeRad = vec3(0.0), neeGuide = vec3(0.0);
     if (hasEmitterCandidates()) {
         vec3 drawDir;
         bool material;
-        vec3 draw = sampleDirectLightsNEE(rayOrig, surfaceNormal, 4, uNee3.xy, surfaceRandom, drawDir, material);
+        vec3 draw = sampleDirectLightsNEE(rayOrig, surfaceNormal, 4, neeSeed, cellRandom, surfaceRandom, drawDir, material);
         if (!any(isnan(draw)) && !any(isinf(draw))) {
             neeRad = min(max(draw, vec3(0.0)), vec3(16.0));
             neeGuide = drawDir * luma(neeRad);
