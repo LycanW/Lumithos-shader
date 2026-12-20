@@ -16,7 +16,8 @@ shared ivec3 sMinV, sMaxV;
 shared uint sHasValid;
 shared float sAnchorX, sAnchorY, sAnchorZ;
 shared int sCellCount;
-shared uint sCellIds[LIGHT_CELL_TOTAL];
+// Emitter tickets already bound cell IDs to 16 bits. Pack pairs, keeping the CDF in FP32.
+shared uint sCellIdWords[(LIGHT_CELL_TOTAL + 1u) / 2u];
 shared float sCellCdf[LIGHT_CELL_TOTAL];
 shared float sCellTotal;
 
@@ -64,6 +65,16 @@ uint sampleTileSlot(float u) {
     return EMITTER_INVALID_INDEX;
 }
 
+// Single writer, consecutive indices. Always publish the partial last word.
+void storeWorkgroupCellId(int i, uint id, inout uint word) {
+    word = (i & 1) == 0 ? id : (word | (id << 16u));
+    sCellIdWords[i >> 1] = word;
+}
+
+uint workgroupCellId(int i) {
+    return bitfieldExtract(sCellIdWords[i >> 1], (i & 1) * 16, 16);
+}
+
 float cellProbability(int i) {
     float lower = (i == 0) ? 0.0 : sCellCdf[i - 1];
     return (sCellCdf[i] - lower) / sCellTotal;
@@ -78,10 +89,10 @@ float feedbackGridPdf(uint compactIdx) {
     int lo = 0, hi = sCellCount;
     while (lo < hi) {
         int mid = (lo + hi) / 2;
-        if (sCellIds[mid] < id) lo = mid + 1;
+        if (workgroupCellId(mid) < id) lo = mid + 1;
         else hi = mid;
     }
-    if (lo >= sCellCount || sCellIds[lo] != id) return 0.0;
+    if (lo >= sCellCount || workgroupCellId(lo) != id) return 0.0;
     uvec4 meta = lightList.cellMeta[id];
     return cellProbability(lo) * lightProbability(compactIdx, meta.x, uintBitsToFloat(meta.z));
 }
@@ -98,7 +109,7 @@ uint sampleWorkgroupGridLight(float uCell, float uLight, out float outGridPdf) {
         }
     }
     float lightProb;
-    uint compactIdx = sampleLightInCell(sCellIds[chosen], uLight, lightProb);
+    uint compactIdx = sampleLightInCell(workgroupCellId(chosen), uLight, lightProb);
     if (compactIdx == EMITTER_INVALID_INDEX || lightProb <= 0.0) return EMITTER_INVALID_INDEX;
     outGridPdf = cellProbability(chosen) * lightProb;
     return compactIdx;
@@ -225,6 +236,7 @@ void main() {
         ivec3 cMin, cMax;
         emitterCellBounds(vec3(sMinV), vec3(sMaxV), cMin, cMax);
         int n = 0;
+        uint idWord = 0u;
         float sumCW = 0.0;
         vec3 pMinF = vec3(sMinV);
         vec3 pMaxF = vec3(sMaxV);
@@ -236,7 +248,7 @@ void main() {
                     float cw = emitterCellWeight(id, ivec3(x, y, z), pMinF, pMaxF);
                     if (cw <= 0.0) continue;
                     sumCW += cw;
-                    sCellIds[n] = id;
+                    storeWorkgroupCellId(n, id, idWord);
                     sCellCdf[n] = sumCW;
                     n++;
                 }
