@@ -22,7 +22,7 @@ bool hasReflectionVoxel(ivec3 voxel) {
     return inVoxelBounds(voxel) && cellHasTerrain(texelFetch(voxelGridTex, voxel, 0).r);
 }
 
-vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx, int smoothSteps,
+vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
                           out float hitDist, out uint entityPose, out vec3 skyThroughput) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
@@ -33,8 +33,7 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
     vec3 lightDir = getShadowLightDir();
     for (int bounce = 0; bounce < SPECULAR_BOUNCES; ++bounce) {
         float specLod = roughness < 0.25 ? 0.0 : 1.0;
-        int maxSpecSteps = roughness < 0.22 ? smoothSteps : 48;
-        TraceHit hit = traceScene(rayOrig, rayDir, maxSpecSteps, specLod, true, true);
+        TraceHit hit = traceScene(rayOrig, rayDir, specLod, true, true);
         #ifdef ENTITY_REFLECTION_HISTORY
             if (hit.entityPose != 0u) entityPose = hit.entityPose;
         #endif
@@ -113,7 +112,6 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
             rayDir = nextDir;
             bounceSkyLight = hit.skyLight;
             roughness = max(roughness, hit.roughness);
-            smoothSteps = SPECULAR_MAX_STEPS;
         #endif
     }
     return radiance;

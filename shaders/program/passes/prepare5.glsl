@@ -114,7 +114,7 @@ void main() {
     for (int a = 0; a < 6; ++a) directAxis[a] = vec3(0.0);
 
     #ifdef DIFFUSE_PATH_TRACING
-        TraceHit hit = traceScene(vec3(0.0), direction, DIFFUSE_MAX_STEPS, 1.0, true);
+        TraceHit hit = traceScene(vec3(0.0), direction, 1.0, true);
         vec3 gi = vec3(0.0);
         if (hit.hit) {
             vec3 emitted = indirectHitEmission(hit, vec3(0.0), direction);

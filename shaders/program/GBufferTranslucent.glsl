@@ -251,9 +251,7 @@ void main() {
                 if (runVoxel) {
                     uint entityPose;
                     float rayRough = viewFromInside ? 0.018 : roughness;
-                    // A grazing ray can traverse a whole row of occupied water cells without hitting land.
-                    int smoothSteps = (viewFromInside || isWater) ? 2 * VOXEL_RES_XZ + VOXEL_RES_Y : SPECULAR_MAX_STEPS;
-                    local = traceVoxelReflection(worldStart, dir, rayRough, fragPx, smoothSteps, hitDist, entityPose, skyThroughput);
+                    local = traceVoxelReflection(worldStart, dir, rayRough, fragPx, hitDist, entityPose, skyThroughput);
                     if (viewFromInside && (hitDist <= 0.0 || hitDist >= 65504.0)) hitDist = deepWaterDistance;
                 }
             #endif

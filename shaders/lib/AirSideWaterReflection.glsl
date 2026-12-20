@@ -15,8 +15,7 @@ vec3 traceAirSideWaterReflection(vec3 origin, vec3 start, vec3 direction, vec3 s
     float hitDist;
     uint entityPose;
     vec3 skyThroughput;
-    const int smoothSteps = 2 * VOXEL_RES_XZ + VOXEL_RES_Y;
-    vec3 local = traceVoxelReflection(origin, direction, roughness, pixel, smoothSteps, hitDist, entityPose, skyThroughput);
+    vec3 local = traceVoxelReflection(origin, direction, roughness, pixel, hitDist, entityPose, skyThroughput);
     if (maxOf(skyThroughput) > 0.0) {
         local += translucentReflectionSky(direction, true, reflectionSkyVisibility(skyLight),
             skyThroughput, screenWeight, unresolved);

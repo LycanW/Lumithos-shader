@@ -87,7 +87,7 @@ void main() {
 
     if (!ssrtHit) {
         vec3 rayOrig = diffuseRayOrigin(viewPos, worldPos, geoNormal);
-        TraceHit hit = traceScene(rayOrig, rayDir, DIFFUSE_MAX_STEPS, 1.0, true);
+        TraceHit hit = traceScene(rayOrig, rayDir, 1.0, true);
         if (hit.hit) {
             hitDist = hit.dist;
             vec3 emitted = indirectHitEmission(hit, rayOrig, shadeNormal);

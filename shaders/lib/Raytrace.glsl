@@ -27,18 +27,18 @@
 // Exclude only the endpoint. A blocker in the emitter's own voxel still casts a shadow.
 vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight) {
     float targetDist = distanceToLight - max(2e-5, distanceToLight * 1.2e-6);
-    return traceVoxelSegment(vOrigin, rayDir, targetDist, 34, 1.0);
+    return traceVoxelSegment(vOrigin, rayDir, targetDist, VOXEL_TRACE_MAX_STEPS, 1.0);
 }
 #endif
 #undef VOXEL_TRACE_CELL_BOUNDS
 #undef TRACE_TERRAIN_GROUPS
 
-TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod, bool passTranslucent) {
-    return traceScene(worldOrigin, rayDir, maxSteps, atlasLod, passTranslucent, false);
+TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, float atlasLod, bool passTranslucent, bool includeEntities) {
+    return traceScene(worldOrigin, rayDir, VOXEL_TRACE_MAX_STEPS, atlasLod, passTranslucent, includeEntities);
 }
 
-TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod) {
-    return traceScene(worldOrigin, rayDir, maxSteps, atlasLod, true);
+TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, float atlasLod, bool passTranslucent) {
+    return traceScene(worldOrigin, rayDir, atlasLod, passTranslucent, false);
 }
 
 #endif

@@ -113,7 +113,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     if (!ssrHit) {
         vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, viewDir, camDist);
         vec3 skyThroughput;
-        radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, SPECULAR_MAX_STEPS, hitDist, entityPose, skyThroughput);
+        radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, hitDist, entityPose, skyThroughput);
         if (maxOf(skyThroughput) > 0.0) {
             // This pass runs before the current frame's sky is available.
             float visibility = reflectionSkyVisibility(readGBuffer(px).skyLight);

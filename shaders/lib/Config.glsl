@@ -111,9 +111,7 @@
 #endif
 
 // ---- Lighting & Tracing Tuning ----
-#define DIFFUSE_MAX_STEPS     64
-#define SPECULAR_MAX_STEPS    96
-#define RC_MAX_STEPS          64
+#define VOXEL_TRACE_MAX_STEPS 64 // Grid visits per ray segment, including the starting cell.
 #define EMITTER_RANGE         40 // Source coverage for diffuse and specular hits in blocks. Zero disables the limit.
 #define SC_MAX_ACCUM_NEAR     48.0
 #define SC_MAX_ACCUM_MID      72.0

@@ -14,7 +14,7 @@ shared vec3 radiance[64];
 shared vec3 moment[64];
 
 vec3 sampleCacheBounce(vec3 rayOrig, vec3 surfaceNormal, vec3 rayDir, vec3 lightDir, vec3 directCol) {
-    TraceHit hit = traceScene(rayOrig, rayDir, RC_MAX_STEPS, 1.0, true);
+    TraceHit hit = traceScene(rayOrig, rayDir, 1.0, true);
     vec3 incoming;
     if (hit.hit) {
         vec3 emitted = indirectHitEmission(hit, rayOrig, surfaceNormal);
