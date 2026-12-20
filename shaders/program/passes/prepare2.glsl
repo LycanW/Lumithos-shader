@@ -251,7 +251,7 @@ void main() {
     float running = 0.0;
     for (uint k = 0u; k < localCount; ++k) {
         running += localFlux[k];
-        lightList.emitterTris[triStart + k] = uvec2(localPrims[k], floatBitsToUint(running));
+        EMITTER_TRI(triStart + k) = uvec2(localPrims[k], floatBitsToUint(running));
     }
 
     vec3 bestPos = sumPos / totalTriFlux;

@@ -7,7 +7,16 @@
 // serves every voxel that uses the same sprite (including rotated faces).
 const float EMITTER_ATLAS_SCALE = 16383.0;
 
-#define EMITTER_ATLAS_SUM(i) lightList.atlasSum[uint(i)]
+uvec4 readEmitterAtlasSum(int i) {
+    uint base = LIGHT_TAIL_ATLAS_BASE + 2u * uint(i);
+    return uvec4(lightList.tail[base], lightList.tail[base + 1u]);
+}
+
+void writeEmitterAtlasSum(int i, uvec4 v) {
+    uint base = LIGHT_TAIL_ATLAS_BASE + 2u * uint(i);
+    lightList.tail[base] = v.xy;
+    lightList.tail[base + 1u] = v.zw;
+}
 
 float lightTexelEmission(vec2 uv, ivec2 specSize, float blockEmit, vec3 albedo, out bool authored) {
     vec2 ga = fetchSceneSpecular(uv, specSize).ga;
@@ -33,7 +42,7 @@ void cubeEmitterBounds(uint desc, ivec2 atlasPixels, out ivec2 lo, out ivec2 hi)
 
 uvec4 emitterAtlasPrefix(ivec2 corner) {
     if (any(lessThanEqual(corner, ivec2(0)))) return uvec4(0u);
-    return EMITTER_ATLAS_SUM(corner.x - 1 + (corner.y - 1) * EMITTER_ATLAS_GRID);
+    return readEmitterAtlasSum(corner.x - 1 + (corner.y - 1) * EMITTER_ATLAS_GRID);
 }
 
 uvec4 emitterAtlasRect(ivec2 lo, ivec2 hi) {

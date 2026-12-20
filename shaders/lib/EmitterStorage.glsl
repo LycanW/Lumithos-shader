@@ -40,11 +40,17 @@ layout(std430, binding = 3) buffer LightListBuffer {
     vec4 compactLights[MAX_SCENE_LIGHTS];   // xyz = pos, w = uintBitsToFloat(packHalf2x16(flux, reach))
     float compactCdf[MAX_SCENE_LIGHTS];     // cell-local inclusive flux prefix sum
     uint compactRawIdx[MAX_SCENE_LIGHTS];   // compact slot -> rawIdx
-    uvec2 emitterTris[MAX_EMITTER_TRIANGLES]; // x = primIdx, y = floatBitsToUint(inclusiveFluxCdf)
-    uvec4 atlasSum[EMITTER_ATLAS_GRID * EMITTER_ATLAS_GRID];
-    uvec2 tiles[2u * NEE_TILE_SLOTS_TOTAL]; // ping-pong NEE-AT tile feedback: (worldVoxelKey, weight)
     uint emitMacroMask[128];                // 64x64 coarse L1 bitmask over the 512x512 atlas grid (512 B)
+    // Keep the large arrays in one unsized tail so Intel OpenGL links faster without hurting vec4/uvec4 loads.
+    uvec2 tail[];
 } lightList;
+
+const uint LIGHT_TAIL_TRIS_BASE  = 0u;
+const uint LIGHT_TAIL_ATLAS_BASE = MAX_EMITTER_TRIANGLES; // each uvec4 atlas entry occupies 2 uvec2 slots
+const uint LIGHT_TAIL_TILES_BASE = LIGHT_TAIL_ATLAS_BASE + 2u * uint(EMITTER_ATLAS_GRID * EMITTER_ATLAS_GRID);
+
+#define EMITTER_TRI(i) lightList.tail[LIGHT_TAIL_TRIS_BASE + uint(i)]
+#define NEE_TILE(i)    lightList.tail[LIGHT_TAIL_TILES_BASE + uint(i)]
 
 void writeEmitterLight(uint index, vec3 position, float reach, vec3 color, float flux) {
     lightList.lights[index].posAndPower = vec4(position, reach);
@@ -99,13 +105,13 @@ void resetEmitterIndex(uint slot) {
     }
     if (slot < LIGHT_CELL_TOTAL) lightList.cellMeta[slot] = uvec4(0u);
     if (slot < NEE_TILE_SLOTS_TOTAL) {
-        lightList.tiles[neeActiveTileBuffer() * NEE_TILE_SLOTS_TOTAL + slot] = uvec2(0u);
+        NEE_TILE(neeActiveTileBuffer() * NEE_TILE_SLOTS_TOTAL + slot) = uvec2(0u);
     }
 }
 
 void resetAllNeeTiles(uint slot) {
     if (slot < 2u * NEE_TILE_SLOTS_TOTAL) {
-        lightList.tiles[slot] = uvec2(0u);
+        NEE_TILE(slot) = uvec2(0u);
     }
 }
 

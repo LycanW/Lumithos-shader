@@ -47,13 +47,13 @@ EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2
         uint hi = countPart - 1u;
         while (lo < hi) {
             uint mid = (lo + hi) >> 1u;
-            float upper = uintBitsToFloat(lightList.emitterTris[start + mid].y);
+            float upper = uintBitsToFloat(EMITTER_TRI(start + mid).y);
             if (draw < upper) hi = mid;
             else lo = mid + 1u;
         }
 
-        float lower = (lo == 0u) ? 0.0 : uintBitsToFloat(lightList.emitterTris[start + lo - 1u].y);
-        uvec2 entry = lightList.emitterTris[start + lo];
+        float lower = (lo == 0u) ? 0.0 : uintBitsToFloat(EMITTER_TRI(start + lo - 1u).y);
+        uvec2 entry = EMITTER_TRI(start + lo);
         float triFlux = max(uintBitsToFloat(entry.y) - lower, 0.0);
         if (triFlux <= 0.0) return samplePoint;
 

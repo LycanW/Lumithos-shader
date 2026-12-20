@@ -31,5 +31,5 @@ void main() {
     }
     uvec4 prefix = emitterAtlasExclusiveScan(localSum);
     for (int i = 0; i < 4; ++i)
-        EMITTER_ATLAS_SUM(first + i + row * EMITTER_ATLAS_GRID) = rowSums[i] + prefix;
+        writeEmitterAtlasSum(first + i + row * EMITTER_ATLAS_GRID, rowSums[i] + prefix);
 }

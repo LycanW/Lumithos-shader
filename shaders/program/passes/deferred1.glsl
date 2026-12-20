@@ -38,9 +38,9 @@ void recordTileFeedbackGlobal(uint tileBase, uint key, uint weight) {
     uint h = neeTileHash(key);
     for (uint probe = 0u; probe < 2u; ++probe) {
         uint idx = tileBase + ((h + probe) & (NEE_TILE_K - 1u));
-        uint prev = atomicCompSwap(lightList.tiles[idx].x, 0u, key);
+        uint prev = atomicCompSwap(NEE_TILE(idx).x, 0u, key);
         if (prev == 0u || prev == key) {
-            atomicAdd(lightList.tiles[idx].y, weight);
+            atomicAdd(NEE_TILE(idx).y, weight);
             return;
         }
     }
@@ -162,7 +162,7 @@ void main() {
     uint prevBase = prevBuf * NEE_TILE_SLOTS_TOTAL + uint(prevTile.x + prevTile.y * NEE_TILE_GRID_X) * NEE_TILE_K;
 
     if (lane < NEE_TILE_K) {
-        uvec2 slotVal = lightList.tiles[prevBase + lane];
+        uvec2 slotVal = NEE_TILE(prevBase + lane);
         uint compactIdx = EMITTER_INVALID_INDEX;
         float wf = 0.0;
         if (slotVal.x != 0u && slotVal.y > 0u) {
