@@ -141,7 +141,9 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
             const uint entityHead = PRIM_END;
 #endif
             if (cellHasTerrain(cell) || entityHead != PRIM_END) {
-                SurfaceVoxel sv = readSurface(slot);
+                uint svPrimHead = surfacePool.surfaces[slot].primHead & PRIM_END;
+                uint svTintAndSky = 0u;
+                bool loadedTint = false;
 
                 vec3 voxelExitPlane = (vec3(vCoord + stepPos) - vOrigin) * invDir;
                 float tVoxelExit = minOf(voxelExitPlane);
@@ -158,12 +160,13 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                 // --- Track 1: O(1) Full-Cube 6-Face Fast Path ---
                 if (entryFace >= 0) {
                     uint faceIdx = uint(entryFace);
-                    uint faceDesc = sv.face[faceIdx];
-                    if (faceDesc == 0u && sv.primHead == PRIM_END) {
-                        faceDesc = sv.face[faceIdx ^ 1u];
+                    uint faceDesc = surfacePool.surfaces[slot].face[faceIdx];
+                    if (faceDesc == 0u && svPrimHead == PRIM_END) {
+                        faceDesc = surfacePool.surfaces[slot].face[faceIdx ^ 1u];
                         if (faceDesc == 0u) {
                             for (int k = 0; k < 6; ++k) {
-                                if (sv.face[k] != 0u) { faceDesc = sv.face[k]; break; }
+                                uint fd = surfacePool.surfaces[slot].face[k];
+                                if (fd != 0u) { faceDesc = fd; break; }
                             }
                         }
                     }
@@ -174,7 +177,9 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         vec2 atlasUV = decodeFaceAtlasUV(faceDesc, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, blockEmit);
                         vec4 tex = textureLod(colortex14, atlasUV, atlasLod);
                         if (tex.a >= 0.1) {
-                            vec3 tintSrgb = unpackFaceTint(sv.tintAndSky, isTinted);
+                            svTintAndSky = surfacePool.surfaces[slot].tintAndSky;
+                            loadedTint = true;
+                            vec3 tintSrgb = unpackFaceTint(svTintAndSky, isTinted);
                             if (passTranslucent && isTranslucent && blockEmit <= 0.0 && tex.a < 0.98) {
                                 throughput *= evalGlassTransmittance(tex.rgb * tintSrgb, tex.a);
                                 #ifdef VOXEL_TRACE_VISIBILITY
@@ -197,7 +202,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                 }
 
                 // --- Track 2: Exact Non-Cube Primitives (Lazy Geometry Unpack and Pair Bounds) ---
-                uint primIdx = sv.primHead;
+                uint primIdx = svPrimHead;
                 #ifdef TRACE_TERRAIN_GROUPS
                     if (primIdx != PRIM_END && rayMissesVoxelBounds(VOXEL_TRACE_CELL_BOUNDS(cell, slot), vec3(0.0),
                                                                       vOrigin - vec3(vCoord), invDir, bestT, false)) {
@@ -448,11 +453,12 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     #else
                         const bool shadeEntities = false;
                     #endif
+                    if (!loadedTint) svTintAndSky = surfacePool.surfaces[slot].tintAndSky;
                     #ifdef VOXEL_TRACE_KEEP_HIT_SAMPLE
-                        return finishVoxelSurfaceHit(winner, faceIdx, vCoord, sv.tintAndSky,
+                        return finishVoxelSurfaceHit(winner, faceIdx, vCoord, svTintAndSky,
                                                      vOrigin, safeDir, bestT, throughput, hitSample, shadeEntities);
                     #else
-                        return resolveVoxelSurfaceHit(winner, faceIdx, vCoord, sv.tintAndSky,
+                        return resolveVoxelSurfaceHit(winner, faceIdx, vCoord, svTintAndSky,
                                                       vOrigin, safeDir, bestT, throughput, atlasLod, invAtlasSize, shadeEntities);
                     #endif
                     #endif
