@@ -104,7 +104,7 @@ uint scRequestSurface(uint key, vec3 worldPos, vec3 normal) {
     uint emptyMask;
     uint slot = scFindSlot(key, emptyMask);
     if (slot != SC_TOTAL_SLOTS) {
-        if (atomicExchange(scCache.requests[slot], key) == 0u) scStoreSurface(slot, key, worldPos, normal);
+        if (scCache.requests[slot] != key && atomicExchange(scCache.requests[slot], key) == 0u) scStoreSurface(slot, key, worldPos, normal);
         return slot;
     }
     // Competing keys claim the immutable set of empty slots in the same order.
