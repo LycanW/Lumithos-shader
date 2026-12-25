@@ -32,7 +32,8 @@ bool trySpecularHistory(vec3 viewPos, vec3 geoNormal, vec3 rayDir, ivec2 bnPx,
         bool directional = isLabPBRMetal(f0) && usesMirrorDirection(roughness);
     #endif
     if (directional && hasReflectionVoxel(hit.voxel)) return false;
-    radiance = min(max(lighting.rgb, vec3(0.0)), vec3(12.0));
+    radiance = max(lighting.rgb, vec3(0.0));
+    if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);
     hitDist = hit.distance;
     return true;
 }
@@ -103,6 +104,39 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
         vec3 originOffset = geoNormal * 0.04;
     #endif
 
+    // ---- Luminolith Plan A glossy NEE + reverse MIS context (primary) ----
+    vec3 lumF0 = evalLabPBRF0(f0Raw, isLabPBRMetal(f0Raw)
+        ? srgbToLinear(unpackUnorm4x8(texelFetch(colortex1, px, 0).r).rgb) : vec3(0.0));
+    float lumNdotV = max(dot(shadeNormal, viewDir), 1e-4);
+    vec3 lumEnv = evalEnvBRDF(lumF0, lumNdotV, roughness);
+    float lumAlpha = max(roughness * roughness, 0.004);
+    uint lumSlot = 0u, lumCount = 0u;
+    float lumCellIrr = 0.0, lumCellSun = 0.0;
+    bool lumReady = lumLookupCell(worldPos, geoNormal, true, lumSlot, lumCount, lumCellIrr, lumCellSun);
+    vec3 lumSunDir = getShadowLightDir();
+    vec3 lumSunEnergy = getDirectLightColor();
+    vec3 lumSunVis = maxOf(lumSunEnergy * max(dot(shadeNormal, lumSunDir), 0.0)) > 1e-5
+        ? sampleShadowFastRay(worldPos, shadeNormal, -viewDir) : vec3(0.0);
+    bool lumSunLit = maxOf(lumSunVis) > 1e-4;
+    float lumPNee = (lumReady && lumCount > 0u)
+        ? lumAdaptivePNee(lumCellIrr, lumSunLit, shadeNormal, lumSunDir, lumSunEnergy) : 0.0;
+    bool lumUseNee = roughReflection && lumPNee > 0.0 && lumCount > 0u;
+    float lumPdfSpec = 1.0;
+    if (roughReflection) {
+        vec3 lumH = normalize(viewDir + rayDir);
+        lumPdfSpec = lumPdfBoundedVNDF(lumNdotV, saturate(dot(shadeNormal, lumH)), lumAlpha);
+    }
+    uint lumRng = lumMixBits(uint(px.x) + uint(px.y) * 65536u) ^ lumMixBits(uint(frameCounter) * 0x9e3779b9u + 29u);
+    vec3 lumGlossyNee = vec3(0.0);
+    if (lumUseNee) {
+        float neeDist, neePNee, neeQSolid; uint neeEmitter;
+        lumGlossyNee = lumSampleGlossyNee(worldPos, worldToVoxelPos(worldPos + geoNormal * 0.02),
+            geoNormal, shadeNormal, viewDir, lumF0, lumAlpha, lumEnv,
+            lumSlot, lumCount, lumPNee,
+            0u, 0u, 0u, 0.0,
+            lumRng, neeDist, neePNee, neeQSolid, neeEmitter);
+    }
+
     #ifdef SPECULAR_SSR
         // Keep smooth surfaces on the geometry path, including off-screen mirrors.
         if (frameCounter > 1 && roughness >= 0.25) {
@@ -113,7 +147,8 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     if (!ssrHit) {
         vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, viewDir, camDist);
         vec3 skyThroughput;
-        radiance = traceVoxelReflection(rayOrig, rayDir, roughness, bnPx, hitDist, entityPose, skyThroughput);
+        radiance = traceVoxelReflectionEx(rayOrig, rayDir, roughness, bnPx, hitDist, entityPose, skyThroughput,
+            worldPos, lumSlot, lumCount, lumPNee, lumPdfSpec, lumUseNee);
         if (maxOf(skyThroughput) > 0.0) {
             // This pass runs before the current frame's sky is available.
             float visibility = reflectionSkyVisibility(readGBuffer(px).skyLight);
@@ -130,10 +165,9 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
             float alpha = max(roughness * roughness,0.002);
             float VdotH = saturate(dot(viewDir,H));
             float g2OverG1 = smithGGX_BoundedWeight(NdotV,NdotL,alpha);
-            vec3 albedoLin = isLabPBRMetal(f0Raw) ? srgbToLinear(unpackUnorm4x8(texelFetch(colortex1,px,0).r).rgb) : vec3(0.0);
-            vec3 F0 = evalLabPBRF0(f0Raw,albedoLin);
-            vec3 envBRDF = evalEnvBRDF(F0,NdotV,roughness);
-            radiance *= clamp(fresnelSchlick(F0,VdotH) * g2OverG1 / max(envBRDF,vec3(1e-3)),vec3(0.0),vec3(4.0));
+            vec3 envBRDF = lumEnv;
+            radiance *= clamp(fresnelSchlick(lumF0,VdotH) * g2OverG1 / max(envBRDF,vec3(1e-3)),vec3(0.0),vec3(4.0));
+            if (!ssrHit && lumUseNee) radiance += lumGlossyNee;
         }
     #endif
     #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
@@ -147,8 +181,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
         if (!roughReflection) imageStore(glossWorkImg, glossHitPixel(px),
             vec4(vec2(uvec2(entityPose & 2047u, entityPose >> 11u)), 0.0, 0.0));
     #endif
-    float specClamp = (roughness < 0.12) ? 32.0 : 12.0;
-    radiance = min(max(radiance, vec3(0.0)), vec3(specClamp));
+    radiance = max(radiance, vec3(0.0));
     if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);
 
     return vec4(radiance, hitDist);

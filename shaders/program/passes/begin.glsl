@@ -4,6 +4,7 @@
 // empty air/underground workgroups exit in 1 cached texture read without touching voxelGridImg!
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/SurfaceCacheStorage.glsl"
+#include "/lib/LumistralSamplingStorage.glsl"
 #include "/lib/SceneReset.glsl"
 #include "/fx/lib/RenderScale.glsl"
 #include "/fx/lib/TerrainGrid.glsl"
@@ -19,6 +20,8 @@ void main() {
     uint slot = voxelLinearIndex(v);
     resetEmitterIndex(slot);
     if (slot == 0u) scCache.updateCount = 0u;
+    if (frameCounter == 0)
+        lumResetSamplingStorageAt(slot, uint(VOXEL_RES_XZ * VOXEL_RES_Y * VOXEL_RES_XZ));
     #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
         if (slot < uint(64 * 64 + 160 * 160 * waterFluxLayers))
             TERRAIN_WORD(uint(waterHeightWord) + slot) = 0;

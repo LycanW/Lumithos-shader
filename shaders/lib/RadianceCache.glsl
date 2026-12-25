@@ -3,17 +3,27 @@
 
 #include "/lib/SurfaceCacheStorage.glsl"
 #include "/lib/SurfaceCacheKey.glsl"
+#include "/lib/LumistralSamplingStorage.glsl"
 
 // ============================================================================
-// World-Space 4-Way Set-Associative Surface Hash Cache
-// - Stores directed surface patches keyed by (worldCell, faceIdx, distanceLOD):
-//   0.5m near-field, 1.0m mid-field, 2.0m far-field, 4.0m horizon!
-// - Full linear FP16 RGB irradiance per face (zero L1 SH chroma collapse, zero wall bleed!).
-// - Shading reads published 64-byte buckets. Requests are resolved after shading.
+// Luminolith SHaRC port (luminolith/shaders/cache.slang) on Lumithos' existing
+// 4-way set-associative world-space surface hash cache:
+//  - 262,144 slots, 4-way, 4-level camera-distance LOD, 6-face bucketing
+//  - Stores incident irradiance / PI (phi) with stochastic-rounded accumulation
+//  - Tangent-plane stochastic jitter, coarse-LOD fallback, cold-start fallback
 // ============================================================================
 
-// Only the first real hit requesting this slot writes the point and normal.
-// The lighting pass consumes both words after the request has been published.
+const float SHARC_RAD_SCALE       = 16384.0;
+const uint  SHARC_MIN_SAMPLES     = 8u;
+const float SHARC_MAX_ACCUM_NEAR  = 256.0;
+const float SHARC_MAX_ACCUM_MID   = 384.0;
+const float SHARC_MAX_ACCUM_FAR   = 512.0;
+const uint  SHARC_STALE_FRAMES    = 24u;
+const uint  SHARC_TILE_SIZE       = 5u;
+// Match Lumithos' original cache update: one bounce per sample, remaining
+// multi-bounce energy bootstrapped from the previously resolved SHaRC table.
+const uint  SHARC_UPDATE_BOUNCES  = 1u;
+
 void scStoreSurface(uint slot, uint key, vec3 worldPos, vec3 normal) {
     ivec3 cell;
     uint face, lod;
@@ -38,56 +48,6 @@ uint scHashBucket(uint key) {
     return h & (SC_NUM_BUCKETS - 1u);
 }
 
-const float SC_GUIDE_SCALE = 14.0;
-
-uint scPackGuideUV(vec3 dir, uint faceIdx) {
-    vec3 N, T, B;
-    scFaceBasis(faceIdx, N, T, B);
-    vec2 projected = clamp(vec2(dot(dir, T), dot(dir, B)), -1.0, 1.0);
-    // Even scale maps the exact center to 7 without rounding bias.
-    uvec2 uv = uvec2(clamp(round((projected * 0.5 + 0.5) * SC_GUIDE_SCALE), 0.0, SC_GUIDE_SCALE));
-    return uv.x | (uv.y << 4u);
-}
-
-vec3 scUnpackGuideDir(uint uv8, uint faceIdx) {
-    vec3 N, T, B;
-    scFaceBasis(faceIdx, N, T, B);
-    float tx = float(uv8 & 15u) * (2.0 / SC_GUIDE_SCALE) - 1.0;
-    float ty = float((uv8 >> 4u) & 15u) * (2.0 / SC_GUIDE_SCALE) - 1.0;
-    float r2 = tx * tx + ty * ty;
-    if (r2 > 0.96) {
-        float s = sqrt(0.96 / r2);
-        tx *= s;
-        ty *= s;
-        r2 = 0.96;
-    }
-    float tz = sqrt(max(1.0 - r2, 0.04));
-    return normalize(T * tx + B * ty + N * tz);
-}
-
-// Helper: true iff world-space block coordinate is an opaque Track-1 solid full cube.
-bool scIsSolidCubeBlock(ivec3 worldBlock) {
-    #ifdef STAGE_VOXEL_GRID_WRITE
-        return false;
-    #else
-        ivec3 vPos = (worldBlock - cameraPositionInt) + ivec3(VOXEL_RES_XZ / 2, VOXEL_RES_Y / 2, VOXEL_RES_XZ / 2);
-        return cellIsOpaqueCube(vPos);
-    #endif
-}
-
-bool scCellVisibleFromBase(ivec3 baseWorldBlock, ivec3 candWorldBlock, uint lod) {
-    if (lod > 1u || all(equal(baseWorldBlock, candWorldBlock))) return true;
-    if (scIsSolidCubeBlock(candWorldBlock)) return false;
-    ivec3 d = candWorldBlock - baseWorldBlock;
-    int manhattan = abs(d.x) + abs(d.y) + abs(d.z);
-    if (manhattan > 1) {
-        if (d.x != 0 && scIsSolidCubeBlock(baseWorldBlock + ivec3(d.x, 0, 0))) return false;
-        if (d.y != 0 && scIsSolidCubeBlock(baseWorldBlock + ivec3(0, d.y, 0))) return false;
-        if (d.z != 0 && scIsSolidCubeBlock(baseWorldBlock + ivec3(0, 0, d.z))) return false;
-    }
-    return true;
-}
-
 uint scFindSlot(uint key, out uint emptyMask) {
     uint base = scHashBucket(key) * SC_BUCKET_SIZE;
     emptyMask = 0u;
@@ -100,14 +60,21 @@ uint scFindSlot(uint key, out uint emptyMask) {
     return SC_TOTAL_SLOTS;
 }
 
+uint scFindSlot(uint key) {
+    uint unused;
+    return scFindSlot(key, unused);
+}
+
 uint scRequestSurface(uint key, vec3 worldPos, vec3 normal) {
     uint emptyMask;
     uint slot = scFindSlot(key, emptyMask);
     if (slot != SC_TOTAL_SLOTS) {
-        if (scCache.requests[slot] != key && atomicExchange(scCache.requests[slot], key) == 0u) scStoreSurface(slot, key, worldPos, normal);
+        if (scCache.requests[slot] != key) {
+            uint prev = atomicCompSwap(scCache.requests[slot], 0u, key);
+            if (prev == 0u || prev == key) scStoreSurface(slot, key, worldPos, normal);
+        }
         return slot;
     }
-    // Competing keys claim the immutable set of empty slots in the same order.
     uint base = scHashBucket(key) * SC_BUCKET_SIZE;
     while (emptyMask != 0u) {
         slot = base + uint(findLSB(emptyMask));
@@ -119,240 +86,174 @@ uint scRequestSurface(uint key, vec3 worldPos, vec3 normal) {
     return SC_TOTAL_SLOTS;
 }
 
-bool scLoadSlot(uint slot, out vec3 rad, out uint accum, out uint guideUV, out float guideRho) {
-    rad = vec3(0.0);
-    accum = 0u;
-    guideUV = 0x77u;
-    guideRho = 0.0;
+vec3 lumSharcUnpackPhi(uvec4 entry) {
+    vec2 rg = unpackHalf2x16(entry.z);
+    vec2 b0 = unpackHalf2x16(entry.w);
+    return vec3(rg.x, rg.y, b0.x);
+}
+
+uvec2 lumSharcPackPhi(vec3 phi) {
+    vec3 c = clamp(phi, vec3(0.0), vec3(65000.0));
+    return uvec2(packHalf2x16(c.xy), packHalf2x16(vec2(c.z, 0.0)));
+}
+
+// Conservative hemispherical directional albedo matching Luminolith PBR BRDF.
+vec3 lumSharcSurfaceAlbedo(LumSurface s, float nv) {
+    vec4 c0 = vec4(-1.0, -0.0275, -0.572,  0.022);
+    vec4 c1 = vec4( 1.0,  0.0425,  1.040, -0.040);
+    vec4 r = s.rough * c0 + c1;
+    float omv = saturate(1.0 - nv);
+    float omv3 = omv * omv * omv;
+    float a004 = min(r.x * r.x, omv3 * omv3) * r.x + r.y;
+    vec2 ab = clamp(vec2(-1.04, 1.04) * a004 + r.zw, vec2(0.0), vec2(1.0));
+    vec3 envF = s.f0 * ab.x + vec3(ab.y);
+    vec3 diff = (1.0 - s.metal) * s.albedo * max(vec3(0.0), vec3(1.0) - envF);
+    return diff + envF;
+}
+
+bool lumSharcLookupExact(vec3 p, vec3 ng, uint lod, out vec3 outPhi, out uint outSamples) {
+    uint face = scNormalToFace(ng);
+    uint key = scPackKey(scWorldCell(p, ng, lod), face, lod);
+    uint slot = scFindSlot(key);
+    outPhi = vec3(0.0);
+    outSamples = 0u;
     if (slot == SC_TOTAL_SLOTS) return false;
+    uvec4 entry = scCache.entries[slot];
+    outSamples = entry.y & 1023u;
+    outPhi = lumSharcUnpackPhi(entry);
+    return outSamples > 0u;
+}
+
+bool lumSharcQueryRobust(vec3 p, vec3 ng, float rayDist, inout uint rng, out vec3 outPhi) {
+    uint lod = scSelectLod(p);
+    float cs = scCellSize(lod);
+    uint samples = 0u;
+
+    if (rayDist >= cs * 0.5) {
+        uint face = scNormalToFace(ng);
+        vec3 N, T, B;
+        scFaceBasis(face, N, T, B);
+        vec2 j = (vec2(lumRand(rng), lumRand(rng)) - 0.5) * (cs * 0.65);
+        vec3 jp = p + T * j.x + B * j.y;
+        if (lumSharcLookupExact(jp, ng, lod, outPhi, samples) && samples >= SHARC_MIN_SAMPLES) return true;
+    }
+    if (lumSharcLookupExact(p, ng, lod, outPhi, samples) && samples >= SHARC_MIN_SAMPLES) return true;
+    if (lod < 3u && rayDist >= scCellSize(lod + 1u)
+        && lumSharcLookupExact(p, ng, lod + 1u, outPhi, samples) && samples >= SHARC_MIN_SAMPLES) return true;
+    if (lumSharcLookupExact(p, ng, lod, outPhi, samples) && samples > 0u) return true;
+    outPhi = vec3(0.0);
+    return false;
+}
+
+bool lumSharcQuerySimple(vec3 p, vec3 ng, out vec3 outPhi) {
+    uint lod = scSelectLod(p);
+    uint samples = 0u;
+    if (lumSharcLookupExact(p, ng, lod, outPhi, samples) && samples > 0u) return true;
+    if (lod < 3u && lumSharcLookupExact(p, ng, lod + 1u, outPhi, samples) && samples > 0u) return true;
+    if (lod > 0u && lumSharcLookupExact(p, ng, lod - 1u, outPhi, samples) && samples >= SHARC_MIN_SAMPLES) return true;
+    outPhi = vec3(0.0);
+    return false;
+}
+
+uint lumSharcFindOrAlloc(vec3 p, vec3 ng, uint lod) {
+    uint face = scNormalToFace(ng);
+    uint key = scPackKey(scWorldCell(p, ng, lod), face, lod);
+    return scRequestSurface(key, p, ng);
+}
+
+void lumSharcDeposit(uint slot, vec3 phi, inout uint rng) {
+    if (slot >= SC_TOTAL_SLOTS) return;
+    vec3 c = clamp(phi, vec3(0.0), vec3(1024.0));
+    vec3 jitter = vec3(lumRand(rng), lumRand(rng), lumRand(rng));
+    uvec3 q = uvec3(floor(c * SHARC_RAD_SCALE + jitter));
+    if (q.x > 0u) atomicAdd(scCache.accum[slot].x, q.x);
+    if (q.y > 0u) atomicAdd(scCache.accum[slot].y, q.y);
+    if (q.z > 0u) atomicAdd(scCache.accum[slot].z, q.z);
+    atomicAdd(scCache.accum[slot].w, 1u);
+}
+
+// Resolve one slot's per-frame stochastic accumulation into the published table.
+void lumSharcResolveSlot(uint slot) {
+    if (slot >= SC_TOTAL_SLOTS) return;
+    uvec4 acc = scCache.accum[slot];
+    if (acc.w == 0u) {
+        uint staleKey = scCache.requests[slot];
+        if (staleKey == 0u && scReadKey(slot) != 0u && scFrameAge(scReadMeta(slot)) >= SHARC_STALE_FRAMES) {
+            scClearEntry(slot);
+        }
+        return;
+    }
+    scCache.accum[slot] = uvec4(0u);
+    uint frame = scCurrFrame14();
+    uint key = scReadKey(slot);
+    if (key == 0u) {
+        key = scCache.requests[slot];
+        if (key == 0u) return;
+        scCache.entries[slot].x = key;
+        scCache.entries[slot].y = scPackMeta(0u, frame, 0u);
+        scCache.requests[slot] = 0u;
+    }
     uint meta = scReadMeta(slot);
-    uvec2 words = scReadRad(slot);
-    accum = meta & 1023u;
-    guideUV = meta >> 24u;
-    vec2 bg = unpackHalf2x16(words.y);
-    rad = max(vec3(unpackHalf2x16(words.x), bg.x), vec3(0.0));
-    guideRho = saturate(bg.y);
-    return accum > 0u;
+    uint oldSamples = meta & 1023u;
+    uint lod = key >> 30u;
+    float maxAccum = (lod == 0u) ? SHARC_MAX_ACCUM_NEAR : (lod == 1u ? SHARC_MAX_ACCUM_MID : SHARC_MAX_ACCUM_FAR);
+    vec3 oldPhi = lumSharcUnpackPhi(scCache.entries[slot]);
+    float nNew = float(acc.w);
+    vec3 framePhi = vec3(acc.xyz) * (1.0 / (nNew * SHARC_RAD_SCALE));
+    float nOld = float(oldSamples);
+    float blend = (nOld < 0.5) ? 1.0 : (nNew / (nOld + nNew));
+    vec3 nextPhi = mix(oldPhi, framePhi, blend);
+    uint nextSamples = uint(min(nOld + nNew, maxAccum) + 0.5);
+    uvec2 packedPhi = lumSharcPackPhi(nextPhi);
+    uint nextMeta = (nextSamples & 1023u) | ((frame & SC_FRAME_MASK) << 10u);
+    scCache.entries[slot] = uvec4(key, nextMeta, packedPhi.x, packedPhi.y);
 }
 
-uint scFindSlot(uint key) {
-    uint unused;
-    return scFindSlot(key, unused);
-}
-
-bool scReadSlot(uint key, out vec3 rad, out uint accum, out uint guideUV, out float guideRho) {
-    return scLoadSlot(scFindSlot(key), rad, accum, guideUV, guideRho);
-}
-
-// Shared cold fallback. Only stochastic sampling requests the parent patch.
-vec3 scResolveRadiance(vec3 worldPos, vec3 normal, uint faceIdx, uint lod,
-                       vec3 rad, uint accum, const bool requestParent) {
-    if (accum >= 3u || lod >= 3u) return rad;
-    uint parent = lod + 1u;
-    uint key = scPackKey(scWorldCell(worldPos, normal, parent), faceIdx, parent);
-    uint slot = requestParent ? scRequestSurface(key, worldPos, normal) : scFindSlot(key);
-    vec3 coarse;
-    uint samples, guide;
-    float rho;
-    if (scLoadSlot(slot, coarse, samples, guide, rho) && samples >= 2u)
-        return accum > 0u ? mix(coarse, rad, float(accum) * (1.0 / 3.0)) : coarse;
-    return rad;
-}
-
-vec3 readRadianceCache(vec3 worldPos, vec3 normal) {
-    uint lod = scSelectLod(worldPos);
-    uint faceIdx = scNormalToFace(normal);
-    uint key = scPackKey(scWorldCell(worldPos, normal, lod), faceIdx, lod);
-    vec3 rad;
-    uint accum, guide;
-    float rho;
-    scReadSlot(key, rad, accum, guide, rho);
-    return scResolveRadiance(worldPos, normal, faceIdx, lod, rad, accum, false);
-}
-
-// Registration without an unused lookup when path guiding is disabled.
+// ---- Public API consumed by shading passes ----
 void requestRadianceCache(vec3 worldPos, vec3 normal) {
     uint lod = scSelectLod(worldPos);
-    uint key = scPackKey(scWorldCell(worldPos, normal, lod), scNormalToFace(normal), lod);
+    uint face = scNormalToFace(normal);
+    uint key = scPackKey(scWorldCell(worldPos, normal, lod), face, lod);
     scRequestSurface(key, worldPos, normal);
 }
 
-// Reject tangent-plane jitter that crosses an occluding cell.
-vec3 scJitterPosition(vec3 worldPos, vec3 normal, uint faceIdx, uint lod, vec2 rand, float radius) {
-    float cSize = scCellSize(lod);
-
-    vec3 baseShift = scShiftedPosition(worldPos, normal, cSize);
-    ivec3 baseBlock = worldBlockFromShifted(baseShift);
-
-    vec3 N, T, B;
-    scFaceBasis(faceIdx, N, T, B);
-    float phi = TWO_PI * rand.x;
-    float r = radius * cSize * sqrt(rand.y);
-    vec3 jPos = worldPos + T * (r * cos(phi)) + B * (r * sin(phi));
-
-    ivec3 candBlock = worldBlockFromShifted(scShiftedPosition(jPos, normal, cSize));
-    return scCellVisibleFromBase(baseBlock, candBlock, lod) ? jPos : worldPos;
+vec3 sampleRadianceCacheSmooth(vec3 worldPos, vec3 normal) {
+    // Luminolith only exposes sharcQueryRobust (tangent-plane stochastic jitter +
+    // exact/coarse LOD fallback); use it for smooth queries as well.
+    uint rng = lumMixBits(floatBitsToUint(worldPos.x) ^
+                          (floatBitsToUint(worldPos.y) * 0x9e3779b9u) ^
+                          (floatBitsToUint(worldPos.z) * 0x85ebca6bu) ^
+                          (uint(frameCounter) * 0xc2b2ae35u));
+    vec3 phi;
+    uint lod = scSelectLod(worldPos);
+    float cs = scCellSize(lod);
+    if (lumSharcQueryRobust(worldPos, normal, cs, rng, phi)) return phi;
+    requestRadianceCache(worldPos, normal);
+    return vec3(0.0);
 }
 
 vec3 sampleRadianceCacheStochastic(vec3 worldPos, vec3 normal, vec2 rand) {
+    requestRadianceCache(worldPos, normal);
+    uint rng = lumMixBits(floatBitsToUint(rand.x) ^ (floatBitsToUint(rand.y) * 0x9e3779b9u));
+    vec3 phi;
     uint lod = scSelectLod(worldPos);
-    uint faceIdx = scNormalToFace(normal);
-    vec3 queryPos = scJitterPosition(worldPos, normal, faceIdx, lod, rand, 0.45);
-    uint key = scPackKey(scWorldCell(worldPos, normal, lod), faceIdx, lod);
-    vec3 rad;
-    uint accum, gUV;
-    float gRho;
-    scLoadSlot(scRequestSurface(key, worldPos, normal), rad, accum, gUV, gRho);
-    uint tapKey = scPackKey(scWorldCell(queryPos, normal, lod), faceIdx, lod);
-    if (tapKey != key) {
-        vec3 tapRad;
-        uint tapAccum;
-        if (scReadSlot(tapKey, tapRad, tapAccum, gUV, gRho) && tapAccum >= 3u) return tapRad;
-    }
-    return scResolveRadiance(worldPos, normal, faceIdx, lod, rad, accum, true);
+    float cs = scCellSize(lod);
+    if (lumSharcQueryRobust(worldPos, normal, cs, rng, phi)) return phi;
+    return vec3(0.0);
 }
 
-// Interpolate measured irradiance from coplanar surface patches.
-vec4 scSampleSurfaceLod(vec3 worldPos, vec3 normal, uint faceIdx, uint lod) {
-    float cSize = scCellSize(lod);
-
-    vec3 N, T, B;
-    scFaceBasis(faceIdx, N, T, B);
-    // Use strictly positive canonical tangent axes so [minCell, minCell + ax0 + ax1] brackets fCell!
-    ivec3 ax0 = ivec3(round(abs(T)));
-    ivec3 ax1 = ivec3(round(abs(B)));
-
-    vec3 shifted = scShiftedPosition(worldPos, normal, cSize);
-    ivec3 baseBlock = worldBlockFromShifted(shifted);
-    ivec3 centerCell = scCellFromShifted(shifted, lod);
-    uint centerSlot = scRequestSurface(scPackKey(centerCell, faceIdx, lod), worldPos, normal);
-
-    vec3 fCell;
-    if (lod == 0u) {
-        fCell = vec3((cameraPositionInt & 255) << 1) + shifted * 2.0 - 0.5;
-    } else {
-        int shift = int(lod - 1u);
-        ivec3 localBase = cameraPositionInt - ((cameraPositionInt >> shift) << shift);
-        fCell = vec3(cameraPositionInt >> shift) + (vec3(localBase) + shifted) / cSize - 0.5;
-    }
-    ivec3 minCell = ivec3(floor(fCell));
-    vec3 frac3 = fCell - vec3(minCell);
-    vec2 tf = vec2(dot(frac3, vec3(ax0)), dot(frac3, vec3(ax1)));
-    // Keep the fixed normal-axis cell identical to centerCell so bilinear taps stay strictly coplanar!
-    vec3 nAbs = abs(N);
-    if (nAbs.x > 0.5)      minCell.x = centerCell.x;
-    else if (nAbs.y > 0.5) minCell.y = centerCell.y;
-    else                   minCell.z = centerCell.z;
-
-    vec3 sumRad = vec3(0.0);
-    float sumW = 0.0;
-
-    for (int j = 0; j < 2; ++j) {
-        for (int i = 0; i < 2; ++i) {
-            float bw = (i == 0 ? 1.0 - tf.x : tf.x) * (j == 0 ? 1.0 - tf.y : tf.y);
-            ivec3 c = minCell + ax0 * i + ax1 * j;
-            bool isCenter = all(equal(c, centerCell));
-
-            if (!isCenter && lod <= 1u) {
-                vec3 tapPos = worldPos + vec3(ax0) * ((float(i) - tf.x) * cSize) + vec3(ax1) * ((float(j) - tf.y) * cSize);
-                ivec3 tapBlock = worldBlockFromShifted(scShiftedPosition(tapPos, normal, cSize));
-                if (!scCellVisibleFromBase(baseBlock, tapBlock, lod)) continue;
-            }
-
-            vec3 r;
-            uint accum, gUV;
-            float gRho;
-            uint slot = isCenter ? centerSlot : scFindSlot(scPackKey(c, faceIdx, lod));
-            bool tapHit = scLoadSlot(slot, r, accum, gUV, gRho);
-            if (tapHit) {
-                float w = bw * smoothstep(0.0, 6.0, float(accum));
-                sumRad += r * w;
-                sumW   += w;
-            } else if (lod < 3u && isCenter) {
-                ivec3 pc = scWorldCell(worldPos, normal, lod + 1u);
-                vec3 pr;
-                uint pAccum, pGUV;
-                float pGRho;
-                if (scReadSlot(scPackKey(pc, faceIdx, lod + 1u), pr, pAccum, pGUV, pGRho)) {
-                    float w = bw * 0.6 * smoothstep(0.0, 6.0, float(pAccum));
-                    sumRad += pr * w;
-                    sumW   += w;
-                }
-            }
-        }
-    }
-
-    return vec4(sumRad, sumW);
+vec3 readRadianceCache(vec3 worldPos, vec3 normal) {
+    return sampleRadianceCacheSmooth(worldPos, normal);
 }
 
-vec3 sampleRadianceCacheSmooth(vec3 worldPos, vec3 normal) {
-    uint firstLod = scSelectLod(worldPos);
-    uint lastLod = firstLod;
-    uint face = scNormalToFace(normal);
-    float blend = 0.0;
-    if (firstLod < 3u) {
-        float start = scLodBoundary[firstLod] - 2.0 * scCellSize(firstLod + 1u);
-        float d2 = dot(worldPos, worldPos);
-        if (d2 > start * start) {
-            lastLod += 1u;
-            blend = smoothstep(start * start, scLodBoundarySq[firstLod], d2);
-        }
-    }
-
-    // Warm both levels at a boundary, even if one has no published radiance yet.
-    vec3 radiance = vec3(0.0);
-    bool hasFine = false;
-    for (uint lod = firstLod; lod <= lastLod; ++lod) {
-        vec4 sum = scSampleSurfaceLod(worldPos, normal, face, lod);
-        if (sum.w > 0.0) {
-            vec3 value = sum.rgb / sum.w;
-            radiance = hasFine ? mix(radiance, value, blend) : value;
-            hasFine = true;
-        }
-    }
-    return radiance;
-}
-
-// Native Surface-Hemisphere vMF Path Guiding lookup (reads 8-bit tangent-plane dominant direction + concentration).
-bool queryRCPathGuide(vec3 worldPos, vec3 normal, bool registerSurface, vec2 jitterRand, out vec3 guideDir, out float guideKappa, out float guideProb) {
-    guideDir   = normal;
-    guideKappa = 0.0;
-    guideProb  = 0.0;
-
-    #ifndef PATH_GUIDING
-        if (registerSurface) requestRadianceCache(worldPos, normal);
-        return false;
-    #endif
-
-    uint lod = scSelectLod(worldPos);
-    uint faceIdx = scNormalToFace(normal);
-    vec3 queryPos = worldPos;
-    if (!registerSurface) {
-        queryPos = scJitterPosition(worldPos, normal, faceIdx, lod, jitterRand, 0.35);
-    }
-
-    ivec3 cell = scWorldCell(queryPos, normal, lod);
-    uint key = scPackKey(cell, faceIdx, lod);
-
-    vec3 rad;
-    uint accum, gUV;
-    float gRho;
-    uint slot = registerSurface ? scRequestSurface(key, worldPos, normal) : scFindSlot(key);
-    bool hit = scLoadSlot(slot, rad, accum, gUV, gRho);
-    if (hit && accum >= 10u && gRho > 0.14) {
-        float conf = saturate((float(accum) - 6.0) / 24.0);
-        float rho  = clamp(gRho * conf, 0.0, 0.85);
-        if (rho > 0.12) {
-            vec3 rawDir = scUnpackGuideDir(gUV, faceIdx);
-            if (dot(rawDir, normal) > 0.05) {
-                guideDir   = normalize(rawDir + normal * 0.15);
-                guideKappa = clamp((3.0 * rho - rho * rho * rho) / max(1.0 - rho * rho, 0.12), 0.5, 6.0);
-                guideProb  = clamp(0.55 * rho, 0.0, 0.50);
-                return true;
-            }
-        }
-    }
+// Legacy vMF query is superseded by Plan B (LumistralGuide.glsl); retained as a
+// surface-registration stub for callers that only request cache updates.
+bool queryRCPathGuide(vec3 worldPos, vec3 normal, bool registerSurface, vec2 jitterRand,
+                      out vec3 guideDir, out float guideKappa, out float guideProb) {
+    guideDir = normal; guideKappa = 0.0; guideProb = 0.0;
+    if (registerSurface) requestRadianceCache(worldPos, normal);
     return false;
 }
 
 #endif
+

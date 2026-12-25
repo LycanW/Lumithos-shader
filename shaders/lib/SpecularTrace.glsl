@@ -2,16 +2,23 @@
 #define LIB_SPECULAR_TRACE_GLSL
 
 #define VOXEL_TRACE_ALLOW_ENTITIES
+#define TRACE_LOCAL_LIGHTS
 #include "/lib/Raytrace.glsl"
+#undef TRACE_LOCAL_LIGHTS
 #undef VOXEL_TRACE_ALLOW_ENTITIES
 #include "/lib/HitLighting.glsl"
 #include "/lib/RadianceCache.glsl"
+#include "/lib/LumistralSampling.glsl"
 #include "/lib/GlossLobe.glsl"
 
 vec3 sampleReflectionDirection(vec3 viewDir, vec3 shadeNormal, float roughness, ivec2 samplePx, int sampleIndex, out vec3 H) {
     H = shadeNormal;
     if (usesMirrorDirection(roughness)) return reflect(-viewDir, shadeNormal);
-    return sampleGGXVNDF(viewDir, shadeNormal, roughness, sampleBlueNoiseRG(samplePx, sampleIndex), H);
+    float alpha = max(roughness * roughness, 0.004);
+    vec3 dir = lumSampleUnbiasedBoundedVNDF(viewDir, shadeNormal, alpha,
+                                            sampleBlueNoiseRG(samplePx, sampleIndex));
+    H = normalize(viewDir + dir);
+    return dir;
 }
 
 float specularBounceShare(float roughness, float f0) {
@@ -22,8 +29,10 @@ bool hasReflectionVoxel(ivec3 voxel) {
     return inVoxelBounds(voxel) && cellHasTerrain(texelFetch(voxelGridTex, voxel, 0).r);
 }
 
-vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
-                          out float hitDist, out uint entityPose, out vec3 skyThroughput) {
+vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
+                            out float hitDist, out uint entityPose, out vec3 skyThroughput,
+                            vec3 primaryX, uint lumSlot, uint lumCount, float lumPNee,
+                            float lumPdfSpec, bool useLumNee) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
     float bounceSkyLight = 0.0;
@@ -56,7 +65,16 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
         if (hit.dist <= 0.0) break;
 
         float emission = specularHitEmission(hit, rayOrig, roughness);
-        radiance += throughput * hit.albedo * (emission * EMISSIVE_SCALE);
+        if (useLumNee && bounce == 0 && emission > 0.0) {
+            float cosY = dot(hit.normal, -rayDir);
+            if (cosY > 0.0) {
+                float misW = lumReverseMisWeight(primaryX, hit, cosY, lumPdfSpec,
+                                                 lumSlot, lumCount, lumPNee);
+                radiance += throughput * hit.albedo * (emission * EMISSIVE_SCALE) * misW;
+            }
+        } else {
+            radiance += throughput * hit.albedo * (emission * EMISSIVE_SCALE);
+        }
 
         vec3 direct = evaluateHitDirect(hit, rayDir, lightDir);
 
@@ -115,6 +133,12 @@ vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx
         #endif
     }
     return radiance;
+}
+
+vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
+                          out float hitDist, out uint entityPose, out vec3 skyThroughput) {
+    return traceVoxelReflectionEx(rayOrig, rayDir, roughness, bnPx, hitDist, entityPose, skyThroughput,
+                                  vec3(0.0), 0u, 0u, 0.0, 1.0, false);
 }
 
 #endif

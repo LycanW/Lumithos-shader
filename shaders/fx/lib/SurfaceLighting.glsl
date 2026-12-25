@@ -6,7 +6,7 @@
 // Response of a traced surface to incident direct and cached light.
 // Emission, visibility and accumulated path throughput belong to the caller.
 vec3 secondaryHitLighting(TraceHit hit, vec3 rayDir, vec3 lightDir, vec3 direct, vec3 bounce, bool mirrorPath) {
-    if (!isLabPBRMetal(hit.f0)) return hit.albedo * (direct * INV_PI + bounce * 0.85);
+    if (!isLabPBRMetal(hit.f0)) return hit.albedo * (direct * INV_PI + bounce);
     float nv = max(-dot(hit.normal, rayDir), 1e-4);
     vec3 F0 = evalLabPBRF0(hit.f0, hit.albedo);
     vec3 reflected = evalEnvBRDF(F0, nv, hit.roughness) * bounce;

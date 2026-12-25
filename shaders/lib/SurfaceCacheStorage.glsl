@@ -14,8 +14,9 @@ const uint SC_FRAME_MASK = 16383u;
 // prepare3 stages metadata and RG in the two request words of each pair.
 // prepare4 consumes them before screen and translucent passes may request slots.
 // composite resolves requests before the next frame selects update pairs.
-layout(std430, binding = 2) buffer SurfaceCacheBuffer {
+layout(std430, binding = 2) coherent buffer SurfaceCacheBuffer {
     uvec4 entries[SC_TOTAL_SLOTS]; // key, metadata, packed RG, packed B and concentration
+    uvec4 accum[SC_TOTAL_SLOTS];   // Luminolith SHaRC per-frame stochastic accumulation
     uint requests[SC_TOTAL_SLOTS];
     uint stagedBlueRho[SC_PAIR_COUNT];
     uvec2 surfaces[SC_TOTAL_SLOTS];

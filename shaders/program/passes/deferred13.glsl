@@ -4,6 +4,7 @@
 #include "/fx/lib/SkyShadow.glsl"
 #include "/fx/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"
+#include "/lib/LumistralSampling.glsl"
 #include "/lib/SurfaceGuide.glsl"
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
@@ -292,6 +293,14 @@ void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(px, res))) return;
+
+    // Luminolith DrainGrid + scanPrimaryGrid: promote lookup-queued cells and
+    // queue primary visible cells as build jobs for the next prepare4.
+    lumScanPrimaryGridPixel(px);
+    {
+        uint linear = uint(px.y) * uint(res.x) + uint(px.x);
+        if (linear < LUM_MAX_PENDING_KEYS) lumDrainPendingGrid(linear);
+    }
 
     vec2 uv = (vec2(px) + 0.5) * texelSize();
     float depth = texelFetch(depthtex1, px, 0).r;

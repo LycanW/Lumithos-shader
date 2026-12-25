@@ -3,6 +3,8 @@
 #include "/lib/EmitterSampling.glsl"
 #include "/lib/HitLighting.glsl"
 #include "/lib/RadianceCache.glsl"
+#include "/lib/LumistralSamplingStorage.glsl"
+#include "/lib/LumistralSampling.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
@@ -117,7 +119,7 @@ void main() {
         TraceHit hit = traceScene(vec3(0.0), direction, 1.0, true);
         vec3 gi = vec3(0.0);
         if (hit.hit) {
-            vec3 emitted = indirectHitEmission(hit, vec3(0.0), direction);
+            vec3 emitted = lumHitEmission(hit);
             vec3 lightDir = getShadowLightDir();
             vec3 direct = evaluateHitDirect(hit, direction, lightDir);
             vec3 bounce = (hit.dist > 0.0) ? readRadianceCache(hit.worldPos, hit.normal) : vec3(0.0);
@@ -228,5 +230,18 @@ void main() {
         imageStore(exposureImg, irradianceCoord(int(index), 0), vec4(skyIrr, skyVis));
         imageStore(exposureImg, irradianceCoord(int(index), 1), vec4(openIrr, 1.0));
         imageStore(exposureImg, irradianceCoord(int(index), 2), vec4(handIrr, 1.0));
+    }
+
+    // Clear per-frame sampling queues after prepare4 consumed them and before
+    // this frame's deferred passes enqueue the next batch.
+    barrier();
+    for (uint w = index; w < LUM_GRID_HASH_BLOOM_BITS / 32u; w += gl_WorkGroupSize.x) {
+        lumSampling.pendingBloom[w] = 0u;
+    }
+    if (index == 0u) {
+        lumSampling.gridControl[0] = 0u;
+        lumSampling.gridControl[1] = 0u;
+        lumSampling.gridControl[2] = 0u;
+        lumSampling.guideControl[0] = 0u;
     }
 }

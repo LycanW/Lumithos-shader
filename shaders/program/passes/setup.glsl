@@ -5,6 +5,7 @@
 #define STAGE_BRICK_WRITE
 #define STAGE_SUPER_WRITE
 #include "/lib/SurfaceCacheStorage.glsl"
+#include "/lib/LumistralSamplingStorage.glsl"
 #include "/lib/SceneReset.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
@@ -55,7 +56,12 @@ void main() {
 
     if (slot < SC_TOTAL_SLOTS) {
         scClearEntry(slot);
+        scCache.accum[slot] = uvec4(0u);
         scCache.requests[slot] = 0u;
+    }
+    {
+        uint linear = voxelLinearIndex(v);
+        lumResetSamplingStorageAt(linear, uint(VOXEL_RES_XZ * VOXEL_RES_Y * VOXEL_RES_XZ));
     }
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
     if (slot < 2u * cloudPageCount) cloudTiles.words[slot] = 0u;
