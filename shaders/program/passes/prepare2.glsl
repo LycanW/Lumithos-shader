@@ -181,7 +181,7 @@ void main() {
             bool maybeEmit = (e4 > 0u) || triAtlasMayEmit(uv0, uv1, uv2, atlasTexSize)
                           || (isQuad && triAtlasMayEmit(uv0, uv2, uv0 + uv2 - uv1, atlasTexSize));
             if (maybeEmit) {
-                float area = (isQuad ? 1.0 : 0.5) * length(cross(e1, e2));
+                float area = emitterPrimitiveArea(length(cross(e1, e2)), isQuad);
                 if (area > 1e-6) {
                     vec3 triRgbSum = vec3(0.0);
                     vec3 triPosSum = vec3(0.0);

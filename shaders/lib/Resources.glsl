@@ -143,6 +143,12 @@ layout(std430, binding = 0) REFLECTION_GEOMETRY_ACCESS buffer SurfacePoolBuffer 
     SurfaceVoxel surfaces[];
 } surfacePool;
 
+// Keep runtime face indexing on the SSBO. Copying face[6] to a private
+// array before indexing it is costly in the path-tracing kernels.
+uint readSurfaceFace(uint slot, uint face) {
+    return surfacePool.surfaces[slot].face[face];
+}
+
 SurfaceVoxel readSurface(uint slot) {
     SurfaceVoxel sv = surfacePool.surfaces[slot];
     sv.primHead &= PRIM_END;
@@ -246,26 +252,20 @@ ivec2 cameraHdrTileOffset(ivec2 res) {
     #endif
 }
 
-// FSR 3.1 Halton(2, 3) subpixel jitter (1-based phase, exact across vertex/deferred/TAAU).
-float haltonSeq(int index, int base) {
-    float f = 1.0;
-    float r = 0.0;
-    int i = index;
-    while (i > 0) {
-        f /= float(base);
-        r += f * float(i % base);
-        i /= base;
-    }
-    return r;
-}
-
-
-// Subpixel jitter in [-0.5, +0.5] render pixels.
+// The FSR 3.1 presets use at most 32 phases. Reverse the binary digits
+// directly. The base-3 recurrence retains the original GPU rounding.
 vec2 getTaaJitterPx(int frame) {
     #ifdef TAA_ENABLED
         int n = fsrJitterPhaseCount;
-        int phase = ((frame % n + n) % n) + 1;
-        return vec2(haltonSeq(phase, 2), haltonSeq(phase, 3)) - 0.5;
+        uint k = uint((frame % n + n) % n) + 1u;
+        float x = float(bitfieldReverse(k) >> 24u) * (1.0 / 256.0);
+        float y = 0.0, f = 1.0;
+        while (k > 0u) {
+            f /= 3.0;
+            y += f * float(k % 3u);
+            k /= 3u;
+        }
+        return vec2(x, y) - 0.5;
     #else
         return vec2(0.0);
     #endif
@@ -371,7 +371,8 @@ vec2 rasterDiffuseWeights(vec3 worldPos) {
 }
 
 bool inVoxelBounds(ivec3 v) {
-    return all(greaterThanEqual(v, ivec3(0))) && all(lessThan(v, ivec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ)));
+    // A negative component wraps above the corresponding positive limit.
+    return all(lessThan(uvec3(v), uvec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ)));
 }
 
 // ---- Shadow Space Distortion (adaptive radial focus preserves near texel density up to 320m) ----
@@ -459,7 +460,7 @@ GBufferMat readGBuffer(ivec2 pixel) {
     GBufferMat m;
     m.albedo      = srgbToLinear(c0.rgb);
     m.ao          = c0.a;
-    vec4 faceLight = unpackUnorm4x8(g1.y);
+    vec3 faceLight = unpackGBufferLight(g1.y);
     m.blockLight  = faceLight.x;
     m.skyLight    = faceLight.y;
     m.vertexAO    = faceLight.z;
@@ -475,7 +476,7 @@ GBufferMat readGBuffer(ivec2 pixel) {
     return m;
 }
 
-// Fast geometry-only G-Buffer helpers: skip colortex1 albedo unpack & pow(2.2) inside denoisers/SSRT!
+// Geometry-only G-buffer reads skip albedo unpacking and conversion in the denoisers.
 void readGBufferNormals(ivec2 pixel, out vec3 geoNormal, out vec3 shadeNormal) {
     uint g1 = texelFetch(colortex2, pixel, 0).r;
     unpackGBufferNormals(g1, geoNormal, shadeNormal);
@@ -532,14 +533,21 @@ float surfaceEmission(float pbrEmit, float blockEmit, float f0Raw, vec3 albedoLi
     return blockEmit * pow(saturate((maxOf(albedoLinear) - 0.15) * (1.0 / 0.85)), 1.5);
 }
 
-// Metals always trace specular across the full roughness range [0..1] (since kD = 0);
-// dielectrics trace up to SPECULAR_ROUGH_CUTOFF and blend smoothly into diffuseGI above 0.50.
 bool usesMirrorDirection(float roughness) {
     return roughness < 0.08;
 }
 
+// Conductors need a specular response even when only the local environment is available.
+float specularTraceWeight(float roughness, bool metal) {
+    return metal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, roughness);
+}
+
 bool hasSpecularTrace(float roughness, float f0Raw, bool isHand) {
-    return !isHand && (roughness <= SPECULAR_ROUGH_CUTOFF || isLabPBRMetal(f0Raw));
+    #ifdef SPECULAR_REFLECTIONS
+        return !isHand && (roughness <= SPECULAR_ROUGH_CUTOFF || isLabPBRMetal(f0Raw));
+    #else
+        return false;
+    #endif
 }
 
 vec3 evalLabPBRF0(float f0Raw, vec3 albedoLinear) {
@@ -567,26 +575,29 @@ vec3 evalLabPBRF0(float f0Raw, vec3 albedoLinear) {
 
 // Flags are derived from completed shadow geometry, before any scene query.
 const uint CELL_TERRAIN = 1u;
-const uint CELL_OPAQUE_CUBE = 2u;
+const uint CELL_OPAQUE_CUBE = 2u; // With CELL_TERRAIN; otherwise an empty-box scale bit.
 const uint CELL_ENTITY = 4u;
+// Higher bits belong to the empty box OR an occupied cell, never both.
+const uint CELL_PACKETS = 8u;
+const uint CELL_BASIS_SHIFT = 4u; // bits 4..5, packet projection
+const uint CELL_PRIMITIVES = 64u;
+const uint CELL_FACE_SHIFT = 7u;  // bits 7..12, in canonical face order
+const uint CELL_FACES = 63u << CELL_FACE_SHIFT;
+const uint CELL_UNIFORM_CUBE = 1u << 13u;
 #include "/fx/lib/VoxelEmptyBounds.glsl"
 
 bool cellHasTerrain(uint descriptor) {
     return (descriptor & CELL_TERRAIN) != 0u;
 }
 
-bool hasOpaqueCubeFaces(SurfaceVoxel surface) {
-    if (surface.primHead != PRIM_END) return false;
-    for (int face = 0; face < 6; ++face) {
-        uint desc = surface.face[face];
-        if (desc != 0u && !faceIsTranslucent(desc)) return true;
-    }
-    return false;
+bool isOpaqueCubeDescriptor(uint descriptor) {
+    const uint mask = CELL_TERRAIN | CELL_OPAQUE_CUBE;
+    return (descriptor & mask) == mask;
 }
 
 #ifndef STAGE_VOXEL_GRID_WRITE
 bool cellIsOpaqueCube(ivec3 voxel) {
-    return inVoxelBounds(voxel) && (texelFetch(voxelGridTex, voxel, 0).r & CELL_OPAQUE_CUBE) != 0u;
+    return inVoxelBounds(voxel) && isOpaqueCubeDescriptor(texelFetch(voxelGridTex, voxel, 0).r);
 }
 #endif
 

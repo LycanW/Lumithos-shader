@@ -21,8 +21,14 @@ uint emptyRegionDescriptor(ivec3 region, bool emptyRegion) {
         }
     }
     barrier();
-    return occupiedScales == 0u ? EMPTY_CUBE_64 :
-           occupiedScales == 1u ? EMPTY_CUBE_32 : EMPTY_CUBE_16;
+    if (occupiedScales == 3u) return EMPTY_CUBE_16;
+    // Clip a partial 64^3 parent here so tracing never needs a special
+    // boundary case. Every dimension is a multiple of two 16^3 regions.
+    ivec3 last = ivec3(SUPER_RES_XZ, SUPER_RES_Y, SUPER_RES_XZ) - 1;
+    ivec3 lo = occupiedScales == 0u ? ivec3(0) : (region & 2);
+    ivec3 hi = occupiedScales == 0u ? min(last - (region & ~3), ivec3(3)) : lo + 1;
+    return EMPTY_REGION_UNITS | uint((lo.x << 3) | (lo.y << 5) | (lo.z << 7) |
+                                     (hi.x << 9) | (hi.y << 11) | (hi.z << 13));
 }
 
 void main() {

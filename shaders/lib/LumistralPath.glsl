@@ -60,10 +60,6 @@ void lumVertexBranches(LumSurface s, float nv, uint pgRoot, float pgAlpha, float
     pCosBr = max(0.0, 1.0 - pSpecBr - pGuideBr);
 }
 
-vec3 lumRayOrigin(vec3 x, vec3 ng) {
-    return x + ng * 0.02;
-}
-
 TraceHit lumTraceFrom(vec3 x, vec3 ng, vec3 dir) {
     return traceScene(lumRayOrigin(x, ng), dir, 0.0, true, false);
 }

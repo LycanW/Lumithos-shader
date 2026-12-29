@@ -1,15 +1,20 @@
 #define STAGE_VOXEL_CELL_BOUNDS
 #include "/fx/lib/VoxelClassification.glsl"
-#include "/fx/lib/VoxelPrimitiveBounds.glsl"
 #include "/lib/VoxelCellBounds.glsl"
+#include "/fx/lib/VoxelPrimitiveBounds.glsl"
 
 layout(local_size_x = 8, local_size_y = 4, local_size_z = 4) in;
 const ivec3 workGroups = ivec3(20, 24, 40);
 
 void main() {
     ivec3 voxel = ivec3(gl_GlobalInvocationID);
-    uint first = classifyVoxel(voxel);
+    uint cell;
+    uvec2 cube;
+    uint first = classifyVoxel(voxel, cell, cube);
     if (first != PRIM_END) {
-        voxelCellBounds.cells[voxelLinearIndex(voxel)] = buildVoxelPrimitiveBounds(first);
+        voxelCellBounds.cells[voxelLinearIndex(voxel)] = buildVoxelPrimitiveBounds(first, cell);
+        imageStore(voxelGridImg, voxel, uvec4(cell));
+    } else if ((cell & CELL_UNIFORM_CUBE) != 0u) {
+        voxelCellBounds.cells[voxelLinearIndex(voxel)] = cube;
     }
 }

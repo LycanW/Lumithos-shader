@@ -11,7 +11,7 @@ struct ScenePrim {
 layout(std430, binding = 1) REFLECTION_GEOMETRY_ACCESS buffer PrimPoolBuffer {
     uint primCount;
     uint entityPrimCount;
-    uint pad1;
+    uint packetCount;  // Reset by prepare, used only to allocate terrain packets.
     uint pad2;
     uvec4 records[];
 } primPool;

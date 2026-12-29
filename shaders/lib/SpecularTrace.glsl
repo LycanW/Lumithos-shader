@@ -8,7 +8,10 @@
 #undef VOXEL_TRACE_ALLOW_ENTITIES
 #include "/lib/HitLighting.glsl"
 #include "/lib/RadianceCache.glsl"
+#include "/lib/LumistralCommon.glsl"
+#if defined(LUMI_SPECULAR_NEE)
 #include "/lib/LumistralSampling.glsl"
+#endif
 #include "/lib/GlossLobe.glsl"
 
 vec3 sampleReflectionDirection(vec3 viewDir, vec3 shadeNormal, float roughness, ivec2 samplePx, int sampleIndex, out vec3 H) {
@@ -19,10 +22,6 @@ vec3 sampleReflectionDirection(vec3 viewDir, vec3 shadeNormal, float roughness, 
                                             sampleBlueNoiseRG(samplePx, sampleIndex));
     H = normalize(viewDir + dir);
     return dir;
-}
-
-float specularBounceShare(float roughness, float f0) {
-    return isLabPBRMetal(f0) ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, roughness);
 }
 
 bool hasReflectionVoxel(ivec3 voxel) {
@@ -65,6 +64,7 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
         if (hit.dist <= 0.0) break;
 
         float emission = specularHitEmission(hit, rayOrig, roughness);
+        #if defined(LUMI_SPECULAR_NEE)
         if (useLumNee && bounce == 0 && emission > 0.0) {
             float cosY = dot(hit.normal, -rayDir);
             if (cosY > 0.0) {
@@ -72,29 +72,31 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
                                                  lumSlot, lumCount, lumPNee);
                 radiance += throughput * hit.albedo * (emission * EMISSIVE_SCALE) * misW;
             }
-        } else {
+        } else
+        #endif
+        {
             radiance += throughput * hit.albedo * (emission * EMISSIVE_SCALE);
         }
 
         vec3 direct = evaluateHitDirect(hit, rayDir, lightDir);
 
+        bool metal = isLabPBRMetal(hit.f0);
         #if SPECULAR_BOUNCES > 1
             vec3 view = -rayDir;
             float noV = dot(hit.normal, view);
             float share = bounce + 1 < SPECULAR_BOUNCES && noV > 1e-4
-                ? specularBounceShare(hit.roughness, hit.f0) : 0.0;
+                ? specularTraceWeight(hit.roughness, metal) : 0.0;
         #else
             const float share = 0.0;
         #endif
-        bool metal = isLabPBRMetal(hit.f0);
         vec3 cached = vec3(0.0);
         // The diffuse cache can close a broad lobe. A mirror needs directional incident radiance.
         if (!metal || (share <= 0.0 && !usesMirrorDirection(hit.roughness))) {
             if (roughness < 0.25) {
-                cached = sampleRadianceCacheSmooth(hit.worldPos, hit.normal);
+                cached = sampleBounceCacheSmooth(hit.worldPos, hit.normal);
             } else {
                 vec2 noise = stbn2D(bnPx, frameCounter, 6u);
-                cached = sampleRadianceCacheStochastic(hit.worldPos, hit.normal, noise);
+                cached = sampleBounceCacheStochastic(hit.worldPos, hit.normal, noise);
             }
         }
         vec3 local = secondaryHitLighting(hit, rayDir, lightDir, direct, cached, usesMirrorDirection(roughness));

@@ -36,7 +36,7 @@ Lumithos focuses on how light moves through your builds: light spilling from glo
 
 ### Reflections beyond full cubes
 
-Stairs, slabs, fences, and torches retain their model shapes in reflections, and nearby entities can appear too. Reflections combine screen-space information with traced scene geometry, handing off grazing or occluded surfaces to world-space tracing.
+Stairs, slabs, fences, and torches retain their model shapes in reflections, and nearby entities can appear too. Opaque surfaces trace reflections through the voxel scene. Water and glass can also use the current frame’s depth pyramid for screen-space reflections.
 
 ### Two different takes on volumetric clouds
 
@@ -93,7 +93,7 @@ Reference setup and performance during everyday gameplay:
 | **GPU** | Intel Arc A770 |
 | **System memory** | 32 GB |
 | **Resolution** | 1920 × 1080, native resolution |
-| **Shader settings** | Default settings, no FSR upscaling |
+| **Shader settings** | Earlier defaults with 1/4 diffuse tracing, checkerboarded rough reflections and no upscaling |
 | **Observed performance** | Approximately **60 FPS** in typical gameplay scenes |
 
 ## Installation
@@ -116,13 +116,13 @@ These are in-game settings—you do not need to edit shader files. Menu names be
 | I want to… | Where to look | Start here |
 | --- | --- | --- |
 | **Get more FPS** | Color & Post-Processing → FSR 3.1 / Upscaling & AA | Keep **FSR Temporal AA / Upscaling** on and try **FSR Render Scale: 67% (Quality)**. Lower scales trade fine detail for less per-pixel rendering work. |
-| **Reduce lighting noise** | Path Tracing | Raise **Diffuse Tracing Resolution** from **1/4** to **1/2** or **Full-Res**. This costs more GPU time. |
-| **Keep reflection cost down** | Path Tracing | Leave **Half-Res Rough Specular Checkerboard** on and **Reflection Bounces** at **1**. Try disabling **Entity Reflections** if you do not need reflected mobs and players. |
+| **Reduce diffuse tracing cost** | Path Tracing | Lower **Diffuse Tracing Resolution** from **1/1 (Full-Res)** to **1/2** or **1/4**. Newly visible surfaces receive fewer samples. |
+| **Keep reflection cost down** | Path Tracing | Enable **Half-Res Rough Specular Checkerboard** and keep **Reflection Bounces** at **1**. Try disabling **Entity Reflections** if you do not need reflected mobs and players. |
 | **Change the sky** | Sky & Atmosphere | Switch **Cloud Type** between Nubis low clouds and Blocky. Tune each style in its submenu. **Cloud Shadows** are optional and off by default. |
 | **Add texture relief** | Materials | Enable **Block Relief (LabPBR)** with a height-map resource pack. Adjust **Maximum Relief Depth** to taste. |
 | **Adjust brightness or color** | Color & Post-Processing → Camera | Use **Exposure & Metering** for brightness and **White Balance** for color. Disable Auto White Balance to set temperature and tint manually. |
 
-**Default starting point**: native-resolution FSR anti-aliasing, 1/4 diffuse tracing, checkerboarded rough reflections, and one reflection bounce. Upscaling is available, but is not enabled by default.
+Lumithos defaults to **full-resolution diffuse and specular tracing**, one reflection bounce and native-resolution FSR anti-aliasing. Upscaling and rough specular checkerboarding are off by default.
 
 ## Help & feedback
 
@@ -159,8 +159,8 @@ A few implementation choices behind the visuals:
 - **Two geometry tracks**: full cubes use compact six-face descriptors; non-cube models use triangle records, preserving shapes that a cube-only scene would lose. Terrain is captured in the shadow vertex stage without a geometry shader, while entities use triangle capture. A **16³ → 4³ → 1³** hierarchy skips empty space during tracing.
   - Terrain capture: [`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl).
   - Geometry and tracing: [`SceneGeo.glsl`](shaders/fx/lib/SceneGeo.glsl), [`Raytrace.glsl`](shaders/lib/Raytrace.glsl). Entity capture uses [`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl).
-- **Lighting cached on surfaces**: a world-space hash cache stores RGB irradiance by surface location and orientation instead of placing its cache samples in empty space. Updates trace from observed hit points and normals; four LODs and coarser-level blending reuse lighting at different distances. The cache also supplies vMF path guiding.
-  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl), [`prepare3.glsl`](shaders/program/passes/prepare3.glsl), [`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl).
+- **Lighting cached on surfaces**. A world-space hash table stores RGB irradiance by surface location and orientation at four levels of detail. Each frame gathers new samples separately. The next frame publishes them before tracing begins.
+  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl), [`composite.glsl`](shaders/program/passes/composite.glsl), [`prepare4.glsl`](shaders/program/passes/prepare4.glsl).
 - **Shared `Lumi-FX` visual core**: clouds, atmosphere, Milky Way, End nebulae, block relief, water optics, FSR 3.1 TAAU, and camera metering live in `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)):
   - **Volumetric clouds**: [`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl), [`Clouds.glsl`](shaders/fx/lib/Clouds.glsl), [`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl).
   - **Per-texel relief intersections**: [`BlockParallax.glsl`](shaders/fx/lib/BlockParallax.glsl), [`GBufferOpaque.glsl`](shaders/fx/program/GBufferOpaque.glsl).

@@ -18,62 +18,6 @@
 
 const uint LUM_INVALID_EMITTER = 0xffffffffu;
 
-#ifdef LUMISTRAL_SAMPLING_BUILD
-shared uint  lumCandIds[128];
-shared float lumCandW[128];
-shared uint  lumHashScratch[128];
-shared float lumVoseScaled[64];
-shared float lumVoseProbs[64];
-shared float lumVoseThresh[64];
-shared uint  lumVosePartner[64];
-shared uint  lumSmallStack[64];
-shared uint  lumLargeStack[64];
-shared float lumCellTotal;
-shared uint  lumCellSunHits;
-shared float lumMinThreshold;
-shared uint  lumCandCount;
-shared vec3  lumVisProbes[4];
-#endif
-
-
-float lumGgxD(float nh, float a) {
-    float a2 = a * a;
-    float d = (nh * nh) * (a2 - 1.0) + 1.0;
-    return a2 / max(PI * d * d, 1e-12);
-}
-
-float lumPdfBoundedVNDF(float nv, float nh, float a) {
-    float a2 = a * a;
-    float tV = sqrt(nv * nv * (1.0 - a2) + a2);
-    float k = boundedVNDF_k(nv, a);
-    return lumGgxD(nh, a) / max(2.0 * (k * nv + tV), 1e-7);
-}
-
-void lumBuildBasis(vec3 n, out vec3 t, out vec3 bt) {
-    float s = n.z >= 0.0 ? 1.0 : -1.0;
-    float a = -1.0 / (s + n.z);
-    float b = n.x * n.y * a;
-    t = vec3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
-    bt = vec3(b, s + n.y * n.y * a, -n.y);
-}
-
-// Strictly unbiased bounded VNDF (Dupuy & Benyoub 2023, no Cauchy tail cap).
-vec3 lumSampleUnbiasedBoundedVNDF(vec3 V, vec3 N, float a, vec2 u) {
-    vec3 t, bt;
-    lumBuildBasis(N, t, bt);
-    vec3 Ve = vec3(dot(V, t), dot(V, bt), max(dot(V, N), 1e-4));
-    vec3 Vh = normalize(vec3(a * Ve.x, a * Ve.y, Ve.z));
-    float k = boundedVNDF_k(Ve.z, a);
-    float b = k * Vh.z;
-    float phi = TWO_PI * u.y;
-    float z = (1.0 - u.x) * (1.0 + b) - b;
-    float sinT = sqrt(saturate(1.0 - z * z));
-    vec3 Nh = vec3(sinT * cos(phi), sinT * sin(phi), z) + Vh;
-    vec3 Ne = normalize(vec3(a * Nh.x, a * Nh.y, max(Nh.z, 0.0)));
-    vec3 H = normalize(t * Ne.x + bt * Ne.y + N * Ne.z);
-    return reflect(-V, H);
-}
-
 float lumMisPowerWeight(float primaryPdf, float otherPdf) {
     float m = max(primaryPdf, otherPdf);
     if (m <= 1e-30) return 0.0;
@@ -119,17 +63,13 @@ float lumEmitterFlux(uint rawIdx) {
     return max(lightList.lights[rawIdx].colorAndMeta.w, 0.0) * EMISSIVE_SCALE;
 }
 
-// Stable 23-bit emitter voxel key stored in alias/hash tables. Resolving it via
-// findEmitter each sample keeps grid cells valid if the per-frame light list
-// changes ordering after scene edits.
-uint lumEncodeEmitterKey(uint rawIdx) {
-    ivec3 v = ivec3(floor(lightList.lights[rawIdx].posAndPower.xyz));
-    return (uint(v.x) & 255u) | ((uint(v.y) & 127u) << 8u) | ((uint(v.z) & 255u) << 15u);
+bool lumResolveEmitterKey(uint key, out uint rawIdx) {
+    ivec3 v = decodeWorldVoxelKey(key);
+    return inVoxelBounds(v) && findEmitter(v, rawIdx);
 }
 
-bool lumResolveEmitterKey(uint key, out uint rawIdx) {
-    ivec3 v = ivec3(int(key & 255u), int((key >> 8u) & 127u), int((key >> 15u) & 255u));
-    return inVoxelBounds(v) && findEmitter(v, rawIdx);
+uint lumGridHashIndex(uint key, uint probe) {
+    return (((key * 2654435761u) >> 25u) + probe) & (LUM_GRID_HASH_SIZE - 1u);
 }
 
 float lumEmitterWeight(uint rawIdx, vec3 cmin, vec3 cmax, vec3 faceN) {
@@ -179,9 +119,6 @@ void lumEnsureKeyQueued(uvec2 key, uint frameId, uint maxBatch, uint minEvictAge
         uvec4 slot = lumSampling.gridSlots[s];
         if (slot.x == key.x && slot.y == key.y && (slot.z & (LUM_READY_BIT | LUM_PENDING_BIT)) != 0u) {
             lumSampling.gridSlots[s].w = frameId;
-            bool hasAnchor = anchor.x != 0.0 || anchor.y != 0.0 || anchor.z != 0.0;
-            if (jobFlags != 0u || (hasAnchor && lumSampling.gridAnchor[s].w == 0u))
-                lumSampling.gridAnchor[s] = uvec4(floatBitsToUint(anchor), (jobFlags != 0u || hasAnchor) ? 1u : 0u);
             return;
         }
         if (slot.z == 0u) {
@@ -194,28 +131,32 @@ void lumEnsureKeyQueued(uvec2 key, uint frameId, uint maxBatch, uint minEvictAge
         }
     }
     if (victimSlot == 0xffffffffu) return;
-    if (lumSampling.gridControl[2] >= maxBatch) return;
+    uint reserved = uint(lumSampling.gridControl[3] == frameId);
+    uint limit = min(maxBatch, LUM_MAX_BUILD_BATCH - reserved);
+    if (lumSampling.gridControl[2] >= limit) return;
 
     uint bh = lumHashKey(key) & (LUM_GRID_HASH_BLOOM_BITS - 1u);
     uint bmask = 1u << (bh & 31u);
-    uint bprev = atomicOr(lumSampling.pendingBloom[bh >> 5u], bmask);
+    uint bprev = atomicOr(lumSampling.buildBloom[bh >> 5u], bmask);
     if ((bprev & bmask) != 0u) return;
 
     uint prev = atomicCompSwap(lumSampling.gridSlots[victimSlot].z, victimState, LUM_PENDING_BIT);
     if (prev != victimState) return;
 
     uint ticket = atomicAdd(lumSampling.gridControl[2], 1u);
-    if (ticket >= maxBatch) {
-        lumSampling.gridSlots[victimSlot] = uvec4(0u);
+    if (ticket >= limit) {
+        lumSampling.gridSlots[victimSlot].z = victimState;
         return;
     }
+    lumSampling.buildQueue[ticket] = uvec4(victimSlot, key, jobFlags);
+    atomicMax(lumSampling.gridControl[0], ticket + 1u);
     lumSampling.gridSlots[victimSlot].x = key.x;
     lumSampling.gridSlots[victimSlot].y = key.y;
     lumSampling.gridSlots[victimSlot].w = frameId;
-    bool hasAnchor = anchor.x != 0.0 || anchor.y != 0.0 || anchor.z != 0.0;
-    lumSampling.gridAnchor[victimSlot] = uvec4(floatBitsToUint(anchor), (jobFlags != 0u || hasAnchor) ? 1u : 0u);
-    lumSampling.buildQueue[ticket] = uvec4(victimSlot, key.x, key.y, jobFlags);
-    atomicMax(lumSampling.gridControl[0], ticket + 1u);
+    ivec3 cell;
+    uint face, lod;
+    lumUnpackLodKey(key, cell, face, lod);
+    lumSampling.gridAnchor[victimSlot].xyz = floatBitsToUint(anchor - lumCellMinRel(cell, lod));
 }
 
 void lumDrainPendingGrid(uint tid) {
@@ -246,16 +187,21 @@ bool lumLookupCell(vec3 p, vec3 ng, bool allowEnqueue, out uint slotIdx, out uin
     uvec2 key = lumPackLodKey(cell, face, lod);
     uint bucket = lumHashKey(key) & (LUM_GRID_BUCKETS - 1u);
     uint base = bucket * LUM_GRID_WAYS;
+    // Fetch all four ways without serial early exits. Retain the first match.
+    uint state = 0u;
     for (uint w = 0u; w < LUM_GRID_WAYS; ++w) {
-        uvec4 s = lumSampling.gridSlots[base + w];
-        if (s.x == key.x && s.y == key.y && (s.z & LUM_READY_BIT) != 0u) {
+        uvec4 entry = lumSampling.gridSlots[base + w];
+        if (state == 0u && entry.xy == key && (entry.z & LUM_READY_BIT) != 0u) {
             slotIdx = base + w;
-            count = s.z & 0xffu;
-            cellIrr = unpackHalf2x16((s.z >> 8u) & 0xffffu).x;
-            cellSunFrac = float((s.z >> 24u) & 0xfu) * (1.0 / 15.0);
-            lumSampling.gridSlots[slotIdx].w = uint(frameCounter) + 1u;
-            return true;
+            state = entry.z;
         }
+    }
+    if (state != 0u) {
+        count = state & 0xffu;
+        cellIrr = unpackHalf2x16((state >> 8u) & 0xffffu).x;
+        cellSunFrac = float((state >> 24u) & 0xfu) * (1.0 / 15.0);
+        lumSampling.gridSlots[slotIdx].w = uint(frameCounter) + 1u;
+        return true;
     }
     if (allowEnqueue && lod == 0u) {
         // Luminolith queues only 2m secondary cells from lookup misses; higher
@@ -265,238 +211,8 @@ bool lumLookupCell(vec3 p, vec3 ng, bool allowEnqueue, out uint slotIdx, out uin
     return false;
 }
 
-// ---- Alias-table build (one workgroup = one 2m..16m cell; Luminolith buildGridCells) ----
 #ifdef LUMISTRAL_SAMPLING_BUILD
-void lumSortCand128Desc(uint lane) {
-    for (uint k = 2u; k <= 128u; k <<= 1u) {
-        for (uint j = k >> 1u; j > 0u; j >>= 1u) {
-            uint i = ((lane & ~(j - 1u)) << 1u) | (lane & (j - 1u));
-            uint ixj = i | j;
-            bool asc = (i & k) != 0u;
-            float wi = lumCandW[i];
-            float wj = lumCandW[ixj];
-            uint idi = lumCandIds[i];
-            uint idj = lumCandIds[ixj];
-            bool swapIt = asc ? (wi > wj) : (wi < wj);
-            if (swapIt) {
-                lumCandW[i] = wj;     lumCandW[ixj] = wi;
-                lumCandIds[i] = idj;  lumCandIds[ixj] = idi;
-            }
-            barrier();
-        }
-    }
-}
-
-void lumBuildGridCell(uint jobIndex) {
-    uint lane = gl_LocalInvocationIndex;
-    uint jobCount = min(lumSampling.gridControl[0], LUM_MAX_BUILD_BATCH);
-    if (jobIndex >= jobCount) return;
-    if (emitterCandidateCount() == 0u) return;
-
-    uvec4 job = lumSampling.buildQueue[jobIndex];
-    uint slotIdx = job.x;
-    uvec2 key = uvec2(job.y, job.z);
-    uint flags = job.w;
-    uvec4 anchorBits = lumSampling.gridAnchor[slotIdx];
-    vec3 anchor = vec3(uintBitsToFloat(anchorBits.x), uintBitsToFloat(anchorBits.y), uintBitsToFloat(anchorBits.z));
-    bool hasAnchor = anchorBits.w != 0u;
-
-    ivec3 cell;
-    uint face, lod;
-    lumUnpackLodKey(key, cell, face, lod);
-    float cSize = lumCellSize(lod);
-    vec3 cmin = lumCellMinRel(cell, lod);
-    vec3 cmax = cmin + cSize;
-    vec3 faceN = lumFaceToNormal(face);
-
-    for (uint i = lane; i < 128u; i += 64u) {
-        lumCandIds[i] = 0u;
-        lumCandW[i] = -1.0;
-        lumHashScratch[i] = 0u;
-    }
-    if (lane == 0u) {
-        lumCandCount = 0u;
-        lumCellTotal = 0.0;
-        lumCellSunHits = 0u;
-        lumMinThreshold = 0.0;
-    }
-    barrier();
-
-    bool isPrimJob = (flags & 1u) != 0u;
-    uint nVisProbes = (lod <= 1u && isPrimJob) ? 4u : ((lod == 0u && hasAnchor) ? 1u : 0u);
-    float rayLim = 128.0;
-    if (nVisProbes > 0u && lane < nVisProbes) {
-        const float kFaceDepths[4] = float[4](0.18, 0.44, 0.70, 0.92);
-        const vec2 kTangUV[4] = vec2[4](vec2(0.50, 0.50), vec2(0.22, 0.25), vec2(0.78, 0.30), vec2(0.48, 0.78));
-        vec3 T, B, N;
-        lumFaceBasis(face, T, B, N);
-        if (hasAnchor) {
-            vec3 anchorStart = anchor + faceN * 0.04;
-            if (lane == 0u) {
-                lumVisProbes[0] = anchorStart;
-            } else {
-                vec2 uv = kTangUV[lane];
-                vec3 tangPos = cmin + (T * uv.x + B * uv.y) * cSize;
-                vec3 candStart = mix(tangPos, anchor, abs(faceN)) + faceN * 0.04;
-                vec3 seg = candStart - anchorStart;
-                float segLen = length(seg);
-                if (segLen > 1e-4) {
-                    vec3 segDir = seg / segLen;
-                    TraceHit wallHit = traceScene(anchorStart, segDir, 0.0, false);
-                    lumVisProbes[lane] = (wallHit.hit && wallHit.dist < segLen)
-                        ? (anchorStart + segDir * max(wallHit.dist - 0.05, 0.0))
-                        : candStart;
-                } else {
-                    lumVisProbes[lane] = anchorStart;
-                }
-            }
-        } else {
-            vec2 uv = kTangUV[lane];
-            float uN = (dot(faceN, vec3(1.0)) > 0.0) ? kFaceDepths[lane] : (1.0 - kFaceDepths[lane]);
-            vec3 u3 = T * uv.x + B * uv.y + abs(faceN) * uN;
-            lumVisProbes[lane] = cmin + u3 * cSize + faceN * 0.04;
-        }
-    }
-    barrier();
-
-    uint lightCount = emitterCandidateCount();
-    for (uint baseLight = 0u; baseLight < lightCount; baseLight += 64u) {
-        uint raw = baseLight + lane;
-        if (raw < lightCount && lumEmitterFlux(raw) > 1e-7) {
-            float w = lumEmitterWeight(raw, cmin, cmax, faceN);
-            if (w > lumMinThreshold) {
-                if (nVisProbes > 0u) {
-                    uint visHits = 0u;
-                    vec3 pEnd = lumEmitterCenter(raw);
-                    for (uint pr = 0u; pr < nVisProbes; ++pr) {
-                        vec3 delta = pEnd - lumVisProbes[pr];
-                        float d2 = dot(delta, delta);
-                        if (d2 <= 1e-4) {
-                            visHits += 1u;
-                        } else {
-                            float dist = sqrt(d2);
-                            if (dist <= rayLim) {
-                                vec3 dir = delta / dist;
-                                if (dot(faceN, dir) > -0.05) {
-                                    TraceHit wh = traceScene(lumVisProbes[pr], dir, 0.0, false);
-                                    if (!wh.hit || wh.dist >= max(dist - 0.12, 0.01)) visHits += 1u;
-                                }
-                            }
-                        }
-                    }
-                    w *= (nVisProbes == 1u)
-                        ? ((visHits > 0u) ? 1.0 : 0.04)
-                        : ((float(visHits) + 0.16) / 4.16);
-                }
-                if (w > lumMinThreshold) {
-                    uint pos = atomicAdd(lumCandCount, 1u);
-                    if (pos < 128u) {
-                        lumCandIds[pos] = raw;
-                        lumCandW[pos] = w;
-                    }
-                }
-            }
-        }
-        barrier();
-        if (lumCandCount > LUM_GRID_K) {
-            lumSortCand128Desc(lane);
-            if (lane == 0u) {
-                lumCandCount = LUM_GRID_K;
-                if (lumCandW[LUM_GRID_K - 1u] > 0.0) lumMinThreshold = lumCandW[LUM_GRID_K - 1u];
-            }
-            lumCandW[lane] = lane < LUM_GRID_K ? lumCandW[lane] : -1.0;
-            lumCandW[lane + 64u] = -1.0;
-            barrier();
-        }
-    }
-
-    lumSortCand128Desc(lane);
-    uint finalN = min(lumCandCount, LUM_GRID_K);
-    if (lane == 0u) {
-        float total = 0.0;
-        for (uint i = 0u; i < finalN; ++i) {
-            if (lumCandW[i] > 0.0) total += lumCandW[i];
-            else { finalN = i; break; }
-        }
-        if (total > 0.0 && finalN > 0u) {
-            uint sTop = 0u, lTop = 0u;
-            for (uint i = 0u; i < finalN; ++i) {
-                float p = lumCandW[i] / total;
-                lumVoseProbs[i] = p;
-                float sc = p * float(finalN);
-                lumVoseScaled[i] = sc;
-                lumVoseThresh[i] = 1.0;
-                lumVosePartner[i] = i;
-                if (sc < 1.0) lumSmallStack[sTop++] = i;
-                else lumLargeStack[lTop++] = i;
-            }
-            while (sTop > 0u && lTop > 0u) {
-                uint s = lumSmallStack[--sTop];
-                uint l = lumLargeStack[--lTop];
-                lumVoseThresh[s] = saturate(lumVoseScaled[s]);
-                lumVosePartner[s] = l;
-                lumVoseScaled[l] = (lumVoseScaled[l] + lumVoseScaled[s]) - 1.0;
-                if (lumVoseScaled[l] < 1.0) lumSmallStack[sTop++] = l;
-                else lumLargeStack[lTop++] = l;
-            }
-            for (uint i = 0u; i < finalN; ++i) {
-                uint eid = lumEncodeEmitterKey(lumCandIds[i]);
-                uint h = ((eid * 2654435761u) >> 25u) & (LUM_GRID_HASH_SIZE - 1u);
-                for (uint probe = 0u; probe < LUM_GRID_HASH_SIZE; ++probe) {
-                    if (lumHashScratch[h] == 0u) {
-                        lumHashScratch[h] = (eid << 8u) | (i + 1u);
-                        break;
-                    }
-                    h = (h + 1u) & (LUM_GRID_HASH_SIZE - 1u);
-                }
-            }
-        } else {
-            finalN = 0u;
-        }
-        lumCandCount = finalN;
-        lumCellTotal = total;
-    }
-    barrier();
-
-    uint nOut = lumCandCount;
-    uint aliasBase = slotIdx * LUM_GRID_K;
-    if (lane < LUM_GRID_K) {
-        if (lane < nOut) {
-            uint aSlot = lumVosePartner[lane];
-            uint aEid = lumEncodeEmitterKey(lumCandIds[aSlot]);
-            lumSampling.gridAlias[aliasBase + lane] = uvec4(
-                floatBitsToUint(lumVoseThresh[lane]),
-                lumEncodeEmitterKey(lumCandIds[lane]),
-                (aSlot << 24u) | (aEid & 0x00ffffffu),
-                floatBitsToUint(lumVoseProbs[lane])
-            );
-        } else {
-            lumSampling.gridAlias[aliasBase + lane] = uvec4(0u);
-        }
-    }
-    uint hashBase = slotIdx * LUM_GRID_HASH_SIZE;
-    lumSampling.gridHash[hashBase + lane] = lumHashScratch[lane];
-    lumSampling.gridHash[hashBase + lane + 64u] = lumHashScratch[lane + 64u];
-
-    uint nSunProbes = isPrimJob ? 15u : 8u;
-    if (lane < nSunProbes) {
-        vec3 sunDir = getShadowLightDir();
-        vec3 sunEnergy = getDirectLightColor();
-        if (maxOf(sunEnergy) > 1e-5 && dot(faceN, sunDir) > 0.0) {
-            vec3 u3 = fract(vec3(float(lane + 1u) * 0.75487766, float(lane + 1u) * 0.56984029, float(lane + 1u) * 0.43015971));
-            vec3 probe = mix(cmin, cmax, u3) + faceN * 0.05;
-            TraceHit sh = traceScene(probe, sunDir, 0.0, false);
-            if (!sh.hit || sh.dist >= rayLim) atomicAdd(lumCellSunHits, isPrimJob ? 1u : 2u);
-        }
-    }
-    barrier();
-    if (lane == 0u) {
-        uint irr16 = packHalf2x16(vec2(min(lumCellTotal, 65000.0), 0.0)) & 0xffffu;
-        uint sun4 = min(lumCellSunHits, 15u);
-        lumSampling.gridSlots[slotIdx].z = LUM_READY_BIT | (sun4 << 24u) | (irr16 << 8u) | nOut;
-    }
-    barrier();
-}
+#include "/lib/LumistralGridBuild.glsl"
 #endif
 
 void lumScanPrimaryGridPixel(ivec2 px) {
@@ -532,42 +248,29 @@ bool lumSampleO1(uint slotIdx, uint count, float u, out uint emitterIdx, out flo
     float scaled = u * float(count);
     uint i = min(uint(scaled), count - 1u);
     float frac = scaled - float(i);
-    uint base = slotIdx * LUM_GRID_K;
-    uvec4 s = lumSampling.gridAlias[base + i];
+    uvec4 s = lumSampling.pages[slotIdx].aliases[i];
     float threshold = uintBitsToFloat(s.x);
-    uint key;
-    if (frac < threshold) {
-        key = s.y;
-        pmf = uintBitsToFloat(s.w);
-    } else {
-        uint aSlot = s.z >> 24u;
-        key = s.z & 0x00ffffffu;
-        pmf = uintBitsToFloat(lumSampling.gridAlias[base + aSlot].w);
-    }
+    if (frac >= threshold) s = lumSampling.pages[slotIdx].aliases[s.z];
+    uint key = s.y;
+    pmf = uintBitsToFloat(s.w);
     if (pmf <= 0.0) return false;
     uint raw;
-    if (!lumResolveEmitterKey(key, raw)) {
-        // Emitter no longer exists at the cached voxel: invalidate the cell so
-        // a later frame rebuilds it instead of keeping dead probability mass.
-        lumSampling.gridSlots[slotIdx].z = 0u;
-        return false;
-    }
+    if (!lumResolveEmitterKey(key, raw)) return false;
     emitterIdx = raw;
     return true;
 }
 
 float lumLookupProb(uint slotIdx, uint emitterIdx) {
-    uint emitterKey = lumEncodeEmitterKey(emitterIdx);
-    uint base = slotIdx * LUM_GRID_HASH_SIZE;
-    uint h = ((emitterKey * 2654435761u) >> 25u) & (LUM_GRID_HASH_SIZE - 1u);
-    for (uint probe = 0u; probe < 32u; ++probe) {
-        uint entry = lumSampling.gridHash[base + h];
+    uint emitterKey = emitterWorldKey(emitterIdx);
+    for (uint probe = 0u; probe < LUM_GRID_HASH_SIZE; ++probe) {
+        uint h = lumGridHashIndex(emitterKey, probe);
+        uint entry = lumSampling.pages[slotIdx].reverseHash[h];
         if (entry == 0u) return 0.0;
-        if ((entry >> 8u) == emitterKey) {
+        if ((entry >> 8u) == (emitterKey & 0x00ffffffu)) {
             uint localSlot = (entry & 255u) - 1u;
-            return uintBitsToFloat(lumSampling.gridAlias[slotIdx * LUM_GRID_K + localSlot].w);
+            uvec4 choice = lumSampling.pages[slotIdx].aliases[localSlot];
+            if (choice.y == emitterKey) return uintBitsToFloat(choice.w);
         }
-        h = (h + 1u) & (LUM_GRID_HASH_SIZE - 1u);
     }
     return 0.0;
 }
@@ -602,80 +305,75 @@ bool lumSampleEmitterPoint(uint rawIdx, vec3 vPos, vec3 normal, vec2 surfaceRand
     return true;
 }
 
-float lumAdaptivePNee(float cellIrr, bool sunLit, vec3 n, vec3 sunDir, vec3 sunEnergy) {
-    if (!sunLit || maxOf(sunEnergy) <= 1e-5) return 1.0;
+float lumSunlitPNee(float cellIrr, vec3 n, vec3 sunDir, vec3 sunEnergy) {
     float envRef = lumLuma(sunEnergy) * max(0.0, dot(n, sunDir)) * 0.25 + 0.35;
     float ratio = cellIrr / max(cellIrr + envRef, 1e-5);
     return (ratio < 0.06) ? 0.0 : clamp(ratio * 2.5, 0.15, 1.0);
 }
 
-// Returns diffuse local-light contribution in Lumithos' irradiance/pi convention.
-// outNeeRecord carries (pNee, qSolid, rawIdx) for reverse MIS when a continuation
-// ray hits the same emitter; caller stores it for the next vertex.
-vec3 lumSampleDiffuseNee(vec3 xRel, vec3 vPos, vec3 ng, vec3 n,
-                         uint slotIdx, uint gCount, float pNee,
-                         uint pgSlot, uint pgFace, uint pgRoot, float pgAlpha,
-                         inout uint rng, out float outPNee, out float outQSolid, out uint outEmitter) {
-    outPNee = 0.0; outQSolid = 0.0; outEmitter = LUM_INVALID_EMITTER;
-    if (gCount == 0u || pNee <= 0.0) return vec3(0.0);
-    if (lumRand(rng) >= pNee) return vec3(0.0);
-    uint raw; float pmf;
-    if (!lumSampleO1(slotIdx, gCount, lumRand(rng), raw, pmf)) return vec3(0.0);
-    vec3 emitRgb, lDir; float r2, cosY, invAreaPdf;
-    vec2 uSurf = vec2(lumRand(rng), lumRand(rng));
-    if (!lumSampleEmitterPoint(raw, vPos, n, uSurf, emitRgb, lDir, r2, cosY, invAreaPdf)) return vec3(0.0);
-    float cosX = dot(n, lDir);
-    if (cosX <= 0.0 || dot(ng, lDir) <= 0.0) return vec3(0.0);
-    float qArea = (pNee * pmf) / max(invAreaPdf, 1e-20);
-    float qSolid = qArea * (r2 / max(cosY, 1e-6));
-    float pCos = cosX * INV_PI;
-    float pCont = (pgAlpha > 0.0 && pgRoot > 0u)
-        ? mix(pCos, lumPgEvalQuad8Pdf(pgSlot, pgFace, pgRoot, lDir), pgAlpha)
-        : pCos;
-    float misW = lumMisPowerWeight(qSolid, pCont);
-    outPNee = pNee;
-    outQSolid = qSolid;
-    outEmitter = raw;
-    return emitRgb * ((cosX * INV_PI) * (misW / max(qSolid, 1e-20)));
+// Primary local-light NEE. One point and one visibility segment can serve
+// both lobes at the same receiver. Their acceptance probabilities, BSDFs
+// and competing continuation densities remain independent inputs.
+struct LumConnection {
+    vec3 Le;
+    vec3 dir;
+    float r2;
+    float cosY;
+    float invArea;
+    float pmf;
+};
+
+float lumPrimaryProbability(vec3 x, vec3 n, vec3 V, float irr) {
+    vec3 sun = getShadowLightDir();
+    vec3 energy = getDirectLightColor();
+    if (maxOf(energy * max(dot(n, sun), 0.0)) <= 1e-5) return 1.0;
+    float whenLit = lumSunlitPNee(irr, n, sun, energy);
+    if (whenLit == 1.0) return 1.0;
+    return maxOf(sampleShadowFastRay(x, n, -V)) > 1e-4 ? whenLit : 1.0;
 }
 
-// Glossy local-light NEE in demodulated units (matches Luminolith lgSampleGlossyNee).
-vec3 lumSampleGlossyNee(vec3 xRel, vec3 vPos, vec3 ng, vec3 n, vec3 V,
-                        vec3 f0, float alpha, vec3 env,
-                        uint slotIdx, uint gCount, float pNee,
-                        uint pgSlot, uint pgFace, uint pgRoot, float pgSpecAlpha,
-                        inout uint rng, out float outDist, out float outPNee,
-                        out float outQSolid, out uint outEmitter) {
-    outDist = 65504.0; outPNee = 0.0; outQSolid = 0.0; outEmitter = LUM_INVALID_EMITTER;
-    if (gCount == 0u || pNee <= 0.0) return vec3(0.0);
-    if (lumRand(rng) >= pNee) return vec3(0.0);
-    uint raw; float pmf;
-    if (!lumSampleO1(slotIdx, gCount, lumRand(rng), raw, pmf)) return vec3(0.0);
-    vec3 emitRgb, lDir; float r2, cosY, invAreaPdf;
-    vec2 uSurf = vec2(lumRand(rng), lumRand(rng));
-    if (!lumSampleEmitterPoint(raw, vPos, n, uSurf, emitRgb, lDir, r2, cosY, invAreaPdf)) return vec3(0.0);
-    float nl = dot(n, lDir);
-    if (nl <= 0.0 || dot(ng, lDir) <= 0.0) return vec3(0.0);
+vec3 lumRayOrigin(vec3 x, vec3 ng) {
+    return x + ng * 0.02;
+}
+
+bool lumConnectLight(vec3 x, vec3 ng, uint slot, uint count, inout uint rng, out LumConnection c) {
+    uint raw;
+    if (!lumSampleO1(slot, count, lumRand(rng), raw, c.pmf)) return false;
+    vec2 uv = vec2(lumRand(rng), lumRand(rng));
+    return lumSampleEmitterPoint(raw, worldToVoxelPos(lumRayOrigin(x, ng)), ng, uv,
+                                 c.Le, c.dir, c.r2, c.cosY, c.invArea);
+}
+
+float lumConnectionPdf(LumConnection c, float p) {
+    float qArea = (p * c.pmf) / max(c.invArea, 1e-20);
+    return qArea * (c.r2 / max(c.cosY, 1e-6));
+}
+
+vec3 lumDiffuseConnection(LumConnection c, float p, vec3 n,
+                          uint pgSlot, uint face, uint root, float guide) {
+    float nl = dot(n, c.dir);
+    if (nl <= 0.0) return vec3(0.0);
+    float q = lumConnectionPdf(c, p);
+    float pCos = nl * INV_PI;
+    float cont = (guide > 0.0 && root > 0u)
+        ? mix(pCos, lumPgEvalQuad8Pdf(pgSlot, face, root, c.dir), guide) : pCos;
+    return c.Le * (pCos * (lumMisPowerWeight(q, cont) / max(q, 1e-20)));
+}
+
+vec3 lumGlossyConnection(LumConnection c, float p, vec3 n, vec3 V, vec3 f0, float alpha, vec3 env) {
+    float nl = dot(n, c.dir);
+    if (nl <= 0.0) return vec3(0.0);
     float nv = max(dot(n, V), 1e-4);
-    vec3 H = normalize(V + lDir);
+    vec3 H = normalize(V + c.dir);
     float nh = saturate(dot(n, H));
     float vh = saturate(dot(V, H));
     vec3 F = fresnelSchlick(f0, vh);
     float D = lumGgxD(nh, alpha);
     float vis = visSmithGGX(nv, nl, alpha);
     vec3 demod = (F * (D * vis * nl)) / max(env, vec3(0.001));
-    float qArea = (pNee * pmf) / max(invAreaPdf, 1e-20);
-    float qSolid = qArea * (r2 / max(cosY, 1e-6));
+    float q = lumConnectionPdf(c, p);
     float pGgx = lumPdfBoundedVNDF(nv, nh, alpha);
-    float pCont = (pgSpecAlpha > 0.0 && pgRoot > 0u)
-        ? mix(pGgx, lumPgEvalQuad8Pdf(pgSlot, pgFace, pgRoot, lDir), pgSpecAlpha)
-        : pGgx;
-    float misW = lumMisPowerWeight(qSolid, pCont);
-    outDist = sqrt(r2);
-    outPNee = pNee;
-    outQSolid = qSolid;
-    outEmitter = raw;
-    return emitRgb * (demod * (misW / max(qSolid, 1e-20)));
+    return c.Le * demod * (lumMisPowerWeight(q, pGgx) / max(q, 1e-20));
 }
 
 // ---- Reverse MIS / emitter identification on traced hits ----
@@ -684,15 +382,9 @@ bool lumEmitterOfHit(TraceHit hit, out uint rawIdx) {
     if (!hit.hit || hit.voxel.x < 0) return false;
     uint idx;
     if (!findEmitter(hit.voxel, idx)) return false;
-    uvec4 shape = lightList.shapes[idx];
-    if ((shape.x & 0x00ffffffu) == 0u) return false;
+    // The reverse area density is already zero for any absent face,
+    // omitted primitive or zero-width CDF interval. Only walk it once.
     if (lumEmitterFlux(idx) <= 1e-5) return false;
-    if ((shape.x & EMITTER_CUBE) != 0u) {
-        uint face = normalToFaceIndex(hit.normal);
-        if ((shape.x & (1u << face)) == 0u) return false;
-    } else {
-        if (hit.fromTrack2 && !emitterIncludesPrimitive(shape, hit.primitive)) return false;
-    }
     rawIdx = idx;
     return true;
 }
@@ -700,8 +392,7 @@ bool lumEmitterOfHit(TraceHit hit, out uint rawIdx) {
 // Fetch the face descriptor stored in the hit voxel's SurfaceVoxel.
 uint hitFaceDescriptor(ivec3 voxel, uint face) {
     if (!inVoxelBounds(voxel)) return 0u;
-    SurfaceVoxel sv = readSurface(voxelLinearIndex(voxel));
-    return sv.face[face];
+    return readSurfaceFace(voxelLinearIndex(voxel), face);
 }
 
 // Reverse texel/area factor of sampleMaterialFace at the hit's face coordinate.
@@ -768,16 +459,18 @@ float lumReverseInverseAreaPdf(uint rawIdx, TraceHit hit, vec3 receiverWorld) {
         uint count = shape.x & 0x00ffffffu;
         uint start = shape.y;
         float totalFlux = uintBitsToFloat(shape.z);
-        float totalArea = uintBitsToFloat(shape.w);
-        if (count == 0u || totalFlux <= 0.0 || totalArea <= 0.0) return 0.0;
+        if (count == 0u || totalFlux <= 0.0) return 0.0;
         float lower = 0.0;
         for (uint k = 0u; k < count; ++k) {
             uvec2 entry = EMITTER_TRI(start + k);
             float upper = uintBitsToFloat(entry.y);
             if (entry.x == hit.primitive) {
                 float triFlux = max(upper - lower, 0.0);
-                if (triFlux <= 0.0) return 0.0;
-                return totalArea * (totalFlux / triFlux);
+                ScenePrim primitive = readScenePrimitive(entry.x);
+                vec3 p0, e1, e2;
+                unpackScenePrimGeo(primitive.geo, primitive.traversal.x, p0, e1, e2);
+                float area = emitterPrimitiveArea(length(cross(e1, e2)), isSceneQuad(primitive.traversal.x));
+                return emitterPrimitiveInversePdf(area, totalFlux, triFlux);
             }
             lower = upper;
         }

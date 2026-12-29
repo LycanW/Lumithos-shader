@@ -5,6 +5,9 @@ layout(std430, binding = 4) restrict buffer AADFData {
     // with an optional bit 16 when the whole brick already holds that value.
     uint boxes[VOXEL_BRICK_COUNT];
     uvec4 prevMask[VOXEL_BRICK_COUNT];
+#ifdef TRACK2_CUTOUT_BOUNDS
+    uvec2 spriteBounds[2048]; // key, four inward margins; temporary between prepare and prepare1_a
+#endif
 };
 const uint BRICK_REUSE = 1u << 16u;
 

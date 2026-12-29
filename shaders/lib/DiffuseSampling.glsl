@@ -12,6 +12,11 @@
     #define DIFFUSE_MODE 0
 #endif
 
+// A full diffuse dispatch visits every possible glossy receiver.
+#if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE == 0 && DIFFUSE_MODE == 2 && defined(DIFFUSE_PATH_TRACING)
+    #define LUM_SHARED_CONNECTION
+#endif
+
 // Both tracing passes sample the same receiver and use the invocation as the noise pixel.
 ivec2 diffusePixel(ivec2 tid) {
     #if DIFFUSE_MODE == 0

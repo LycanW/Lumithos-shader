@@ -26,6 +26,12 @@ void main() {
 
     ivec3 base = brick << 2;
     uint id = voxelBrickIndex(brick);
+    #ifdef TRACK2_PACKET_BOUNDS
+        if (id == 0u) primPool.packetCount = 0u;
+    #endif
+    #ifdef TRACK2_CUTOUT_BOUNDS
+        if (id < 2048u) spriteBounds[id] = uvec2(0u);
+    #endif
     uvec2 mask = uvec2(0u);
     for (int i = 0; i < 32; ++i) {
         ivec3 p = base + brickPairOffset(i);

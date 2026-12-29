@@ -166,13 +166,14 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
         uint material = packedShade.w;
         vec3 p0, e1, e2;
         uvec2 info = PRIM_TRAVERSAL(primitive).xy;
-        unpackScenePrimGeo(PRIM_GEO(primitive), info.x, p0, e1, e2);
+        uvec4 geo = PRIM_GEO(primitive);
+        unpackScenePrimGeo(geo, info.x, p0, e1, e2);
         vec3 pvec = cross(safeDir, e2);
         float invDet = 1.0 / dot(e1, pvec);
         vec3 localOrigin = voxelOrigin - vec3(voxel);
         vec3 tvec = localOrigin - p0;
         float u = dot(tvec, pvec) * invDet;
-        bool reverseHalf = selectQuadHalf(info.x, localOrigin, p0, e1, e2, pvec, invDet, tvec, u);
+        bool reverseHalf = selectQuadHalf(info.x, localOrigin, geo, e1, e2, pvec, invDet, tvec, u);
         float v = dot(safeDir, cross(tvec, e1)) * invDet;
         vec2 st = quadCoords(u, v, reverseHalf);
         u = st.x; v = st.y;

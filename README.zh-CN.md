@@ -36,7 +36,7 @@ Lumithos 关注光线如何照亮你的建筑：发光方块照亮周围空间�
 
 ### 不止完整方块的反射
 
-楼梯、台阶、栅栏和火把在反射中保留模型轮廓，附近的实体也能入镜。反射结合屏幕空间与三维场景几何追踪，在掠射、遮挡或屏幕外区域无缝交由体素追踪补全。
+楼梯、台阶、栅栏和火把在反射中保留模型轮廓，附近的实体也能入镜。不透明表面的反射使用体素场景追踪。水面和玻璃还可以利用当前帧的深度金字塔追踪屏幕空间反射。
 
 ### 两种不同造型的体积云
 
@@ -93,7 +93,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 | **显卡** | Intel Arc A770 |
 | **内存** | 32 GB |
 | **分辨率** | 1920 × 1080，原生分辨率 |
-| **光影设置** | 默认设置，不启用 FSR 超分辨率 |
+| **光影设置** | 测试时的旧默认设置，1/4 漫反射追踪、粗糙镜面棋盘格追踪，不启用超分辨率 |
 | **运行表现** | 普通游玩场景约 **60 FPS** |
 
 ## 安装方法
@@ -116,13 +116,13 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 | 我想要…… | 设置位置 | 建议从这里开始 |
 | --- | --- | --- |
 | **提高帧率** | 色彩管理与后处理 → FSR 3.1 / 抗锯齿与超分 | 保持 **FSR 时间抗锯齿 / 超分 (TAAU)** 开启，将 **FSR 渲染分辨率缩放**设为 **67%（质量）** 试试。更低的倍率可减少逐像素渲染开销，但会损失一些细节。 |
-| **减少光照噪点** | 路径追踪 | 将**漫反射追踪分辨率**从 **1/4** 提高到 **1/2** 或 **1/1**，代价是更高的 GPU 开销。 |
-| **降低反射开销** | 路径追踪 | 保持**粗糙镜面棋盘格半分辨率追踪**开启，**反射跳数**保持 **1 跳**。如果不需要在反射中看到生物和玩家，可以尝试关闭**实体反射**。 |
+| **降低漫反射开销** | 路径追踪 | 将**漫反射追踪分辨率**从 **1/1** 降至 **1/2** 或 **1/4**。转身时新露出的表面会收到更少的样本。 |
+| **降低反射开销** | 路径追踪 | 开启**粗糙镜面棋盘格半分辨率追踪**，**反射跳数**保持 **1 跳**。如果不需要在反射中看到生物和玩家，可以尝试关闭**实体反射**。 |
 | **改变天空风格** | 物理大气与天空 | 在**体积云类型**中切换 Nubis 低云与方块云，再进入对应子菜单调整。**云影**可按需开启，默认关闭。 |
 | **让贴图更有凹凸感** | 材质 | 使用带高度贴图的资源包，开启**方块视差 (LabPBR)**，再按喜好调整**最大视差深度**。 |
 | **调整亮度或色彩** | 色彩管理与后处理 → 相机 | 在**曝光与测光**中调整亮度，在**白平衡**中调整色彩。手动设置色温与色调前，先关闭自动白平衡。 |
 
-**默认起点**：原生分辨率 FSR 抗锯齿、1/4 漫反射追踪、粗糙反射棋盘格追踪，以及一次反射。超分辨率功能可用，但默认不降低渲染分辨率。
+Lumithos 默认采用**全分辨率漫反射与镜面追踪**、一次反射和原生分辨率 FSR 抗锯齿。超分辨率和粗糙镜面棋盘格追踪默认关闭。
 
 ## 常见问题与反馈
 
@@ -159,8 +159,8 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 - **两条几何轨道**：完整方块使用紧凑的六面描述符，非完整方块使用三角形记录，保留仅用立方体表示场景时会丢失的形状。地形在阴影顶点阶段以无几何着色器（Non-GS）方式捕获，实体通过三角形捕获；追踪时利用 **16³ → 4³ → 1³** 层级跳过空区域。
   - 地形捕获：[`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl)、[`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl)。
   - 几何与追踪：[`SceneGeo.glsl`](shaders/fx/lib/SceneGeo.glsl)、[`Raytrace.glsl`](shaders/lib/Raytrace.glsl)。实体捕获使用 [`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl)。
-- **把光照缓存到表面上**：缓存采样点放在实际表面，而非空中探针，用世界空间哈希缓存按表面位置和朝向保存 RGB 辐照度。更新从实际命中点和法线发起追踪，借助四档细节层级与粗层混合复用不同距离的光照，并提供 vMF 路径引导。
-  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl)、[`prepare3.glsl`](shaders/program/passes/prepare3.glsl)、[`SurfaceCachePublish.glsl`](shaders/lib/SurfaceCachePublish.glsl)。
+- **把光照缓存到表面上**。世界空间哈希表按表面位置和朝向保存 RGB 辐照度，用四档细节层级复用不同距离的光照。本帧单独累积新样本，下一帧在光追开始前统一发布。
+  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl)、[`composite.glsl`](shaders/program/passes/composite.glsl)、[`prepare4.glsl`](shaders/program/passes/prepare4.glsl)。
 - **共享 `Lumi-FX` 视觉核心**：体积云、大气透视、银河、末地星云、方块视差、水体光学、FSR 3.1 TAAU 与相机测光均通过 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）提供：
   - **体积云与分块缓存**：[`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl)、[`Clouds.glsl`](shaders/fx/lib/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl)。
   - **逐纹素视差求交**：[`BlockParallax.glsl`](shaders/fx/lib/BlockParallax.glsl)、[`GBufferOpaque.glsl`](shaders/fx/program/GBufferOpaque.glsl)。

@@ -13,15 +13,8 @@ vec4 fetchSceneSpecular(vec2 uv, ivec2 specSize) {
 }
 
 vec3 faceIndexToNormal(uint faceIdx) {
-    const vec3 cubeFaceNormals[6] = vec3[6](
-        vec3( 1.0,  0.0,  0.0),
-        vec3(-1.0,  0.0,  0.0),
-        vec3( 0.0,  1.0,  0.0),
-        vec3( 0.0, -1.0,  0.0),
-        vec3( 0.0,  0.0,  1.0),
-        vec3( 0.0,  0.0, -1.0)
-    );
-    return cubeFaceNormals[faceIdx];
+    vec3 n = vec3((faceIdx & 1u) == 0u ? 1.0 : -1.0);
+    return mix(vec3(0.0), n, equal(uvec3(faceIdx >> 1u), uvec3(0u, 1u, 2u)));
 }
 
 void faceBasis(uint faceIdx, out vec3 tangent, out vec3 bitangent) {
@@ -47,12 +40,8 @@ void faceBasis(uint faceIdx, out vec3 tangent, out vec3 bitangent) {
 
 // Compute canonical (s, t) in [0, 1]^2 from voxel-local hit point p in [0, 1]^3.
 vec2 faceLocalST(uint faceIdx, vec3 p) {
-    if (faceIdx == 0u) return vec2(1.0 - p.z, 1.0 - p.y); // +X
-    if (faceIdx == 1u) return vec2(      p.z, 1.0 - p.y); // -X
-    if (faceIdx == 2u) return vec2(      p.x,       p.z); // +Y
-    if (faceIdx == 3u) return vec2(      p.x, 1.0 - p.z); // -Y
-    if (faceIdx == 4u) return vec2(      p.x, 1.0 - p.y); // +Z
-    return                    vec2(1.0 - p.x, 1.0 - p.y); // -Z
+    vec2 st = faceIdx < 2u ? p.zy : (faceIdx < 4u ? p.xz : p.xy);
+    return mix(st, 1.0 - st, bvec2(faceIdx == 0u || faceIdx == 5u, faceIdx != 2u));
 }
 
 // Decode Track 1 face descriptor into exact atlas UV + material metadata.
@@ -113,20 +102,23 @@ uint quadAnchorBits(vec3 origin, vec3 diagonal, vec3 other) {
     return PRIM_QUAD | (code.x << 16u) | (code.y << 19u) | (code.z << 22u);
 }
 
-vec3 quadAnchor(vec3 origin, vec3 diagonal, uint bits) {
-    ivec3 delta = ivec3((uvec3(bits) >> uvec3(16, 19, 22)) & 7u) - 2;
-    ivec3 c = ivec3(sceneSnorm(origin) + sceneSnorm(diagonal)) + delta;
-    return vec3(unpackSnorm2x16((uint(c.x) & 65535u) | (uint(c.y) << 16u)),
-                unpackSnorm2x16(uint(c.z)).x) * 2.0;
+vec3 quadAnchor(uvec4 geo, uint bits) {
+    // Recover the other origin directly in the capture's SNORM lattice.
+    // Only the low 16 bits of each independent sum survive the repack.
+    uvec3 origin = uvec3(geo.x, geo.x >> 16u, geo.y);
+    uvec3 diagonal = uvec3(geo.w, geo.w >> 16u, bits);
+    uvec3 delta = ((uvec3(bits) >> uvec3(16, 19, 22)) & 7u) - 2u;
+    uvec3 c = origin + diagonal + delta;
+    return vec3(unpackSnorm2x16((c.x & 65535u) | (c.y << 16u)), unpackSnorm2x16(c.z).x) * 2.0;
 }
 
 // The diagonal separates the two source triangles at u = 0. Reversing
 // both edges leaves the determinant and the face normal unchanged.
-bool selectQuadHalf(uint bits, vec3 localOrigin, vec3 p0, inout vec3 e1, inout vec3 e2,
+bool selectQuadHalf(uint bits, vec3 localOrigin, uvec4 geo, inout vec3 e1, inout vec3 e2,
                     vec3 pvec, float invDet, inout vec3 tvec, inout float u) {
     bool reverseHalf = isSceneQuad(bits) && u < 0.0;
     if (reverseHalf) {
-        tvec = localOrigin - quadAnchor(p0, e2, bits);
+        tvec = localOrigin - quadAnchor(geo, bits);
         e1 = -e1;
         e2 = -e2;
         u = dot(tvec, -pvec) * invDet;

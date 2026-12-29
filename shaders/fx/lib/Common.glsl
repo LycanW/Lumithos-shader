@@ -49,17 +49,16 @@ uint bayer256(ivec2 p) {
     return r;
 }
 
+// Apply the eight Sobol direction numbers to a bit-reversed byte. The
+// Bayer rank already has this bit order in the screen-space sampler.
+uint sobolFromRank(uint rank) {
+    rank ^= (rank & 0x0fu) << 4u;
+    rank ^= (rank & 0x33u) << 2u;
+    return rank ^ ((rank & 0x55u) << 1u);
+}
+
 uint sobolDim1_8(uint k) {
-    uint v = 0u;
-    if ((k &   1u) != 0u) v ^= 0x80u;
-    if ((k &   2u) != 0u) v ^= 0xC0u;
-    if ((k &   4u) != 0u) v ^= 0xA0u;
-    if ((k &   8u) != 0u) v ^= 0xF0u;
-    if ((k &  16u) != 0u) v ^= 0x88u;
-    if ((k &  32u) != 0u) v ^= 0xCCu;
-    if ((k &  64u) != 0u) v ^= 0xAAu;
-    if ((k & 128u) != 0u) v ^= 0xFFu;
-    return v;
+    return sobolFromRank(bitfieldReverse(k) >> 24u);
 }
 
 uniform sampler2D ggxBlueNoise;
@@ -77,8 +76,7 @@ vec2 stbn2D(ivec2 px, int frame, uint salt) {
     // Rotate pixel grid lightly by salt so independent dimensions never correlate.
     ivec2 sp = px + ivec2(int((salt * 5u) & 15u), int((salt * 11u) & 15u));
     uint idx = bayer256(sp);
-    uint k   = bitfieldReverse(idx) >> 24u;
-    vec2 bn  = vec2(float(idx) + 0.5, float(sobolDim1_8(k)) + 0.5) * (1.0 / 256.0);
+    vec2 bn  = (vec2(idx, sobolFromRank(idx)) + 0.5) * (1.0 / 256.0);
     // Stride-1 R2 temporal sequence + salt phase shift (constant across screen -> preserves spatial blue noise!)
     float t  = float(frame & 2047) + float(salt) * 17.0;
     return fract(bn + vec2(0.7548776662, 0.5698402909) * t);

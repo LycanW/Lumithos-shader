@@ -82,47 +82,41 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
         int entryAxis = (tMinV.x >= tMinV.y && tMinV.x >= tMinV.z) ? 0 : (tMinV.y >= tMinV.z ? 1 : 2);
         entryFace = entryAxis == 0 ? stepPos.x : (entryAxis == 1 ? 2 + stepPos.y : 4 + stepPos.z);
     }
-    else if (isOpaqueTrack1Voxel(vCoord)) {
-        #ifdef LUMI_VGR_RECORD_TRACE
-        return makeVoxelHitRecord(VGR_INSIDE, 0u, 0.0, throughput);
-        #else
-        TraceHit result = makeMissHit();
-        result.hit = true;
-        result.dist = 0.0;
-        result.worldPos = worldOrigin;
-        result.normal = -safeDir;
-        result.albedo = vec3(0.0);
-        result.skyLight = 0.0;
-        return result;
-        #endif
-    }
     #endif
 
-    #ifdef VOXEL_TRACE_REGROUP
-    // Let lanes cross different runs of empty space before doing geometry work.
-    // The origin and every jump still consume the original step budget.
-    int stepIdx = -1;
-    uint cell = 0u;
+    // Empty space can span several bricks. Regroup at the next occupied
+    // voxel; both loops together consume exactly one visit per grid load.
+    int stepIdx = 0;
     for (;;) {
-        for (;;) {
-            if (stepIdx >= 0) {
-                advanceVoxelRay(vOrigin, traceDir, invDir, stepPos, cell, vCoord, tCur, entryFace);
-                #ifdef VOXEL_TRACE_VISIBILITY
-                    if (tCur >= targetDist) return throughput;
-                #endif
-            }
-            ++stepIdx;
-            if (stepIdx >= maxSteps || !inVoxelBounds(vCoord)) break;
+        uint cell = 0u;
+        while (stepIdx < maxSteps && inVoxelBounds(vCoord)) {
             cell = texelFetch(voxelGridTex, vCoord, 0).r;
+            ++stepIdx;
             if ((cell & (CELL_TERRAIN | CELL_ENTITY)) != 0u) break;
+            advanceVoxelRay(vOrigin, traceDir, invDir, stepPos, cell, vCoord, tCur, entryFace);
+            #ifdef VOXEL_TRACE_VISIBILITY
+                if (tCur >= targetDist) return throughput;
+            #endif
         }
-        if (stepIdx >= maxSteps || !inVoxelBounds(vCoord)) break;
-    #else
-    for (int stepIdx = 0; stepIdx < maxSteps; ++stepIdx) {
-        if (!inVoxelBounds(vCoord)) break;
-
-        uint cell = texelFetch(voxelGridTex, vCoord, 0).r;
-    #endif
+        #ifndef VOXEL_TRACE_VISIBILITY
+        // An entering ray has a face, including when it started outside the
+        // grid. Only the true origin can be inside a solid. Reuse its load.
+        if (entryFace < 0 && (isOpaqueCubeDescriptor(cell) ||
+                              (maxSteps <= 0 && isOpaqueTrack1Voxel(vCoord)))) {
+            #ifdef LUMI_VGR_RECORD_TRACE
+                return makeVoxelHitRecord(VGR_INSIDE, 0u, 0.0, throughput);
+            #else
+                TraceHit result = makeMissHit();
+                result.hit = true;
+                result.dist = 0.0;
+                result.worldPos = worldOrigin;
+                result.normal = -safeDir;
+                result.skyLight = 0.0;
+                return result;
+            #endif
+        }
+        #endif
+        if ((cell & (CELL_TERRAIN | CELL_ENTITY)) == 0u) break;
         #ifdef LUMI_VGR_TERRAIN_PROBE
             if ((cell & CELL_ENTITY) != 0u) {
                 needsEntityTrace = true;
@@ -133,7 +127,8 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                 #endif
             }
         #endif
-        if ((cell & (CELL_TERRAIN | CELL_ENTITY)) != 0u) {
+        vec3 voxelExitPlane = (vec3(vCoord + stepPos) - vOrigin) * invDir;
+        {
             uint slot = voxelLinearIndex(vCoord);
 #ifdef VOXEL_TRACE_ENTITIES
             uint entityHead = includeEntities && (cell & CELL_ENTITY) != 0u ? ENTITY_HEAD(slot) : PRIM_END;
@@ -141,11 +136,18 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
             const uint entityHead = PRIM_END;
 #endif
             if (cellHasTerrain(cell) || entityHead != PRIM_END) {
-                uint svPrimHead = surfacePool.surfaces[slot].primHead & PRIM_END;
+                #ifdef TRACE_TERRAIN_GROUPS
+                    uvec2 cellBounds = VOXEL_TRACE_CELL_BOUNDS(cell, slot);
+                    bool commonFace = (cell & CELL_UNIFORM_CUBE) != 0u;
+                    uint svPrimHead = commonFace ? PRIM_END : (cellBounds.x & PRIM_END);
+                #else
+                    const bool commonFace = false;
+                    const uvec2 cellBounds = uvec2(0u);
+                    uint svPrimHead = surfacePool.surfaces[slot].primHead & PRIM_END;
+                #endif
                 uint svTintAndSky = 0u;
                 bool loadedTint = false;
 
-                vec3 voxelExitPlane = (vec3(vCoord + stepPos) - vOrigin) * invDir;
                 float tVoxelExit = minOf(voxelExitPlane);
                 float bestT = tVoxelExit + 1e-3;
                 #ifdef VOXEL_TRACE_VISIBILITY
@@ -158,17 +160,19 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                 #endif
 
                 // --- Track 1: O(1) Full-Cube 6-Face Fast Path ---
-                if (entryFace >= 0) {
+                if (entryFace >= 0 && (cell & CELL_FACES) != 0u) {
                     uint faceIdx = uint(entryFace);
-                    uint faceDesc = surfacePool.surfaces[slot].face[faceIdx];
-                    if (faceDesc == 0u && svPrimHead == PRIM_END) {
-                        faceDesc = surfacePool.surfaces[slot].face[faceIdx ^ 1u];
-                        if (faceDesc == 0u) {
-                            for (int k = 0; k < 6; ++k) {
-                                uint fd = surfacePool.surfaces[slot].face[k];
-                                if (fd != 0u) { faceDesc = fd; break; }
-                            }
+                    // Pure cubes may use the opposite face, then the first
+                    // present face. Mixed cells only use the actual entry.
+                    uint faceDesc = cellBounds.x;
+                    if (!commonFace) {
+                        uint mask = (cell & CELL_FACES) >> CELL_FACE_SHIFT;
+                        uint sourceFace = faceIdx;
+                        if (svPrimHead == PRIM_END && (mask & (1u << faceIdx)) == 0u) {
+                            uint opposite = faceIdx ^ 1u;
+                            sourceFace = (mask & (1u << opposite)) != 0u ? opposite : uint(findLSB(mask));
                         }
+                        faceDesc = surfacePool.surfaces[slot].face[sourceFace];
                     }
                     if (faceDesc != 0u) {
                         vec3 localHit = (vOrigin + traceDir * tCur) - vec3(vCoord);
@@ -177,7 +181,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         vec2 atlasUV = decodeFaceAtlasUV(faceDesc, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, blockEmit);
                         vec4 tex = textureLod(colortex14, atlasUV, atlasLod);
                         if (tex.a >= 0.1) {
-                            svTintAndSky = surfacePool.surfaces[slot].tintAndSky;
+                            svTintAndSky = commonFace ? cellBounds.y : surfacePool.surfaces[slot].tintAndSky;
                             loadedTint = true;
                             vec3 tintSrgb = unpackFaceTint(svTintAndSky, isTinted);
                             if (passTranslucent && isTranslucent && blockEmit <= 0.0 && tex.a < 0.98) {
@@ -201,16 +205,24 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     }
                 }
 
-                // --- Track 2: Exact Non-Cube Primitives (Lazy Geometry Unpack and Pair Bounds) ---
+                // --- Track 2: shortlist in capture order, then exact intersection ---
                 uint primIdx = svPrimHead;
+                vec3 localOrig = vOrigin - vec3(vCoord);
+                #ifdef TRACK2_PACKET_BOUNDS
+                    bool usePackets = (cell & CELL_PACKETS) != 0u;
+                    PacketQuery query;
+                    uint candidates = 0u, nextPacket = PRIM_END;
+                #endif
                 #ifdef TRACE_TERRAIN_GROUPS
-                    if (primIdx != PRIM_END && rayMissesVoxelBounds(VOXEL_TRACE_CELL_BOUNDS(cell, slot), vec3(0.0),
-                                                                      vOrigin - vec3(vCoord), invDir, bestT, false)) {
-                        primIdx = PRIM_END;
+                    if (primIdx != PRIM_END) {
+                        vec2 interval = voxelBoundsInterval(cellBounds, vec3(0.0), localOrig, invDir, bestT);
+                        if (interval.x > interval.y) primIdx = PRIM_END;
+                        #ifdef TRACK2_PACKET_BOUNDS
+                            else if (usePackets) query = packetRay(localOrig, traceDir, interval, cell);
+                        #endif
                     }
                 #endif
                 if (primIdx != PRIM_END || entityHead != PRIM_END) {
-                    vec3 localOrig = vOrigin - vec3(vCoord);
                     float bestTransT = bestT;
                     vec3 transFilter = vec3(1.0);
                     // Traverse the same prefix covered by the cell and group bounds.
@@ -218,41 +230,51 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     const int maxPrims = TERRAIN_TRACE_MAX_PRIMITIVES;
                     for (int guard = 0; guard < maxPrims && primIdx != PRIM_END; ++guard) {
                         uint curIdx = primIdx;
+                        #ifdef TRACK2_PACKET_BOUNDS
+                        if (usePackets) {
+                            // Skip empty packets together so lanes converge at
+                            // the exact test. The builder already ends every
+                            // packet chain at the 256th captured primitive.
+                            while (candidates == 0u) {
+                                candidates = packetCandidates(primIdx, query, nextPacket);
+                                if (candidates != 0u) break;
+                                primIdx = nextPacket;
+                                if (primIdx == PRIM_END) break;
+                            }
+                            if (candidates == 0u) break;
+                            uint lane = uint(findLSB(candidates)) >> 3u;
+                            curIdx = voxelCellBounds.packets[primIdx].indices[lane];
+                            candidates &= candidates - 1u;
+                            if (candidates == 0u) primIdx = nextPacket;
+                        }
+                        #endif
                         // The split layout keeps the next link and group bounds in one header.
                         #ifdef LUMI_OPAQUE_TERRAIN_TRACE
                             // Geometry and traversal data share one 32-byte record.
                             uvec4 geo = PRIM_GEO(curIdx);
                         #endif
                         uvec4 traversal = PRIM_TRAVERSAL(curIdx);
-#ifdef TRACE_TERRAIN_GROUPS
-                        #ifdef LUMI_OPAQUE_TERRAIN_TRACE
-                        bool hasPair = guard % TERRAIN_TRACE_GROUP_SIZE == 0;
-                        const int partialGroupSize = maxPrims % TERRAIN_TRACE_GROUP_SIZE;
-                        if (partialGroupSize != 0) hasPair = hasPair && guard < maxPrims - partialGroupSize;
-                        #else
-                        bool hasPair = guard % TERRAIN_TRACE_GROUP_SIZE == 0 && guard + TERRAIN_TRACE_GROUP_SIZE <= maxPrims;
+                        #ifdef TRACK2_PACKET_BOUNDS
+                        if (!usePackets)
                         #endif
-                        if (hasPair) {
-                            uvec2 group = traversal.zw;
-                            #ifdef LUMI_OPAQUE_TERRAIN_TRACE
-                            const bool clipToSegment = true;
-                            #else
-                            const bool clipToSegment = false;
-                            #endif
-                            if (rayMissesVoxelBounds(group, vec3(vCoord), vOrigin, invDir, bestT, clipToSegment)) {
-                                primIdx = group.x & PRIM_END;
-                                guard += TERRAIN_TRACE_GROUP_SIZE - 1;
-                                continue;
+                        {
+                            #ifdef TRACE_TERRAIN_GROUPS
+                            if ((traversal.z & VOXEL_BOUNDS_VALID) != 0u) {
+                                vec2 interval = voxelBoundsInterval(traversal.zw, vec3(vCoord), vOrigin, invDir, bestT);
+                                if (interval.x > interval.y) {
+                                    primIdx = traversal.z & PRIM_END;
+                                    guard += TERRAIN_TRACE_GROUP_SIZE - 1;
+                                    continue;
+                                }
                             }
+                            #endif
+                            primIdx = traversal.y;
                         }
-#endif
                         vec3 p0, e1, e2;
-                        primIdx = traversal.y;
-                        #ifdef LUMI_OPAQUE_TERRAIN_TRACE
-                            unpackScenePrimGeo(geo, traversal.x, p0, e1, e2);
-                        #else
-                            unpackScenePrimGeo(PRIM_GEO(curIdx), traversal.x, p0, e1, e2);
+                        #ifndef LUMI_OPAQUE_TERRAIN_TRACE
+                            uvec4 geo = PRIM_GEO(curIdx);
                         #endif
+                        unpackScenePrimGeo(geo, traversal.x, p0, e1, e2);
 
                         vec3 pvec = cross(traceDir, e2);
                         float det = dot(e1, pvec);
@@ -261,7 +283,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
 
                         vec3 tvec = localOrig - p0;
                         float u = dot(tvec, pvec) * invDet;
-                        bool reverseHalf = selectQuadHalf(traversal.x, localOrig, p0, e1, e2, pvec, invDet, tvec, u);
+                        bool reverseHalf = selectQuadHalf(traversal.x, localOrig, geo, e1, e2, pvec, invDet, tvec, u);
                         if (u < -1e-4 || u > 1.0001) continue;
 
                         vec3 qvec = cross(tvec, e1);
@@ -315,6 +337,10 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         #else
                         winner = curIdx;
                         bestT = t;
+                        #ifdef TRACK2_PACKET_BOUNDS
+                            if (usePackets && nextPacket != PRIM_END && ((cell >> CELL_BASIS_SHIFT) & 3u) == 0u)
+                                shortenPacketRay(query, localOrig + traceDir * t, stepPos);
+                        #endif
                         #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
                             if (!primTrans) tex.a = 1.0;
                             hitSample = VoxelHitSample(cross(e1, e2), hitUV, vec4(tex.rgb * tintSrgb, tex.a), primEmit);
@@ -329,7 +355,8 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                             uvec4 traversal = PRIM_TRAVERSAL(curIdx);
                             eIdx = traversal.y;
                             vec3 p0, e1, e2;
-                            unpackScenePrimGeo(PRIM_GEO(curIdx), traversal.x, p0, e1, e2);
+                            uvec4 geo = PRIM_GEO(curIdx);
+                            unpackScenePrimGeo(geo, traversal.x, p0, e1, e2);
 
                             vec3 pvec = cross(traceDir, e2);
                             float det = dot(e1, pvec);
@@ -338,7 +365,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
 
                             vec3 tvec = localOrig - p0;
                             float u = dot(tvec, pvec) * invDet;
-                            bool reverseHalf = selectQuadHalf(traversal.x, localOrig, p0, e1, e2, pvec, invDet, tvec, u);
+                            bool reverseHalf = selectQuadHalf(traversal.x, localOrig, geo, e1, e2, pvec, invDet, tvec, u);
                             if (u < -1e-4 || u > 1.0001) continue;
 
                             vec3 qvec = cross(tvec, e1);
@@ -469,11 +496,9 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
             }
         }
 
-        #ifndef VOXEL_TRACE_REGROUP
-        advanceVoxelRay(vOrigin, traceDir, invDir, stepPos, cell, vCoord, tCur, entryFace);
+        advanceOccupiedVoxel(voxelExitPlane, stepPos, vCoord, tCur, entryFace);
         #ifdef VOXEL_TRACE_VISIBILITY
             if (tCur >= targetDist) return throughput;
-        #endif
         #endif
     }
 

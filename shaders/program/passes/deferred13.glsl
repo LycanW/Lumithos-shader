@@ -289,6 +289,35 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
     return 1.0 - occStrength * maxOcc;
 }
 
+// Incident radiance for surfaces without a traced reflection. Use the local
+// irradiance for blocked directions and broad lobes. Only the hand can use the
+// eye probe. The analytic GGX term already accounts for the sun and moon.
+vec3 untracedSpecular(vec3 direction, float roughness, vec3 local, float skyLight,
+                      float horizonVisibility, bool hand) {
+    #ifdef LUMITHOS_END
+        float skyVisibility = horizonVisibility;
+    #elif defined(LUMITHOS_NETHER)
+        float skyVisibility = 0.0;
+    #else
+        float skyVisibility = reflectionSkyVisibility(skyLight) * horizonVisibility
+                            * smoothstep(-0.15, 0.20, direction.y);
+    #endif
+    #ifdef DIFFUSE_PATH_TRACING
+        if (hand) {
+            local = diffuseSkyForNormal(direction, 2);
+            skyVisibility = skyVisForNormal(direction);
+        }
+    #endif
+    float skyWeight = skyVisibility * (1.0 - roughness * roughness);
+    if (skyWeight <= 0.0) return local;
+    #ifdef LUMITHOS_END
+        vec3 sky = evalSky(direction, true);
+    #else
+        vec3 sky = evalSky(direction, false);
+    #endif
+    return mix(local, sky, skyWeight);
+}
+
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());
@@ -357,6 +386,7 @@ void main() {
     #endif
     float skyLight = mat.isHand ? handLightmap.y : lightmap.y;
     vec3 diffuseNormal = mat.shadeNormal;
+    bool tracedSpecular = !distant && hasSpecularTrace(mat.roughness, mat.f0, mat.isHand);
 
     imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), surfaceHistoryGuide(mat, viewPos));
 
@@ -442,10 +472,7 @@ void main() {
         // Only Overworld has a visible solar/lunar disc in the sky. Smooth mirrors with
         // traced reflections already reflect that real disc via evalMirrorSky, so skip
         // the analytic lobe on them to avoid double-drawing.
-        bool mirrorReflectsSkyDisc = false;
-        #ifdef SPECULAR_REFLECTIONS
-            mirrorReflectsSkyDisc = !mat.isHand && !distant && usesMirrorDirection(mat.roughness);
-        #endif
+        bool mirrorReflectsSkyDisc = tracedSpecular && usesMirrorDirection(mat.roughness);
         if (NdotL > 0.0 && maxOf(shadowVis) > 0.0) {
             vec3 H = normalize(lightDir + viewDir);
             float VdotH = saturate(dot(viewDir, H));
@@ -459,6 +486,7 @@ void main() {
     #endif
 
     vec3 diffuseGI;
+    float horizonVisibility = 1.0;
     if (mat.isHand) {
         #ifdef DIFFUSE_PATH_TRACING
             diffuseGI = diffuseSkyForNormal(mat.shadeNormal, 2);
@@ -471,7 +499,7 @@ void main() {
             diffuseGI = (1.0 - rasterWeights.y) * max(texelFetch(colortex3, px, 0).rgb, vec3(0.0));
         if (rasterWeights.x > 0.0) {
             vec3 bentNormal;
-            float horizonVisibility = rasterGTAO(px, res, viewPos, mat.geoNormal, jitterNdc, bentNormal);
+            horizonVisibility = rasterGTAO(px, res, viewPos, mat.geoNormal, jitterNdc, bentNormal);
             // Rotate normal-map detail with the bent geometric normal.
             vec3 tiltAxis = cross(mat.geoNormal, bentNormal);
             vec3 tilt = cross(tiltAxis, diffuseNormal);
@@ -479,12 +507,26 @@ void main() {
             vec3 aoBounce = gtaoMultiBounce(horizonVisibility, mat.albedo);
             diffuseGI += rasterWeights.x * aoBounce * rasterSkyLighting(skyNormal, lightmap.y);
             diffuseGI += rasterWeights.y * mix(vec3(1.0), aoBounce, 0.55) * rasterBlockLighting(lightmap.x);
+            #ifdef DIFFUSE_PATH_TRACING
+                // Fade in horizon occlusion with raster skylight at the voxel boundary.
+                horizonVisibility = mix(1.0, horizonVisibility, rasterWeights.x);
+            #endif
         }
     }
-    vec4 specularSample = distant ? vec4(diffuseGI, 0.0) : texelFetch(colortex4, px, 0);
-    vec3 specularGI = max(specularSample.rgb, vec3(0.0));
+    // Select by trace eligibility, never by the colour of a valid dark hit.
+    float specTraceFade = mat.isHand ? 1.0 : specularTraceWeight(mat.roughness, isMetal);
+    vec3 specularGI = diffuseGI;
+    float specularDistance = distant ? 0.0 : -1.0;
+    if (tracedSpecular) {
+        vec4 sampleGI = texelFetch(colortex4, px, 0);
+        specularGI = max(sampleGI.rgb, vec3(0.0));
+        specularDistance = sampleGI.a;
+    } else if (specTraceFade > 0.0) {
+        vec3 reflDir = clampReflectionAboveGeo(reflect(-viewDir, mat.shadeNormal), mat.geoNormal, viewDir);
+        specularGI = untracedSpecular(reflDir, mat.roughness, diffuseGI, skyLight, horizonVisibility, mat.isHand);
+    }
     #ifdef LOD_MOD_ACTIVE
-        prepareDistantWater(px, specularSample.a);
+        prepareDistantWater(px, specularDistance);
     #endif
     vec3 emissive   = (mat.emission > 0.0) ? (mat.albedo * (mat.emission * EMISSIVE_SCALE)) : vec3(0.0);
 
@@ -492,33 +534,7 @@ void main() {
     // Metals use the traced signal at all roughnesses. Rough dielectrics blend toward diffuse GI.
     vec3 envBrdf = evalEnvBRDF(F0_rgb, NdotV, mat.roughness);
     vec3 kD_env  = isMetal ? vec3(0.0) : (1.0 - envBrdf);
-    float specTraceFade = isMetal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, mat.roughness);
-    vec3 specEnv;
-    if (mat.isHand) {
-        vec3 reflDir = reflect(-viewDir, mat.shadeNormal);
-        #ifdef DIFFUSE_PATH_TRACING
-            vec3 dirProbe = diffuseSkyForNormal(reflDir, 2);
-            float dirSkyVis = skyVisForNormal(reflDir);
-        #else
-            vec3 dirProbe = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(reflDir, handLightmap.y);
-            #ifdef LUMITHOS_END
-                float dirSkyVis = 1.0;
-            #elif defined(LUMITHOS_NETHER)
-                float dirSkyVis = 0.0;
-            #else
-                float dirSkyVis = smoothstep(0.0, 1.0, skyLight) * smoothstep(-0.15, 0.20, reflDir.y);
-            #endif
-        #endif
-        #ifdef LUMITHOS_END
-            vec3 skyRefl = evalSky(reflDir, true);
-        #else
-            vec3 skyRefl = evalSky(reflDir, false);
-        #endif
-        vec3 smoothEnv = dirProbe * (1.0 - dirSkyVis) + skyRefl * dirSkyVis;
-        specEnv = mix(smoothEnv, dirProbe, saturate(mat.roughness * mat.roughness));
-    } else {
-        specEnv = mix(diffuseGI, specularGI, specTraceFade);
-    }
+    vec3 specEnv = mix(diffuseGI, specularGI, specTraceFade);
 
     // LabPBR material AO (normals.b) on indirect diffuse + Lagarde specular occlusion on indirect specular.
     float specOcc = saturate(pow(NdotV + mat.ao, exp2(-16.0 * mat.roughness - 1.0)) - 1.0 + mat.ao);

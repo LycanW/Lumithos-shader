@@ -1,6 +1,9 @@
 // Read-only passes opt in before loading host resources.
 #ifdef LUMI_READONLY_REFLECTION_GEOMETRY
     #define REFLECTION_GEOMETRY_ACCESS readonly restrict
+#elif defined(STAGE_VOXEL_CELL_BOUNDS) || defined(STAGE_CUTOUT_KEYS)
+    // One writer per terrain record; later passes see the dispatch barrier.
+    #define REFLECTION_GEOMETRY_ACCESS restrict
 #else
     #define REFLECTION_GEOMETRY_ACCESS coherent
 #endif

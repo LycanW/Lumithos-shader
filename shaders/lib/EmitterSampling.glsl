@@ -66,8 +66,9 @@ EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2
         bool isQuad = isSceneQuad(prim.traversal.x);
         vec3 crossN = cross(e1, e2);
         float crossLen = length(crossN);
-        float area = (isQuad ? 1.0 : 0.5) * crossLen;
-        if (area <= 1e-7) return samplePoint;
+        float area = emitterPrimitiveArea(crossLen, isQuad);
+        float inversePdf = emitterPrimitiveInversePdf(area, totalFlux, triFlux);
+        if (inversePdf <= 0.0) return samplePoint;
         // Reuse residual inside the selected flux CDF interval as uniform draw.
         float u0 = clamp((draw - lower) / triFlux, 0.0, 1.0);
         vec3 local;
@@ -88,7 +89,7 @@ EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2
         samplePoint.position = voxelOrigin + local;
         samplePoint.normal = normal;
         samplePoint.uv = sUV;
-        samplePoint.inverseAreaPdf = area * (totalFlux / triFlux);
+        samplePoint.inverseAreaPdf = inversePdf;
     } else {
         uint faces = frontEmitterFaces(shape.x & 63u, receiver - voxelOrigin);
         if (faces == 0u) return samplePoint;
@@ -122,9 +123,10 @@ EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2
         faceBasis(face, tangent, bitangent);
         float inverseTexPdf = 1.0;
         vec2 faceST = vec2(clamp(drawW / faceW, 0.0, 0.99999994), random.y);
-        SurfaceVoxel surface = readSurface(voxelLinearIndex(voxel));
+        uint slot = voxelLinearIndex(voxel);
+        uint desc = readSurfaceFace(slot, face);
         if ((shape.x & EMITTER_MATERIAL_BIT) != 0u) {
-            faceST = sampleMaterialFace(surface.face[face], faceST, inverseTexPdf);
+            faceST = sampleMaterialFace(desc, faceST, inverseTexPdf);
         }
         float u = faceST.x;
         float v = faceST.y;
@@ -132,11 +134,11 @@ EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2
 
         vec2 invAtlas = 1.0 / vec2(sceneAtlasSize());
         bool tinted;
-        samplePoint.uv = decodeFaceAtlasUV(surface.face[face], face, local, invAtlas, tinted,
+        samplePoint.uv = decodeFaceAtlasUV(desc, face, local, invAtlas, tinted,
                                            samplePoint.translucent, samplePoint.blockEmission);
         samplePoint.position = voxelOrigin + local;
         samplePoint.normal = normal;
-        samplePoint.tint = unpackFaceTint(surface.tintAndSky, tinted);
+        samplePoint.tint = unpackFaceTint(surfacePool.surfaces[slot].tintAndSky, tinted);
         samplePoint.inverseAreaPdf = invFacePickPdf * inverseTexPdf;
     }
     return samplePoint;
@@ -190,23 +192,56 @@ uint emitterRandomBits(uint seed) {
     return (word >> 22u) ^ word;
 }
 
+// Resolve up to four stratified draws in one scan. Keep Z/Y/X order and
+// subtract each weight separately, just as in the single-draw selection.
+void chooseEmitterCells(ivec3 cMin, ivec3 cMax, uint columns, vec3 vPos, vec4 draws,
+                        out uvec4 ids, out vec4 weights) {
+    ids = uvec4(EMITTER_INVALID_INDEX);
+    weights = vec4(0.0);
+    for (int z = cMin.z; z <= cMax.z; ++z) {
+        for (int y = cMin.y; y <= cMax.y; ++y) {
+            uint bits = emitterRow(y, z, columns);
+            while (bits != 0u) {
+                ivec3 cell = ivec3(findLSB(bits), y, z);
+                bits &= bits - 1u;
+                uint id = emitterCellId(cell);
+                float cw = emitterCellWeight(id, cell, vPos, vPos);
+                if (cw <= 0.0) continue;
+                bvec4 take = lessThan(draws, vec4(cw));
+                ids = uvec4(take.x ? id : ids.x, take.y ? id : ids.y,
+                            take.z ? id : ids.z, take.w ? id : ids.w);
+                weights = mix(weights, vec4(cw), take);
+                // Far above the sum of MAX_SCENE_LIGHTS clamped fluxes.
+                draws = mix(draws - cw, vec4(1e30), take);
+            }
+        }
+    }
+}
+
 // Flux-weighted spatial-cell RIS used by world-space consumers (prepare3 RC update).
 vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, uint seed, float cellRandom, vec2 surfaceRandom,
                            out vec3 outLightDir, out bool selectedMaterial) {
     outLightDir = vec3(0.0, 1.0, 0.0);
     selectedMaterial = false;
-    if (!hasEmitterCandidates()) return vec3(0.0);
+    if (!hasActiveEmitters()) return vec3(0.0);
 
     vec3 vPos = worldToVoxelPos(worldPos);
     if (!inVoxelBounds(ivec3(floor(vPos)))) return vec3(0.0);
     ivec3 cMin, cMax;
     emitterCellBounds(vPos, vPos, cMin, cMax);
 
+    uint columns = emitterColumns(cMin.x, cMax.x);
     float totalCellW = 0.0;
-    for (int z = cMin.z; z <= cMax.z; ++z)
-        for (int y = cMin.y; y <= cMax.y; ++y)
-            for (int x = cMin.x; x <= cMax.x; ++x)
-                totalCellW += emitterCellWeight(emitterCellId(ivec3(x, y, z)), ivec3(x, y, z), vPos, vPos);
+    for (int z = cMin.z; z <= cMax.z; ++z) {
+        for (int y = cMin.y; y <= cMax.y; ++y) {
+            uint bits = emitterRow(y, z, columns);
+            while (bits != 0u) {
+                ivec3 cell = ivec3(findLSB(bits), y, z);
+                bits &= bits - 1u;
+                totalCellW += emitterCellWeight(emitterCellId(cell), cell, vPos, vPos);
+            }
+        }
+    }
     if (totalCellW <= 0.0) return vec3(0.0);
 
     int nCand = max(min(maxCandidates, 8), 1);
@@ -218,30 +253,18 @@ vec3 sampleDirectLightsNEE(vec3 worldPos, vec3 normal, int maxCandidates, uint s
     float lightOffset = float(emitterRandomBits(seed ^ 0x68bc21ebu) >> 8u) * (1.0 / 16777216.0);
     float extent = emitterHorizonExtent(normal);
 
+    uvec4 cells;
+    vec4 weights;
     for (int i = 0; i < nCand; ++i) {
-        float uC = fract(cellRandom + float(i) / float(nCand));
-        float uL = fract(lightOffset + float(i) * 0.569840296);
-        float drawC = uC * totalCellW;
-        uint chosenCell = 0u;
-        float chosenCW = 0.0;
-        bool foundCell = false;
-        for (int z = cMin.z; z <= cMax.z && !foundCell; ++z) {
-            for (int y = cMin.y; y <= cMax.y && !foundCell; ++y) {
-                for (int x = cMin.x; x <= cMax.x; ++x) {
-                    uint id = emitterCellId(ivec3(x, y, z));
-                    float cw = emitterCellWeight(id, ivec3(x, y, z), vPos, vPos);
-                    if (cw <= 0.0) continue;
-                    if (drawC < cw) {
-                        chosenCell = id;
-                        chosenCW = cw;
-                        foundCell = true;
-                        break;
-                    }
-                    drawC -= cw;
-                }
-            }
+        if ((i & 3) == 0) {
+            vec4 strata = float(i) + vec4(0.0, 1.0, 2.0, 3.0);
+            vec4 draws = fract(cellRandom + strata / float(nCand)) * totalCellW;
+            chooseEmitterCells(cMin, cMax, columns, vPos, draws, cells, weights);
         }
-        if (!foundCell) continue;
+        uint chosenCell = cells[i & 3];
+        if (chosenCell == EMITTER_INVALID_INDEX) continue;
+        float chosenCW = weights[i & 3];
+        float uL = fract(lightOffset + float(i) * 0.569840296);
         float lightProb;
         uint compactIdx = sampleLightInCell(chosenCell, uL, lightProb);
         if (compactIdx == EMITTER_INVALID_INDEX || lightProb <= 0.0) continue;

@@ -1,4 +1,5 @@
 
+#define LUMI_READONLY_REFLECTION_GEOMETRY
 #include "/fx/lib/Atmosphere.glsl"
 #include "/lib/EmitterSampling.glsl"
 #include "/lib/HitLighting.glsl"
@@ -122,7 +123,7 @@ void main() {
             vec3 emitted = lumHitEmission(hit);
             vec3 lightDir = getShadowLightDir();
             vec3 direct = evaluateHitDirect(hit, direction, lightDir);
-            vec3 bounce = (hit.dist > 0.0) ? readRadianceCache(hit.worldPos, hit.normal) : vec3(0.0);
+            vec3 bounce = (hit.dist > 0.0) ? readBounceCache(hit.worldPos, hit.normal) : vec3(0.0);
             gi = evaluateDiffuseHit(hit, direction, emitted, lightDir, direct, bounce);
             gi *= hit.throughput;
         } else if (hit.exitedGrid) {
@@ -145,7 +146,7 @@ void main() {
         handRadiance[index] = clamp(gi, vec3(0.0), vec3(16.0));
 
         // Deterministic direct illumination from nearby local emitters around the camera.
-        if (hasEmitterCandidates()) {
+        if (hasActiveEmitters()) {
             vec3 vPos = worldToVoxelPos(vec3(0.0));
             ivec3 cMin, cMax;
             emitterCellBounds(vPos, vPos, cMin, cMax);
@@ -235,13 +236,5 @@ void main() {
     // Clear per-frame sampling queues after prepare4 consumed them and before
     // this frame's deferred passes enqueue the next batch.
     barrier();
-    for (uint w = index; w < LUM_GRID_HASH_BLOOM_BITS / 32u; w += gl_WorkGroupSize.x) {
-        lumSampling.pendingBloom[w] = 0u;
-    }
-    if (index == 0u) {
-        lumSampling.gridControl[0] = 0u;
-        lumSampling.gridControl[1] = 0u;
-        lumSampling.gridControl[2] = 0u;
-        lumSampling.guideControl[0] = 0u;
-    }
+    lumResetSamplingQueuesAt(index, gl_WorkGroupSize.x);
 }

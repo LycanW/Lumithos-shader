@@ -164,7 +164,7 @@ void main() {
     vec3 skyDirAmb = ambientReflectionSky(geoN, vSkyLight);
     vec3 ambient = (luma(rcUp) > 1e-5) ? mix(rcUp, max(rcUp, skyDirAmb), skyFactor) : skyDirAmb;
 
-    float traceWeight = metal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, roughness);
+    float traceWeight = specularTraceWeight(roughness, metal);
     vec3 envWeight = isWater ? surfaceFresnel : evalEnvBRDF(F0, NdotV, roughness);
     vec3 env = envWeight * (isWater ? skyDirAmb : ambient);
     vec3 reflected = env;

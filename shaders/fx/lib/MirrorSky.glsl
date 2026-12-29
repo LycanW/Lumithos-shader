@@ -3,7 +3,9 @@
 
 #include "/fx/lib/Bilinear.glsl"
 #include "/fx/lib/Atmosphere.glsl"
-#include "/fx/lib/ScreenReflectionTrace.glsl"
+#ifndef STAGE_OPAQUE_SPECULAR
+    #include "/fx/lib/ScreenReflectionTrace.glsl"
+#endif
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 #include "/fx/lib/ScreenCloudTiles.glsl"
 #endif
@@ -39,7 +41,8 @@ vec3 lookupReflectionSky(vec3 dir, bool useMirrorCache, bool reuseScreen) {
     #endif
     vec3 screenSky = vec3(0.0);
     float coverage = 0.0;
-    #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
+    // D2 runs before the sky render. Its rays can only see the sky model.
+    #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && !defined(STAGE_OPAQUE_SPECULAR)
         if (reuseScreen && useMirrorCache) {
             // Sky is at infinity. Project its direction, not the last march
             // sample. Reuse the current sky/cloud render only on unobstructed taps.

@@ -35,11 +35,6 @@ float sampledEmitterShare(ivec3 voxel, vec3 receiver, vec3 normal, out uvec4 sha
     return localLightWindow(dot(delta, delta), lamp.w);
 }
 
-bool directLightCovers(ivec3 voxel, vec3 receiver, vec3 normal) {
-    uvec4 shape;
-    return sampledEmitterShare(voxel, worldToVoxelPos(receiver), normal, shape) > 0.0;
-}
-
 float coveredHitEmission(TraceHit hit, vec3 receiver) {
     float emission = surfaceEmission(hit.pbrEmission, hit.blockEmission * hit.coverage, hit.f0, hit.albedo);
     #if EMITTER_RANGE > 0

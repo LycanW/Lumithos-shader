@@ -8,6 +8,32 @@ float emitterMaterialMass(ivec2 lo, ivec2 hi, float prior) {
          + prior * float((hi.x - lo.x) * (hi.y - lo.y));
 }
 
+// Bisect a scalar interval. Dynamic vector subscripts in the loop condition
+// can keep a 1-cell interval alive on the NVIDIA OpenGL compiler.
+int sampleEmitterAxis(ivec2 start, ivec2 end, bool splitX, float prior,
+                      inout float total, inout float u) {
+    int lo = splitX ? start.x : start.y;
+    int hi = splitX ? end.x : end.y;
+    // ceil(log2(width)) splits suffice, including non-power-of-two sprites.
+    for (int level = findMSB(hi - lo - 1); level >= 0 && hi - lo > 1; --level) {
+        int mid = (hi + lo) / 2;
+        ivec2 a = splitX ? ivec2(lo, start.y) : ivec2(start.x, lo);
+        ivec2 b = splitX ? ivec2(mid, end.y) : ivec2(end.x, mid);
+        float left = emitterMaterialMass(a, b, prior);
+        float draw = u * total;
+        if (draw < left) {
+            hi = mid;
+            total = left;
+        } else {
+            lo = mid;
+            draw -= left;
+            total -= left;
+        }
+        u = clamp(draw / total, 0.0, 0.99999994);
+    }
+    return lo;
+}
+
 // Warp a uniform surface point into a luminous part of the selected face.
 // Return 1 / PDF relative to uniform unit-face area, including the dark
 // fallback prior, so the direct-light estimator remains unbiased.
@@ -29,17 +55,10 @@ vec2 sampleMaterialFace(uint desc, vec2 random, out float inversePdf) {
         // integral was built (and for quantization of weak emitters).
         float prior = sum / (32.0 * float(dims.x * dims.y));
         float total = emitterMaterialMass(start, end, prior), root = total;
-        for (int axis = 0; axis < 2; ++axis) {
-            while (end[axis] - start[axis] > 1) {
-                ivec2 mid = end;
-                mid[axis] = (end[axis] + start[axis]) / 2;
-                float left = emitterMaterialMass(start, mid, prior);
-                float draw = random[axis] * total;
-                if (draw < left) { end = mid; total = left; }
-                else { start[axis] = mid[axis]; draw -= left; total -= left; }
-                random[axis] = clamp(draw / total, 0.0, 0.99999994);
-            }
-        }
+        start.x = sampleEmitterAxis(start, end, true, prior, total, random.x);
+        end.x = start.x + 1;
+        start.y = sampleEmitterAxis(start, end, false, prior, total, random.y);
+        end.y = start.y + 1;
         a = start * cell;
         b = end * cell;
         inversePdf = root / (total * float(dims.x * dims.y));

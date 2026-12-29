@@ -4,57 +4,85 @@
 #include "/lib/LumistralPath.glsl"
 
 // ============================================================================
-// Luminolith per-frame screen-driven kernels (emitters.slang scanPrimaryGrid,
-// cache.slang sharcUpdate) executed from the composite compute pass after the
-// current frame G-buffer is available. Build/resolve happen in prepare3/4 of
-// the following frame, matching Luminolith's algorithm with a one-frame
-// shaderpack scheduling shift.
+// Composite deposits radiance into a separate accumulation plane.
+// The following prepare4 publishes only slots that received samples.
 // ============================================================================
 
 
-// One 5x5 screen tile (rotating phase) seeds a 4-bounce cosine + Plan B
-// guided irradiance random walk, depositing phi into every visited SHaRC cell.
-void lumSharcUpdateTile(ivec2 tile, ivec2 tileCount) {
+// Primary screen tiles and secondary hits use the same irradiance estimator.
+bool lumSharcScreenSeed(uint tileId, ivec2 tileCount, out vec3 x, out vec3 ng) {
+    ivec2 tile = ivec2(int(tileId % uint(tileCount.x)), int(tileId / uint(tileCount.x)));
     ivec2 res = ivec2(screenSize());
     uint fIdx = uint(frameCounter);
-    uint tileId = uint(tile.x + tile.y * tileCount.x);
-    uint rng = lumMixBits(tileId ^ 0x51a7c3d1u) ^ lumMixBits(fIdx * 0x9e3779b9u + 17u);
 
     uint phase = (fIdx + lumMixBits(tileId)) % (SHARC_TILE_SIZE * SHARC_TILE_SIZE);
     ivec2 sub = ivec2(int(phase % SHARC_TILE_SIZE), int(phase / SHARC_TILE_SIZE));
     ivec2 px = min(tile * int(SHARC_TILE_SIZE) + sub, res - 1);
     float depth = texelFetch(depthtex1, px, 0).r;
-    if (depth >= 0.999999) return;
+    if (depth >= 0.999999) return false;
 
     vec2 uv = (vec2(px) + 0.5) * texelSize();
     vec3 viewPos = screenToView(vec3(uv, depth));
-    vec3 worldPos = viewToWorld(viewPos);
-    if (!inVoxelBounds(worldToVoxelCell(worldPos))) return;
+    x = viewToWorld(viewPos);
+    if (!inVoxelBounds(worldToVoxelCell(x))) return false;
     GBufferMat mat = readGBuffer(px);
-    if (mat.isHand) return;
+    if (mat.isHand) return false;
+    ng = mat.geoNormal;
+    return true;
+}
 
-    LumSurface s = lumSurfaceFromGBuffer(mat);
-    vec3 x = worldPos;
-    vec3 ng = s.geometric;
+uint lumSharcBudget(ivec2 tileCount) {
+    uint tiles = uint(tileCount.x) * uint(tileCount.y);
+    return (tiles + LUM_SHARC_UPDATE_STRIDE - 1u) / LUM_SHARC_UPDATE_STRIDE;
+}
+
+void lumSharcUpdate(uint index, ivec2 tileCount, uint budget) {
+    uint fIdx = uint(frameCounter);
+    uint tiles = uint(tileCount.x) * uint(tileCount.y);
+    uint phase = fIdx % LUM_SHARC_UPDATE_STRIDE;
+    uint screenCount = (tiles + LUM_SHARC_UPDATE_STRIDE - 1u - phase) / LUM_SHARC_UPDATE_STRIDE;
+    vec3 x, ng;
+    uint seed;
+    uint hitSlot = SC_TOTAL_SLOTS;
+    if (index < screenCount) {
+        seed = index * LUM_SHARC_UPDATE_STRIDE + phase;
+        if (!lumSharcScreenSeed(seed, tileCount, x, ng)) return;
+    } else {
+        // Keep the original screen coverage and spend at most one equally
+        // sized batch on secondary hits. Under pressure stratify across the
+        // entire D1/D2 queue so later passes cannot be permanently starved.
+        uint job = index - screenCount;
+        if (job >= budget) return;
+        uint total = scCache.jobCount;
+        if (job >= total) return;
+        if (total > budget) {
+            float u = float(lumMixBits(fIdx) >> 8u) * (1.0 / 16777216.0);
+            job = min(total - 1u, uint((float(job) + u) * (float(total) / float(budget))));
+        }
+        uvec4 hit = SC_JOB_HIT(job);
+        x = uintBitsToFloat(hit.xyz);
+        ng = uintBitsToFloat(SC_JOB_NORMAL(job).xyz);
+        hitSlot = hit.w;
+        seed = hitSlot | 0x80000000u;
+    }
+    uint rng = lumMixBits(seed ^ 0x51a7c3d1u) ^ lumMixBits(fIdx * 0x9e3779b9u + 17u);
 
     uint vSlots[SHARC_UPDATE_BOUNCES];
     vec3 vDirect[SHARC_UPDATE_BOUNCES];
+    vec3 vSun[SHARC_UPDATE_BOUNCES];
     vec3 vLink[SHARC_UPDATE_BOUNCES];
     uint vCount = 0u;
     vec3 carryPhi = vec3(0.0);
 
-    const float rayLim = 128.0;
-
     for (uint k = 0u; k < SHARC_UPDATE_BOUNCES; ++k) {
         uint face = lumNormalToFace(ng);
-        uint lod = scSelectLod(x);
-        uint slot = lumSharcFindOrAlloc(x, ng, lod);
+        uint slot = (k == 0u && hitSlot < SC_TOTAL_SLOTS) ? hitSlot : lumSharcFindOrAlloc(x, ng, scSelectLod(x));
         if (slot == SC_TOTAL_SLOTS) break;
 
         uint lgSlot = 0u, lgCount = 0u;
         float cellIrr = 0.0, cellSunFrac = 0.0;
         bool lgReady = lumLookupCell(x, ng, false, lgSlot, lgCount, cellIrr, cellSunFrac);
-        if (!lgReady && k >= 1u && k <= 2u) lumRequestCellDirect(x, ng, 0u, x);
+        if (!lgReady && (hitSlot < SC_TOTAL_SLOTS || k > 0u) && k <= 2u) lumRequestCellDirect(x, ng, 0u, x);
 
         uint pgSlot = 0xffffffffu, pgRoot = 0u;
         float pgAlpha = 0.0;
@@ -68,6 +96,7 @@ void lumSharcUpdateTile(ivec2 tile, ivec2 tileCount) {
 
         // Direct irradiance / PI at vertex k (sun NEE + Plan A local NEE).
         vec3 directPhi = vec3(0.0);
+        vSun[vCount] = vec3(0.0);
         float pSun = 0.0, pNee = 0.0;
         vec3 sunDir = getShadowLightDir();
         vec3 sunEnergy = getDirectLightColor();
@@ -97,7 +126,8 @@ void lumSharcUpdateTile(ivec2 tile, ivec2 tileCount) {
                     float pGuideS = (pGuideBr > 0.0) ? lumPgEvalQuad8Pdf(pgSlot, face, pgRoot, sDir) : 0.0;
                     float pContS = pCosBr * pCosS + pGuideBr * pGuideS;
                     float misSun = lumMisPowerWeight(pSun / LUM_SUN_SOLID_ANGLE, pContS);
-                    directPhi += sunEnergy * shVis * ((nlS * INV_PI) * (misSun / max(pSun, 1e-8)));
+                    vSun[vCount] = sunEnergy * shVis * ((nlS * INV_PI) * (misSun / max(pSun, 1e-8)));
+                    directPhi += vSun[vCount];
                 }
             }
         } else if (pNee > 0.0 && (uChoice - pSun) < pNee && hasLocal) {
@@ -158,7 +188,9 @@ void lumSharcUpdateTile(ivec2 tile, ivec2 tileCount) {
                 if (maxOf(sunEnergy) > 1e-5 && dot(w, sunDir) >= LUM_SUN_COS_MAX) {
                     float pSunSolid = (pSun > 0.0) ? (pSun / LUM_SUN_SOLID_ANGLE) : 0.0;
                     float misSkySun = (pSunSolid > 0.0) ? lumMisPowerWeight(pCont, pSunSolid) : 1.0;
-                    skyTerm += sunEnergy * (misSkySun / LUM_SUN_SOLID_ANGLE);
+                    vec3 sunTerm = sunEnergy * (misSkySun / LUM_SUN_SOLID_ANGLE);
+                    vSun[vCount] += mediumTint * sunTerm * irrWeight;
+                    skyTerm += sunTerm;
                 }
             }
             vSlots[vCount] = slot;
@@ -208,12 +240,13 @@ void lumSharcUpdateTile(ivec2 tile, ivec2 tileCount) {
 
         x = y;
         ng = ns.geometric;
-        s = ns;
     }
 
     for (int i = int(vCount) - 1; i >= 0; --i) {
         carryPhi = vDirect[i] + vLink[i] * carryPhi;
-        if (vSlots[i] < SC_TOTAL_SLOTS) lumSharcDeposit(vSlots[i], carryPhi, rng);
+        // Remove only this vertex's direct sun for analytic hit lighting.
+        // Sunlight reflected by another surface remains part of the bounce.
+        lumSharcDeposit(vSlots[i], carryPhi, vSun[i], rng);
     }
 }
 

@@ -22,25 +22,26 @@
 #define LIGHT_CELL_TOTAL   uint(LIGHT_CELL_XZ * LIGHT_CELL_XZ * LIGHT_CELL_Y)
 #define LOCAL_LIGHT_MAX_REACH 16.0
 
-// ---- World-Space 4-Way Set-Associative Surface Hash Cache (262,144 directed patches = 4.0 MB) ----
+// ---- World-Space 4-Way Set-Associative Surface Hash Cache (262,144 directed patches, 21 MiB + 16 B with update queue) ----
 #define SC_NUM_BUCKETS      65536u
 #define SC_BUCKET_SIZE      4u
 #define SC_TOTAL_SLOTS      262144u
-#define SC_ACTIVE_WINDOW    4u
 #define SC_STALE_FRAMES     24u
 #define SC_WARMUP_SAMPLES   8u
 
 // ---- Feature Toggles ----
 #define DIFFUSE_PATH_TRACING
+#define TRACK2_CUTOUT_BOUNDS
+#define TRACK2_PACKET_BOUNDS
+#define TRACK2_RAY_ORDER
 // Diffuse tracing resolution: 0 = 1/4 (2x2 Bayer), 1 = 1/2 (Checkerboard), 2 = 1/1 (Full-Res)
-#define DIFFUSE_TRACE_RES 0 // [0 1 2]
+#define DIFFUSE_TRACE_RES 2 // [0 1 2]
 // 0 = 31-frame limit, 1 = 64-frame limit, 2 = frame-rate-scaled limits.
 #define DIFFUSE_HISTORY_MODE 1 // [0 1 2]
-#define SPECULAR_CHECKERBOARD
+//#define SPECULAR_CHECKERBOARD
 // 0 = Bounded GGX VNDF, 2 = fitted core and spatially reused tail.
 #define SPECULAR_LOBE_MODE 0 // [0 2]
 #define SPECULAR_BOUNCES 1 // [1 2 3 4]
-//#define DIFFUSE_SSRT
 #define SPECULAR_SSR
 #define PATH_GUIDING
 #define SPECULAR_REFLECTIONS
@@ -136,7 +137,7 @@ const bool  shadowcolor0Nearest = true;
     const int colortex2Format = RG32UI;   // Packed normals; lightmap, vertex AO and grid face flag
     const int colortex3Format = RGBA16F;  // Diffuse GI, then LOD water radiance
     const int colortex4Format = RGBA16F;  // Specular GI, then LOD water transmission (alpha retains mirror hit distance)
-    const int colortex5Format = RGBA16F;  // Previous frame lit color (for SSRT/SSR reuse)
+    const int colortex5Format = RGBA16F;  // Current local surface lighting and sky for translucent reflections
     const int colortex6Format = RGBA16F;  // Translucent in-scattered + reflected radiance (rgb), layer opacity (a)
     const int colortex7Format = RGBA16F;  // Transmittance (RGB); zero alpha where native water survived
     const int colortex8Format = RG16F;    // Split world translucent depth

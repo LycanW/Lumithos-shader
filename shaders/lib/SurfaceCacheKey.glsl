@@ -56,23 +56,4 @@ uint scPackKey(ivec3 cell, uint faceIdx, uint lod) {
     return kx | (ky << 9u) | (kz << 18u) | ((faceIdx + 1u) << 27u) | ((lod & 3u) << 30u);
 }
 
-void scUnpackKey(uint key, out ivec3 modCell, out uint faceIdx, out uint lod) {
-    modCell = ivec3(int(key & 511u), int((key >> 9u) & 511u), int((key >> 18u) & 511u));
-    faceIdx = ((key >> 27u) & 7u) - 1u;
-    lod     = (key >> 30u) & 3u;
-}
-
-vec3 scCellCenter(ivec3 cell, uint lod) {
-    if (lod == 0u) {
-        ivec3 cameraCell = (cameraPositionInt & 255) << 1;
-        ivec3 relative = ((cell - cameraCell + 256) & 511) - 256;
-        return (vec3(relative) + 0.5) * 0.5 - cameraPositionFract;
-    }
-    int shift = int(lod - 1u);
-    ivec3 cameraCell = cameraPositionInt >> shift;
-    ivec3 relative = ((cell - (cameraCell & 511) + 256) & 511) - 256;
-    ivec3 origin = (cameraCell + relative) << shift;
-    return vec3(origin - cameraPositionInt) - cameraPositionFract + 0.5 * scCellSize(lod);
-}
-
 #endif

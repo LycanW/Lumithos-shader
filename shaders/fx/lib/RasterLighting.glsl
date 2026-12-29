@@ -52,7 +52,7 @@ vec2 rasterFaceLightmap(GBufferMat mat, vec3 worldPos, vec3 viewPos, ivec2 res, 
         if (abs(dot(viewNormal, samplePos - viewPos)) > 0.04) continue;
         uvec2 surface = texelFetch(colortex2, q, 0).rg;
         if (!gBufferIsGridFace(surface.y) || dot(unpackNormal16(surface.x & 65535u), mat.geoNormal) < 0.999) continue;
-        vec2 neighbour = unpackUnorm4x8(surface.y).xy;
+        vec2 neighbour = unpackGBufferLight(surface.y).xy;
         vec2 weight = 1.0 - abs(offset);
         result += weight.x * weight.y * (neighbour - local);
     }
@@ -154,9 +154,9 @@ vec3 rasterSkyLighting(vec3 normal, float skyLight) {
 }
 
 vec3 rasterBlockLighting(float blockLight) {
-    // Vanilla stores intensity, not emitter colour. Preserve zero in darkness.
-    float falloff = exp2(13.5 * (blockLight - 1.0)) - exp2(-13.5);
-    return vec3(1.0, 0.62, 0.32) * (0.041 * falloff);
+    // The lightmap already includes propagation loss and occlusion. Map its
+    // levels to linear radiance with a warm white point and an exact black at 0.
+    return vec3(1.0, 0.76, 0.52) * (0.041 * blockLight);
 }
 
 #endif

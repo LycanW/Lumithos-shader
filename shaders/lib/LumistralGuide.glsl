@@ -5,7 +5,7 @@
 
 // Plan B: Online 8x8 (64-bin) Morton Integer-Telescoping Malley Equal-Cosine
 // Path Guiding Quadtree (Luminolith guiding.slang port).
-// 32,768-slot 4-way 1m/2m/4m/8m spatial hash grid, stochastic tangent-plane
+// 32,768-slot 4-way 2m/4m/8m/16m spatial hash grid, stochastic tangent-plane
 // jitter, wave-coalesced atomic splatting replaced by plain SSBO atomics,
 // packed FP16 EMA, 2D 4-neighbor halo blur, 15% uniform floor, alpha <= 0.65.
 
@@ -80,14 +80,14 @@ uint lumPgDirToLeaf(vec3 w, uint face) {
     return lumPgMorton3(ix, iy);
 }
 
-uvec4 lumPgLoad4u16(uint base, uint wordOff) {
-    uint w0 = lumSampling.guideTree[base + wordOff];
-    uint w1 = lumSampling.guideTree[base + wordOff + 1u];
+uvec4 lumPgLoad4u16(uint slot, uint wordOff) {
+    uint w0 = LUM_GUIDE_AT(slot).tree[wordOff];
+    uint w1 = LUM_GUIDE_AT(slot).tree[wordOff + 1u];
     return uvec4(w0 & 0xffffu, w0 >> 16u, w1 & 0xffffu, w1 >> 16u);
 }
 
-uint lumPgLoad1u16(uint base, uint idx) {
-    uint w = lumSampling.guideTree[base + (idx >> 1u)];
+uint lumPgLoad1u16(uint slot, uint idx) {
+    uint w = LUM_GUIDE_AT(slot).tree[(idx >> 1u)];
     return ((idx & 1u) == 0u) ? (w & 0xffffu) : (w >> 16u);
 }
 
@@ -114,6 +114,9 @@ uint lumPgSelectLod(vec3 p) {
 }
 
 uint lumPgLookupOrAllocSlot(vec3 p, uint face, vec2 jitterU, bool allowAlloc) {
+    #ifndef PATH_GUIDING
+        return 0xffffffffu;
+    #endif
     uint lod = lumPgSelectLod(p);
     float cs = float(1u << lod);
     vec3 T, B, N;
@@ -126,27 +129,13 @@ uint lumPgLookupOrAllocSlot(vec3 p, uint face, vec2 jitterU, bool allowAlloc) {
     uint base = bucket * LUM_PG_WAYS;
 
     for (uint w = 0u; w < LUM_PG_WAYS; ++w) {
-        if (lumSampling.guideMeta[base + w].sig == sig) return base + w;
+        if (LUM_GUIDE_AT(base + w).meta.sig == sig) return base + w;
     }
     if (!allowAlloc) return 0xffffffffu;
     for (uint w = 0u; w < LUM_PG_WAYS; ++w) {
-        uint prev = atomicCompSwap(lumSampling.guideMeta[base + w].sig, 0u, sig);
+        uint prev = atomicCompSwap(LUM_GUIDE_AT(base + w).meta.sig, 0u, sig);
+        if (prev == 0u) LUM_GUIDE_AT(base + w).meta.lastFrame = uint(frameCounter);
         if (prev == 0u || prev == sig) return base + w;
-    }
-    uint frameId = uint(frameCounter);
-    for (uint w = 0u; w < LUM_PG_WAYS; ++w) {
-        uint s = base + w;
-        uint cur = lumSampling.guideMeta[s].sig;
-        if ((frameId - lumSampling.guideMeta[s].lastFrame) > 24u) {
-            uint prev = atomicCompSwap(lumSampling.guideMeta[s].sig, cur, sig);
-            if (prev == cur || prev == sig) {
-                if (prev != sig) {
-                    lumSampling.guideTree[s * LUM_PG_TREE_STRIDE + 44u] = 0u;
-                    lumSampling.guideMeta[s].totalSamples = 0.0;
-                }
-                return s;
-            }
-        }
     }
     return 0xffffffffu;
 }
@@ -155,19 +144,17 @@ void lumPgReadSlotState(uint slot, out uint sRoot, out float alphaBase) {
     sRoot = 0u;
     alphaBase = 0.0;
     if (slot >= LUM_PG_SLOTS) return;
-    uint tBase = slot * LUM_PG_TREE_STRIDE;
-    sRoot = lumSampling.guideTree[tBase + 44u];
-    if (sRoot > 0u) alphaBase = uintBitsToFloat(lumSampling.guideTree[tBase + 45u]);
+    sRoot = LUM_GUIDE_AT(slot).tree[44u];
+    if (sRoot > 0u) alphaBase = uintBitsToFloat(LUM_GUIDE_AT(slot).tree[45u]);
 }
 
 vec3 lumPgSampleQuad8(uint slot, uint face, uint sRoot, float uTree, vec2 uSub, out float pdfGuide) {
-    uint base = slot * LUM_PG_TREE_STRIDE;
     float target = min(uTree * float(sRoot), float(sRoot) - 1e-4);
     uint w2, w1, w0;
-    uint c2 = lumPgPick4(lumPgLoad4u16(base, 40u), target, w2);
-    uint c1 = lumPgPick4(lumPgLoad4u16(base, 32u + c2 * 2u), target, w1);
+    uint c2 = lumPgPick4(lumPgLoad4u16(slot, 40u), target, w2);
+    uint c1 = lumPgPick4(lumPgLoad4u16(slot, 32u + c2 * 2u), target, w1);
     uint n0 = (c2 << 2u) | c1;
-    uint c0 = lumPgPick4(lumPgLoad4u16(base, n0 * 2u), target, w0);
+    uint c0 = lumPgPick4(lumPgLoad4u16(slot, n0 * 2u), target, w0);
     uint leaf = (n0 << 2u) | c0;
 
     uvec2 xy = lumPgDeMorton3(leaf);
@@ -187,21 +174,21 @@ float lumPgEvalQuad8Pdf(uint slot, uint face, uint sRoot, vec3 dir) {
     float cosFace = dot(dir, N);
     if (cosFace <= 0.0) return 0.0;
     uint leaf = lumPgDirToLeaf(dir, face);
-    uint w0 = lumPgLoad1u16(slot * LUM_PG_TREE_STRIDE, leaf);
+    uint w0 = lumPgLoad1u16(slot, leaf);
     return (float(w0) / float(sRoot)) * 64.0 * (cosFace * INV_PI);
 }
 
 // Plain SSBO atomics replace Luminolith's wave-coalesced splat. All samples are kept.
 void lumPgSplatSample(uint slot, uint leaf, float dep) {
     if (slot >= LUM_PG_SLOTS) return;
-    uint prev = atomicAdd(lumSampling.guideMeta[slot].accumCount, 1u);
+    uint prev = atomicAdd(LUM_GUIDE_AT(slot).meta.accumCount, 1u);
     if (prev == 0u) {
         uint qIdx = atomicAdd(lumSampling.guideControl[0], 1u);
         if (qIdx < LUM_PG_SLOTS) lumSampling.guideDirty[qIdx] = slot;
     }
     if (dep > 1e-5) {
         uint val = uint(round(min(dep, 16.0) * LUM_PG_RAD_SCALE));
-        if (val > 0u) atomicAdd(lumSampling.guideAccum[slot * 64u + (leaf & 63u)], val);
+        if (val > 0u) atomicAdd(LUM_GUIDE_AT(slot).accum[(leaf & 63u)], val);
     }
 }
 
@@ -221,17 +208,16 @@ void lumPgResolveCell(uint slot, uint lane) {
     uint accumCnt = 0u;
     float oldTotal = 0.0;
     if (valid) {
-        accumCnt = lumSampling.guideMeta[slot].accumCount;
-        oldTotal = lumSampling.guideMeta[slot].totalSamples;
+        accumCnt = LUM_GUIDE_AT(slot).meta.accumCount;
+        oldTotal = LUM_GUIDE_AT(slot).meta.totalSamples;
     }
     bool doResolve = valid && (accumCnt != 0u);
 
-    uint radBase = safeSlot * 64u;
-    uint rawAcc = doResolve ? lumSampling.guideAccum[radBase + lane] : 0u;
-    if (doResolve) lumSampling.guideAccum[radBase + lane] = 0u;
+    uint rawAcc = doResolve ? LUM_GUIDE_AT(safeSlot).accum[lane] : 0u;
+    if (doResolve) LUM_GUIDE_AT(safeSlot).accum[lane] = 0u;
 
     bool fresh = (oldTotal <= 0.0);
-    vec2 emaPair = doResolve ? unpackHalf2x16(lumSampling.guideEma[safeSlot * 32u + (lane >> 1u)]) : vec2(0.0);
+    vec2 emaPair = doResolve ? unpackHalf2x16(LUM_GUIDE_AT(safeSlot).ema[(lane >> 1u)]) : vec2(0.0);
     float oldEma = fresh ? 0.0 : (((lane & 1u) == 0u) ? emaPair.x : emaPair.y);
     float frameRad = doResolve ? (float(rawAcc) * (1.0 / LUM_PG_RAD_SCALE)) / float(accumCnt) : 0.0;
     float newTotal = min(oldTotal + float(accumCnt), 8192.0);
@@ -244,7 +230,7 @@ void lumPgResolveCell(uint slot, uint lane) {
     barrier();
 
     if (doResolve && lane < 32u) {
-        lumSampling.guideEma[safeSlot * 32u + lane] = packHalf2x16(vec2(lumPgEma[lane * 2u], lumPgEma[lane * 2u + 1u]));
+        LUM_GUIDE_AT(safeSlot).ema[lane] = packHalf2x16(vec2(lumPgEma[lane * 2u], lumPgEma[lane * 2u + 1u]));
     }
 
     if (lane < 16u) {
@@ -296,15 +282,14 @@ void lumPgResolveCell(uint slot, uint lane) {
     barrier();
 
     if (!doResolve) return;
-    uint tBase = safeSlot * LUM_PG_TREE_STRIDE;
     if (lane < 32u) {
-        lumSampling.guideTree[tBase + lane] = lumPgQ0[lane * 2u] | (lumPgQ0[lane * 2u + 1u] << 16u);
+        LUM_GUIDE_AT(safeSlot).tree[lane] = lumPgQ0[lane * 2u] | (lumPgQ0[lane * 2u + 1u] << 16u);
     } else if (lane < 40u) {
         uint i = lane - 32u;
-        lumSampling.guideTree[tBase + lane] = lumPgQ1[i * 2u] | (lumPgQ1[i * 2u + 1u] << 16u);
+        LUM_GUIDE_AT(safeSlot).tree[lane] = lumPgQ1[i * 2u] | (lumPgQ1[i * 2u + 1u] << 16u);
     } else if (lane < 42u) {
         uint i = lane - 40u;
-        lumSampling.guideTree[tBase + lane] = lumPgQ2[i * 2u] | (lumPgQ2[i * 2u + 1u] << 16u);
+        LUM_GUIDE_AT(safeSlot).tree[lane] = lumPgQ2[i * 2u] | (lumPgQ2[i * 2u + 1u] << 16u);
     } else if (lane == 44u) {
         uint sRoot = lumPgQ2[0] + lumPgQ2[1] + lumPgQ2[2] + lumPgQ2[3];
         float sumP2 = 0.0;
@@ -312,11 +297,11 @@ void lumPgResolveCell(uint slot, uint lane) {
         float effRatio = saturate(1.0 - (1.0 / max(64.0 * sumP2, 1.0)));
         float conf = saturate((newTotal - 16.0) / 80.0);
         float alphaBase = (meanAll > 1e-6) ? (0.65 * conf * saturate(effRatio * 1.6)) : 0.0;
-        lumSampling.guideTree[tBase + 44u] = sRoot;
-        lumSampling.guideTree[tBase + 45u] = floatBitsToUint(alphaBase);
-        lumSampling.guideMeta[safeSlot].accumCount = 0u;
-        lumSampling.guideMeta[safeSlot].totalSamples = newTotal;
-        lumSampling.guideMeta[safeSlot].lastFrame = uint(frameCounter);
+        LUM_GUIDE_AT(safeSlot).tree[44u] = sRoot;
+        LUM_GUIDE_AT(safeSlot).tree[45u] = floatBitsToUint(alphaBase);
+        LUM_GUIDE_AT(safeSlot).meta.accumCount = 0u;
+        LUM_GUIDE_AT(safeSlot).meta.totalSamples = newTotal;
+        LUM_GUIDE_AT(safeSlot).meta.lastFrame = uint(frameCounter);
     }
 }
 #endif

@@ -23,7 +23,13 @@ const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 
 #include "/fx/lib/VoxelOccupancy.glsl"
 
 void main() {
-    if (all(equal(gl_GlobalInvocationID, uvec3(0)))) lightList.atlasLayout = ivec4(0);
+    if (all(equal(gl_GlobalInvocationID, uvec3(0)))) {
+        lightList.atlasLayout = ivec4(0);
+        lightList.emitterRevision = 0u;
+        EMITTER_SET_SIZE = 0u;
+        EMITTER_MEMBERSHIP_REVISION = 0u;
+        scCache.jobCount = 0u;
+    }
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
 
@@ -41,7 +47,6 @@ void main() {
         imageStore(superOccImg, v, uvec4(0u));
     }
     resetEmitterIndex(slot);
-    resetAllNeeTiles(slot);
     if (slot < 128u) lightList.emitMacroMask[slot] = 0u;
     resetSurface(slot);
 
@@ -56,7 +61,7 @@ void main() {
 
     if (slot < SC_TOTAL_SLOTS) {
         scClearEntry(slot);
-        scCache.accum[slot] = uvec4(0u);
+        SC_ACCUM(slot) = uvec4(0u);
         scCache.requests[slot] = 0u;
     }
     {

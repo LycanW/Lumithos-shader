@@ -2,18 +2,16 @@
 #define LIB_SCREEN_REFLECTION_TRACE_GLSL
 
 #include "/fx/lib/DistantDepth.glsl"
-#include "/fx/lib/GBufferEncoding.glsl"
 
+// Current-frame depth pyramid for water and other translucent reflectors.
 uniform sampler2D prevGuideTex;
+uniform sampler2D lightGuideTex;
 
 struct ScreenReflectionHit {
     ivec2 pixel;
     float distance;
     float thickness;
     float error;
-    vec2 previousUv;
-    ivec3 voxel;
-    uint materialWord; // colortex1.g at the validated depth sample
 };
 
 // The guide stores positive view depth, not distance along the ray.
@@ -31,27 +29,13 @@ float screenPlaneOffset(vec3 point, vec3 surface, vec3 normal) {
 }
 
 // The current-frame pyramid accepts samples on the tolerance boundary.
-// Matches to a previous-frame guide use strict depth and normal tolerances.
 bool screenDepthMatches(float depth, float error, float tolerance) {
-    #ifdef LUMI_SSR_SAMPLE_DEPTH
-        return depth > 0.0 && error < tolerance;
-    #else
-        return !(depth <= 0.0 || error > tolerance);
-    #endif
+    return !(depth <= 0.0 || error > tolerance);
 }
 
 bool screenNormalMatches(float agreement, float tolerance) {
-    #ifdef LUMI_SSR_SAMPLE_DEPTH
-        return agreement > tolerance;
-    #else
-        return !(agreement < tolerance);
-    #endif
+    return !(agreement < tolerance);
 }
-
-#ifdef LUMI_SSR_SAMPLE_DEPTH
-#include "/fx/lib/Reprojection.glsl"
-#else
-uniform sampler2D lightGuideTex;
 
 // Inverse view depth is affine along the projected ray.
 bool overlapsScreenDepth(float invA, float invB, vec2 bounds, float thickness) {
@@ -70,42 +54,11 @@ bool overlapsScreenDepth(float invA, float invB, vec2 bounds, float thickness) {
     float z1 = 1.0 / invB;
     return min(z0, z1) <= slabFar && max(z0, z1) >= slabNear;
 }
-#endif
 
-// Each depth source walks the projected ray front to back. The caller applies
-// its own lighting and fallback policy after the depth and plane checks.
-ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 worldDir, ivec2 originPx,
-                                          float minDist, bool reciprocalBounds, int depthSamples, float dither) {
-    ScreenReflectionHit hit = ScreenReflectionHit(ivec2(-1), 0.0, 0.0, 1.0, vec2(-1.0), ivec3(-1), 0u);
+ScreenReflectionHit traceScreenPyramid(vec3 viewPos, vec3 viewR, ivec2 originPx,
+                                      float minDist, bool reciprocalBounds) {
+    ScreenReflectionHit hit = ScreenReflectionHit(ivec2(-1), 0.0, 0.0, 1.0);
     vec2 res = screenSize();
-    #ifdef LUMI_SSR_SAMPLE_DEPTH
-    if (viewDir.z > 0.92) return hit; // pointing back toward camera
-
-    vec4 clipOrigin = gbufferProjection * vec4(viewPos, 1.0);
-    if (clipOrigin.w <= 0.0) return hit;
-    vec4 clipDir = gbufferProjection * vec4(viewDir, 0.0);
-    vec3 ndc = clipOrigin.xyz / clipOrigin.w;
-    vec3 rayDelta = clipDir.xyz - ndc * clipDir.w;
-    #ifdef TAA_ENABLED
-        ndc.xy += currentTaaJitterNdc();
-    #endif
-    vec3 rayStart = ndc * 0.5 + 0.5;
-
-    // The projected ray exits at the first screen edge or near/far depth plane.
-    vec3 toEdge = mix(rayStart, 1.0 - rayStart, greaterThan(rayDelta, vec3(0.0)));
-    vec3 exitT = mix(vec3(1e20), toEdge / max(abs(rayDelta), vec3(1e-20)), notEqual(rayDelta, vec3(0.0)));
-    rayDelta *= max(0.0, minOf(exitT));
-    if (max(abs(rayDelta.x), abs(rayDelta.y)) < 0.002) return hit;
-
-    float tapSpan = float(depthSamples) + max(dither - 0.5, 0.0) + 0.001;
-    vec3 rayStep = rayDelta / tapSpan;
-    ivec2 maxPx = ivec2(res) - 1;
-
-    vec3 prevP = rayStart;
-    float prevRayZ = -viewPos.z;
-    int budget = depthSamples;
-    #else
-    vec3 viewR = viewDir;
     float farZ = far;
     #ifdef LOD_MOD_ACTIVE
         farZ = max(farZ, lodFarPlane());
@@ -140,100 +93,8 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
     ivec2 hitPx = ivec2(0);
     float hitThickness = 0.0;
     const int budget = 256;
-    #endif
 
     for (int i = 0; i < budget; ++i) {
-        #ifdef LUMI_SSR_SAMPLE_DEPTH
-        vec3 p = rayStart + rayStep * (float(i) + dither + 0.5);
-        if (any(lessThan(p.xy, vec2(0.0))) || any(greaterThanEqual(p.xy, vec2(1.0))) || p.z <= 0.0 || p.z >= 1.0) {
-            return hit;
-        }
-        ivec2 px = clamp(ivec2(p.xy * res), ivec2(0), maxPx);
-        float sceneDepth = texelFetch(depthtex1, px, 0).r;
-        float rayLinZ = linearizeDepth(p.z);
-
-        // Fast monotonic NDC early-out before any crossing checks.
-        if (sceneDepth >= 0.999999 || p.z <= sceneDepth) {
-            prevP = p;
-            prevRayZ = rayLinZ;
-            continue;
-        }
-
-        // Never let the first-person hand or held item act as a world reflector/occluder.
-        uint w1 = texelFetch(colortex1, px, 0).g;
-        if (gBufferIsHand(w1)) {
-            prevP = p;
-            prevRayZ = rayLinZ;
-            continue;
-        }
-
-        float sceneLinZ = linearizeDepth(sceneDepth);
-        float stepDZ = rayLinZ - prevRayZ;
-        float diffZ  = rayLinZ - sceneLinZ;
-        // Step-bracket crossing test only (zero artificial surface thickness!).
-        float stepBracket = max(0.10, abs(stepDZ) * 1.15);
-
-        if (prevRayZ <= sceneLinZ + 0.03 && diffZ > 0.0 && diffZ < stepBracket) {
-            vec3 a = prevP;
-            vec3 b = p;
-            float bd = sceneDepth;
-            for (int k = 0; k < 6; ++k) {
-                vec3 m = 0.5 * (a + b);
-                ivec2 mpx = clamp(ivec2(m.xy * res), ivec2(0), maxPx);
-                float md = texelFetch(depthtex1, mpx, 0).r;
-                if (md < 0.999999 && m.z > md) {
-                    b = m;
-                    bd = md;
-                } else {
-                    a = m;
-                }
-            }
-
-            ivec2 bpx = clamp(ivec2(b.xy * res), ivec2(0), maxPx);
-            uint bw1 = texelFetch(colortex1, bpx, 0).g;
-            if (bd < 0.999999 && !gBufferIsHand(bw1)) {
-                vec3 hitGeoN, hitShadeN;
-                readGBufferNormals(bpx, hitGeoN, hitShadeN);
-                if (dot(hitGeoN, worldDir) < -0.02) {
-                    vec3 bRayView = screenToView(b);
-                    vec3 bHitView = screenToView(vec3(b.xy, bd));
-                    vec3 hitViewGeoN = normalize(mat3(gbufferModelView) * hitGeoN);
-                    float planeDist = abs(screenPlaneOffset(bRayView, bHitView, hitViewGeoN));
-                    float planeTol  = max(0.025, 0.006 * (-bHitView.z));
-
-                    // Require the sampled surface point to lie on the reflected ray.
-                    if (planeDist <= planeTol) {
-                        vec3 toHit = bHitView - viewPos;
-                        float d = length(toHit);
-                        if (d >= minDist && dot(toHit / max(d, 1e-5), viewDir) > 0.985) {
-                            vec3 hitWorld = viewToWorld(bHitView);
-                            vec2 puv = reprojectScreenUV(b.xy, hitWorld);
-                            if (all(greaterThanEqual(puv, vec2(0.002))) && all(lessThan(puv, vec2(0.998)))) {
-                                ivec2 prevPx = clamp(ivec2(puv * res), ivec2(0), maxPx);
-                                vec4 pg = texelFetch(prevGuideTex, prevPx + prevGuideOffset(frameCounter - 1), 0);
-                                float expectedPrevZ = -(gbufferPreviousModelView * vec4(hitWorld + cameraVelocity, 1.0)).z;
-                                if (screenDepthMatches(pg.w, abs(expectedPrevZ - pg.w), max(0.15, 0.08 * max(expectedPrevZ, 0.1)))) {
-                                    vec3 pGeoN = unpackNormal16(uint(round(pg.x)));
-                                    if (screenNormalMatches(dot(hitGeoN, pGeoN), 0.85)) {
-                                        hit.previousUv = puv;
-                                        hit.distance = d;
-                                        hit.voxel = worldToVoxelCell(hitWorld - hitGeoN * 0.004);
-                                        hit.pixel = bpx;
-                                        hit.materialWord = bw1;
-                                        hit.error = 0.0;
-                                        return hit;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        prevP = p;
-        prevRayZ = rayLinZ;
-        #else
         if (!(t < limit)) break;
         ivec2 px = clamp(samplePixel, ivec2(0), lastPx);
         ivec2 cell = (px >> level) << level;
@@ -311,26 +172,11 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
         int boundaryBits = changed.x | changed.y;
         if (boundaryBits >= 16) level = 4;
         else if (boundaryBits >= 4) level = max(level, 2);
-        #endif
     }
-    #ifndef LUMI_SSR_SAMPLE_DEPTH
-        hit.pixel = hitPx;
-        hit.error = bestError;
-        hit.thickness = hitThickness;
-    #endif
+    hit.pixel = hitPx;
+    hit.error = bestError;
+    hit.thickness = hitThickness;
     return hit;
 }
-
-#ifdef LUMI_SSR_SAMPLE_DEPTH
-ScreenReflectionHit traceScreenDepth(vec3 viewOrigin, vec3 worldDir, int steps, float dither, float minWorldDist) {
-    vec3 viewDir = normalize(mat3(gbufferModelView) * worldDir);
-    return traceScreenReflection(viewOrigin, viewDir, worldDir, ivec2(-1), minWorldDist, false, steps, dither);
-}
-#else
-ScreenReflectionHit traceScreenPyramid(vec3 viewPos, vec3 viewDir, ivec2 originPixel,
-                                      float minDist, bool reciprocalBounds) {
-    return traceScreenReflection(viewPos, viewDir, vec3(0.0), originPixel, minDist, reciprocalBounds, 0, 0.0);
-}
-#endif
 
 #endif

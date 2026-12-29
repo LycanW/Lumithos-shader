@@ -5,7 +5,7 @@
 #include "/lib/VoxelCellBounds.glsl"
 
 #define TRACE_TERRAIN_GROUPS
-#define VOXEL_TRACE_CELL_BOUNDS(cell, slot) (cellHasTerrain(cell) ? voxelCellBounds.cells[slot] : uvec2(0u))
+#define VOXEL_TRACE_CELL_BOUNDS(cell, slot) (((cell) & (CELL_PRIMITIVES | CELL_UNIFORM_CUBE)) != 0u ? voxelCellBounds.cells[slot] : uvec2(PRIM_END, 0u))
 #ifdef LUMI_TRANSLUCENT_VGR_RECORD
 #include "/fx/lib/TranslucentVoxelTrace.glsl"
 #else

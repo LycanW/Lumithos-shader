@@ -3,7 +3,6 @@
 // Uses last frame's L1-resident superOccTex (600B) + L2-resident brickOccTex (38KB) so ~95% of
 // empty air/underground workgroups exit in 1 cached texture read without touching voxelGridImg!
 #define STAGE_VOXEL_GRID_WRITE
-#include "/lib/SurfaceCacheStorage.glsl"
 #include "/lib/LumistralSamplingStorage.glsl"
 #include "/lib/SceneReset.glsl"
 #include "/fx/lib/RenderScale.glsl"
@@ -19,9 +18,11 @@ void main() {
     if (!inVoxelBounds(v)) return;
     uint slot = voxelLinearIndex(v);
     resetEmitterIndex(slot);
-    if (slot == 0u) scCache.updateCount = 0u;
-    if (frameCounter == 0)
+    if (frameCounter == 0) {
         lumResetSamplingStorageAt(slot, uint(VOXEL_RES_XZ * VOXEL_RES_Y * VOXEL_RES_XZ));
+    } else {
+        lumRetireGuide(slot);
+    }
     #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
         if (slot < uint(64 * 64 + 160 * 160 * waterFluxLayers))
             TERRAIN_WORD(uint(waterHeightWord) + slot) = 0;

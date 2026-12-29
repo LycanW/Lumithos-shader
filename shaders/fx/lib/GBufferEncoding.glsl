@@ -22,11 +22,20 @@ uvec2 packGBuffer0(vec3 albedoSrgb, float roughness, float f0, float emission,
     return uvec2(w0, r8 | (f8 << 8u) | (e7 << 16u) | flags | (s3 << 25u));
 }
 
-// colortex2.g: block light8 | sky light8 | vertex AO8 | unused7 | grid face1
+// colortex2.g: vertex AO8 | sky light8 | block light15 | grid face1
+// Keep interpolated low light levels smooth when the camera adapts to darkness.
+const float GBUFFER_BLOCK_LIGHT_MAX = 32767.0;
 const uint GBUFFER_GRID_FACE_BIT = 1u << 31u;
 
 uint packGBufferLight(vec2 lightmap, float vertexAO, bool gridFace) {
-    return packUnorm4x8(vec4(lightmap, vertexAO, 0.0)) | (gridFace ? GBUFFER_GRID_FACE_BIT : 0u);
+    uint block = uint(round(clamp(lightmap.x, 0.0, 1.0) * GBUFFER_BLOCK_LIGHT_MAX));
+    uint aoSky = packUnorm4x8(vec4(vertexAO, lightmap.y, 0.0, 0.0));
+    return aoSky | (block << 16u) | (gridFace ? GBUFFER_GRID_FACE_BIT : 0u);
+}
+
+vec3 unpackGBufferLight(uint word) {
+    float block = float(bitfieldExtract(word, 16, 15)) * (1.0 / GBUFFER_BLOCK_LIGHT_MAX);
+    return vec3(block, unpackUnorm4x8(word).yx);
 }
 
 bool gBufferIsGridFace(uint word) { return (word & GBUFFER_GRID_FACE_BIT) != 0u; }

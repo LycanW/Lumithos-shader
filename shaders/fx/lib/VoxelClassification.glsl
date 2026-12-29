@@ -8,7 +8,9 @@
 
 // Return the terrain list head from the same surface read used for classification.
 // Empty cells, entity-only cells and simple cubes have no terrain list.
-uint classifyVoxel(ivec3 v) {
+uint classifyVoxel(ivec3 v, out uint cell, out uvec2 cube) {
+    cell = 0u;
+    cube = uvec2(0u);
     uint brickIndex = voxelBrickIndex(v >> 2);
     uint box = boxes[brickIndex];
     if (box != 0u) {
@@ -35,15 +37,43 @@ uint classifyVoxel(ivec3 v) {
     if (entity) terrain = imageLoad(voxelGridImg, v).r & CELL_TERRAIN;
 #endif
     uint first = PRIM_END;
-    bool solid = false;
+    cell = terrain | (entity ? CELL_ENTITY : 0u);
     if (terrain != 0u) {
         SurfaceVoxel surface = readSurface(voxelLinearIndex(v));
-        solid = hasOpaqueCubeFaces(surface);
         first = surface.primHead;
+        if (first != PRIM_END) cell |= CELL_PRIMITIVES;
+        uint mask = 0u;
+        uint firstFace = 0u, different = 0u;
+        bool opaque = false;
+        for (uint i = 0u; i < 6u; ++i) {
+            uint desc = surface.face[i];
+            mask |= uint(desc != 0u) << i;
+            if (firstFace == 0u) firstFace = desc;
+            if (desc != 0u) different |= desc ^ firstFace;
+            opaque = opaque || (desc != 0u && !faceIsTranslucent(desc));
+        }
+        cell |= mask << CELL_FACE_SHIFT;
+        if (opaque && first == PRIM_END) cell |= CELL_OPAQUE_CUBE;
+        #ifdef STAGE_VOXEL_CELL_BOUNDS
+        // For a pure cube every missing side resolves to another present
+        // side. If all present descriptors agree, all six lookups agree.
+        if (first == PRIM_END && firstFace != 0u && different == 0u) {
+            cell |= CELL_UNIFORM_CUBE;
+            cube = uvec2(firstFace, surface.tintAndSky);
+        }
+        #endif
     }
-    uint cell = terrain | (solid ? CELL_OPAQUE_CUBE : 0u) | (entity ? CELL_ENTITY : 0u);
-    imageStore(voxelGridImg, v, uvec4(cell));
+    // The bounds builder publishes nonempty lists with their final flags.
+    if (first == PRIM_END) imageStore(voxelGridImg, v, uvec4(cell));
     return first;
 }
+
+#ifndef STAGE_VOXEL_CELL_BOUNDS
+void classifyVoxel(ivec3 v) {
+    uint cell;
+    uvec2 unused;
+    if (classifyVoxel(v, cell, unused) != PRIM_END) imageStore(voxelGridImg, v, uvec4(cell));
+}
+#endif
 
 #endif

@@ -1,21 +1,27 @@
 // Luminolith sampling maintenance:
-//  1) Plan A buildGridCells for jobs queued by DrainGrid / scanPrimaryGrid
+//  1) Publish the light tables scored by prepare3_b
 //  2) Plan B resolveGuideGrid for previous-frame dirty guide cells
-//  3) SHaRC resolve for previous-frame screen-tile irradiance accumulation
+//  3) SHaRC resolve for previous-frame screen and secondary-hit updates
 #define LUMISTRAL_SAMPLING_BUILD
 #include "/lib/LumistralPath.glsl"
+
+#define STAGE_TRACE_ORDER
+#include "/lib/TraceOrder.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(2048, 1, 1);
 
 void main() {
+    #ifdef ORDER_SPECULAR_RAYS
+        prepareTraceOrder();
+    #endif
     uint gid = gl_WorkGroupID.x;
     uint lane = gl_LocalInvocationIndex;
     uint gtid = gid * 64u + lane;
     uint totalThreads = 2048u * 64u;
+    if (gtid == 0u) scCache.jobCount = 0u;
 
-    uint jobCount = min(lumSampling.gridControl[0], LUM_MAX_BUILD_BATCH);
-    if (gid < jobCount) {
+    if (gid < LUM_MAX_BUILD_BATCH) {
         lumBuildGridCell(gid);
     }
 
