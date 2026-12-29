@@ -2,6 +2,7 @@
 #define LIB_WATER_GLSL
 
 #include "/lib/Resources.glsl"
+#include "/fx/lib/FrameAtlas.glsl"
 
 // ============================================================================
 // Physical Water Optics: Anisotropic Swells, Wave Parallax, Chromatic Caustics,
@@ -11,35 +12,27 @@
 const float WATER_IOR = 1.333;
 
 const int WATER_TILE_BLOCKS = 16384;
-const int WATER_NOISE_CELLS = 128;
 
 vec3 waterWorldPosition(vec3 cameraRelative) {
     // Anchor the tile to the sampled block, not to the block containing the eye.
     // Keep sub-block precision even at the world border. Height is not tiled.
     vec3 local = cameraRelative + cameraPositionFract;
-    ivec3 block = cameraPositionInt + ivec3(floor(local));
+    ivec3 block = worldBlockFromShifted(local);
     block.xz = ((block.xz + WATER_TILE_BLOCKS / 2) & (WATER_TILE_BLOCKS - 1)) - WATER_TILE_BLOCKS / 2;
     return vec3(block) + fract(local);
 }
 
-float waterHash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
-// Smooth quintic-interpolated value noise (C2 continuous -> zero facet creases in specular glints!).
+// Each cell stores the four exact corner hashes. The quintic weights
+// depend on the continuously moving sample and stay in the shading pass.
 float waterNoise(vec2 p) {
-    ivec2 cell = ivec2(floor(p));
-    vec2 lo = vec2(cell & (WATER_NOISE_CELLS - 1));
-    vec2 hi = vec2((cell + 1) & (WATER_NOISE_CELLS - 1));
-    vec2 f = fract(p);
-    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    float a = waterHash12(lo);
-    float b = waterHash12(vec2(hi.x, lo.y));
-    float c = waterHash12(vec2(lo.x, hi.y));
-    float d = waterHash12(hi);
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    ivec2 cell = ivec2(floor(p)) & (WATER_NOISE_CELLS - 1);
+    #ifdef UPDATE_WATER_HEIGHT
+        vec4 h = imageLoad(exposureImg, waveLatticeOrigin + cell);
+    #else
+        vec4 h = texelFetch(exposureTex, waveLatticeOrigin + cell, 0);
+    #endif
+    vec2 u = quinticFade(fract(p));
+    return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y);
 }
 
 float waterCurveTop(float x) {

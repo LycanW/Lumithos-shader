@@ -45,44 +45,16 @@ void main() {
         vec3 col = bloomDownsample4x4(scratchTex, px, src.origin, src.size, false);
         imageStore(scratchImg, dst.origin + px, roundHalf(vec4(col, 1.0)));
 
-    #elif BLOOM_STAGE == 6
-        // Upsample L4 (tile 0) + L3 (tile 0) -> U3 (tile 1)
-        BloomRect coarse = getBloomRect(4, false, res);
-        BloomRect fine   = getBloomRect(3, false, res);
-        BloomRect dst    = getBloomRect(3, true,  res);
+    #elif BLOOM_STAGE >= 6 && BLOOM_STAGE <= 9
+        // The first upsample reads level 4 of the downsample chain.
+        const int level = 9 - BLOOM_STAGE;
+        const float weights[4] = float[4](0.50, 0.52, 0.54, 0.56);
+        BloomRect coarse = getBloomRect(level + 1, BLOOM_STAGE != 6, res);
+        BloomRect fine   = getBloomRect(level, false, res);
+        BloomRect dst    = getBloomRect(level, true,  res);
         if (any(greaterThanEqual(px, dst.size))) return;
         vec3 up   = bloomUpsample3x3(scratchTex, px, dst.size, coarse.origin, coarse.size);
         vec3 base = max(texelFetch(scratchTex, fine.origin + px, 0).rgb, vec3(0.0));
-        imageStore(scratchImg, dst.origin + px, roundHalf(vec4(mix(base, up, 0.50), 1.0)));
-
-    #elif BLOOM_STAGE == 7
-        // Upsample U3 (tile 1) + L2 (tile 0) -> U2 (tile 1)
-        BloomRect coarse = getBloomRect(3, true,  res);
-        BloomRect fine   = getBloomRect(2, false, res);
-        BloomRect dst    = getBloomRect(2, true,  res);
-        if (any(greaterThanEqual(px, dst.size))) return;
-        vec3 up   = bloomUpsample3x3(scratchTex, px, dst.size, coarse.origin, coarse.size);
-        vec3 base = max(texelFetch(scratchTex, fine.origin + px, 0).rgb, vec3(0.0));
-        imageStore(scratchImg, dst.origin + px, roundHalf(vec4(mix(base, up, 0.52), 1.0)));
-
-    #elif BLOOM_STAGE == 8
-        // Upsample U2 (tile 1) + L1 (tile 0) -> U1 (tile 1)
-        BloomRect coarse = getBloomRect(2, true,  res);
-        BloomRect fine   = getBloomRect(1, false, res);
-        BloomRect dst    = getBloomRect(1, true,  res);
-        if (any(greaterThanEqual(px, dst.size))) return;
-        vec3 up   = bloomUpsample3x3(scratchTex, px, dst.size, coarse.origin, coarse.size);
-        vec3 base = max(texelFetch(scratchTex, fine.origin + px, 0).rgb, vec3(0.0));
-        imageStore(scratchImg, dst.origin + px, roundHalf(vec4(mix(base, up, 0.54), 1.0)));
-
-    #elif BLOOM_STAGE == 9
-        // Upsample U1 (tile 1) + L0 (tile 0) -> U0 (tile 1)
-        BloomRect coarse = getBloomRect(1, true,  res);
-        BloomRect fine   = getBloomRect(0, false, res);
-        BloomRect dst    = getBloomRect(0, true,  res);
-        if (any(greaterThanEqual(px, dst.size))) return;
-        vec3 up   = bloomUpsample3x3(scratchTex, px, dst.size, coarse.origin, coarse.size);
-        vec3 base = max(texelFetch(scratchTex, fine.origin + px, 0).rgb, vec3(0.0));
-        imageStore(scratchImg, dst.origin + px, roundHalf(vec4(mix(base, up, 0.56), 1.0)));
+        imageStore(scratchImg, dst.origin + px, roundHalf(vec4(mix(base, up, weights[BLOOM_STAGE - 6]), 1.0)));
     #endif
 }

@@ -12,9 +12,31 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(24, 14, 1); // covers 192 x 112 >= 192 x 108
 
+vec3 skyLightScatter(AtmoSegment segment, vec2 phase, float radius, float mu) {
+    float visibility = atmoHitsGround(radius, mu) ? 0.0 : 1.0;
+    return atmoLightScatter(segment, phase, radius, mu, mu, visibility);
+}
+
+// The camera radius, celestial direction and transmittance table are frame inputs.
+// Publish the direct irradiance once, before prepare and all material passes.
+vec3 cameraSunlight() {
+    vec3 sunDir = getSunDir();
+    float camR = atmoCameraRadius();
+    float rainAtten = 1.0 - 0.84 * rainStrength;
+
+    bool night = isNight();
+    float mu = night ? -sunDir.y : sunDir.y;
+    float horizonFade = smoothstep(0.0, night ? 0.06 : 0.045, mu);
+    if (horizonFade <= 1e-4) return vec3(0.0);
+    vec3 trans = sampleAtmoTransmittance(camR, max(mu, 0.0));
+    vec3 irradiance = night ? ATMO_MOON_IRRADIANCE : ATMO_SUN_IRRADIANCE;
+    return irradiance * trans * (horizonFade * rainAtten);
+}
+
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(px, ATMO_SKY_RES))) return;
+    if (all(equal(px, ivec2(0)))) lumiFrame.sunlight = vec4(cameraSunlight(), 0.0);
 
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
     if (all(equal(px, ivec2(0)))) {
@@ -36,8 +58,6 @@ void main() {
         nubisDomeRefresh = int(!consecutive || clockJump || relit || lightSwitch ||
             any(notEqual(prev.viewport.xy, renderRes())) || nubisFullDome(previousHeight) != nubisFullDome(cameraPosition.y) ||
             dot(move, move) > 4096.0);
-        ivec2 domeGrid = nubisDomeRefresh != 0 ? CLOUD_SKY_RES : CLOUD_SKY_RES / nubisDomeInterleave;
-        nubisDomeDispatch = uvec4(domeGrid, 1, 0);
         nubisFrames[slot] = NubisViewFrame(angles, int(trackNext),
             ivec4(cameraPositionInt, worldDay), vec4(cameraPositionFract, float(worldTime)),
             ivec4(renderRes(), frameCounter, nubisDomeRefresh != 0 ? frameCounter : prev.viewport.w));
@@ -66,12 +86,8 @@ void main() {
 
     vec3 skyLum = vec3(0.0);
     if (tMax > 0.0) {
-        float cosSun  = dot(rayDir, sunDir);
-        float cosMoon = dot(rayDir, moonDir);
-        float pR_sun  = atmoRayleighPhase(cosSun);
-        float pM_sun  = atmoMiePhase(cosSun, rainStrength);
-        float pR_moon = atmoRayleighPhase(cosMoon);
-        float pM_moon = atmoMiePhase(cosMoon, rainStrength);
+        vec2 sunPhase = atmoLightPhase(rayDir, sunDir);
+        vec2 moonPhase = atmoLightPhase(rayDir, moonDir);
 
         const int STEPS = 32;
         vec3 throughput = vec3(1.0);
@@ -86,38 +102,15 @@ void main() {
             prevT = t1;
 
             vec3 p = pos + traceDir * (air.x + tMid);
-            float ri = length(p);
-            vec3 up = p / max(ri, 1e-4);
-
-            vec3 sR, sM, ext;
-            atmoSampleMedium(ri - ATMO_BOTTOM_R, rainStrength, sR, sM, ext);
-            vec3 sTotal = sR + sM;
-
-            vec3 sampleTrans = exp(-ext * dt);
-            vec3 integ = (1.0 - sampleTrans) / max(ext, vec3(1e-7));
-
-            // 1) Sunlight: single scattering + Hillaire isotropic multiple scattering.
-            float sMu = dot(up, sunDir);
-            vec3 sunSingle = vec3(0.0);
-            if (!atmoHitsGround(ri, sMu)) {
-                vec3 sunTrans = sampleAtmoTransmittance(ri, sMu);
-                sunSingle = (sR * pR_sun + sM * pM_sun) * sunTrans;
-            }
-            vec3 sunMulti = sTotal * sampleAtmoMultiScatter(ri, sMu);
-            vec3 inScatter = (sunSingle + sunMulti) * ATMO_SUN_IRRADIANCE;
-
-            // 2) Moonlight: physical cool-silver night atmosphere + subtle moon halo.
-            float mMu = dot(up, moonDir);
-            vec3 moonSingle = vec3(0.0);
-            if (!atmoHitsGround(ri, mMu)) {
-                vec3 moonTrans = sampleAtmoTransmittance(ri, mMu);
-                moonSingle = (sR * pR_moon + sM * pM_moon) * moonTrans;
-            }
-            vec3 moonMulti = sTotal * sampleAtmoMultiScatter(ri, mMu);
-            inScatter += (moonSingle + moonMulti) * ATMO_MOON_IRRADIANCE;
+            float ri;
+            vec3 up;
+            AtmoSegment segment = atmoRaySegment(p, dt, ri, up);
+            vec3 integ = atmoSegmentIntegral(segment);
+            vec3 inScatter = skyLightScatter(segment, sunPhase, ri, dot(up, sunDir)) * ATMO_SUN_IRRADIANCE;
+            inScatter += skyLightScatter(segment, moonPhase, ri, dot(up, moonDir)) * ATMO_MOON_IRRADIANCE;
 
             skyLum += throughput * inScatter * integ;
-            throughput *= sampleTrans;
+            throughput *= segment.transmittance;
         }
 
         // Subtle dark-sky airglow floor at midnight so deep moonless skies stay naturally luminous (never 0.000).

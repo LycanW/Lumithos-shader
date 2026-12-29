@@ -16,11 +16,14 @@ layout(std430, binding = 6) buffer ScreenCloudTiles {
 #else
 layout(std430, binding = 6) readonly buffer ScreenCloudTiles {
 #endif
-    uvec4 fullCommand, partialCommand; // Indirect at byte 0 and 16; w is frame+1.
+    uint frameStamp; // frame+1 of the current demand pass
+    uint fullCount;
+    uint partialCount;
     // Five 3072-word arrays: demand, last completed work, cursor, full queue,
     // partial queue. Then 1536*512 sites of FP16 transport RGB + T, FP32 mean depth, frame+1.
-    // 32 + 4*(5*3072 + 4*1536*512) = 12,644,384 B <= binding 6's 14,782,480 B.
-    uint words[];
+    // The first site is 16-byte aligned. 16 + 4*(5*3072 + 4*1536*512) = 12,644,368 B.
+    uint words[5u * cloudPageCount];
+    uvec4 sites[];
 } cloudTiles;
 
 uint cloudResidentSlot(uint page) { return cloudPageCount + page; }
@@ -28,7 +31,7 @@ uint cloudCursorSlot(uint page) { return 2u * cloudPageCount + page; }
 uint cloudFullSlot(uint job) { return 3u * cloudPageCount + job; }
 uint cloudPartialSlot(uint job) { return 4u * cloudPageCount + job; }
 uint cloudSiteSlot(ivec2 p) {
-    return 5u * cloudPageCount + 4u * uint(p.x + cloudChartSize.x * p.y);
+    return uint(p.x + cloudChartSize.x * p.y);
 }
 
 uint cloudFrameStamp() { return uint(frameCounter) + 1u; }
@@ -69,25 +72,24 @@ float cloudAtlasTap(ivec2 p, bool ready, uint cut, uint now, out vec4 data, out 
     data = vec4(0.0);
     depthMoment = vec2(0.0);
     if (!ready) return 1.0; // Unfilled pages have uninitialized site storage.
-    uint slot = cloudSiteSlot(p);
-    uint stamp = cloudTiles.words[slot + 3u];
+    uvec4 site = cloudTiles.sites[cloudSiteSlot(p)];
+    uint stamp = site.w;
     if (!cloudStampValid(stamp, cut, now)) return 1.0;
     float missing = smoothstep(float(cloudUpdatePeriod), float(2 * cloudUpdatePeriod), float(now - stamp));
     if (missing < 1.0) {
-        vec4 transport = vec4(unpackHalf2x16(cloudTiles.words[slot]),
-                              unpackHalf2x16(cloudTiles.words[slot + 1u]));
+        vec4 transport = vec4(unpackHalf2x16(site.x), unpackHalf2x16(site.y));
         float available = 1.0 - missing;
         data = available * transport;
         float opacity = 1.0 - transport.a;
         // A faint layer can round T to 1 in FP16 but still carry scattering.
         // Use its ambient weight for depth only, never to change its alpha.
         float w = available * (opacity > 0.0 ? opacity : transport.z);
-        depthMoment = w * vec2(1.0, uintBitsToFloat(cloudTiles.words[slot + 2u]));
+        depthMoment = w * vec2(1.0, uintBitsToFloat(site.z));
     }
     return missing;
 }
 
-vec4 cloudAtlasResolve(vec2 uv, vec3 ray) {
+vec4 cloudAtlasResolve(vec2 uv, vec3 ray, vec3 airlight) {
     ivec2 lo, hi;
     vec2 f;
     cloudAtlasTaps(cloudAtlasChart(uv), lo, hi, f);
@@ -113,15 +115,11 @@ vec4 cloudAtlasResolve(vec2 uv, vec3 ray) {
         // weighted by availability, so count missing taps as clear for shading
         // only. Keep cloud.a intact and add the dome in radiance/T space below.
         cloud.rgb = nubisRadiance(nubisCamera(), ray, depth.y / depth.x,
-                                  min(cloud.a + missing, 1.0), scatter).rgb;
+                                  min(cloud.a + missing, 1.0), scatter, airlight).rgb;
     } else {
         cloud.rgb = vec3(0.0);
     }
-    if (missing > 0.0) {
-        const vec2 cRes = vec2(CLOUD_SKY_RES);
-        vec2 cuv = (clamp(uv, vec2(0.0), vec2(1.0)) * (cRes - 1.0) + 0.5) / cRes;
-        cloud += missing * textureLod(colortex10, cuv, 0.0);
-    }
+    if (missing > 0.0) cloud += missing * sampleCloudDome(uv);
     return cloud;
 }
 #endif

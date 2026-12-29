@@ -8,12 +8,17 @@
 uint lodLightHash(ivec3 cell) {
     uvec3 p = uvec3(cell);
     uint h = p.x * 0x8da6b343u ^ p.y * 0xd8163841u ^ p.z * 0xcb1ab31fu;
-    h = (h ^ (h >> 16u)) * 0x21f0aaadu;
-    return h ^ (h >> 15u);
+    return terrainHashMix(h);
+}
+
+uint lodLightSlot(uint h) { return h & (lodLightSlots - 1u); }
+uint lodLightTag(uint h) { return h >> 15u; }
+bool lodLightMatches(uint value, uint h) {
+    return value != 0u && (value & 0x1ffffu) == lodLightTag(h);
 }
 
 void storeLodLight(vec3 worldPos, vec3 normal, uint level) {
-    ivec3 block = cameraPositionInt + ivec3(floor(worldPos + cameraPositionFract - normal * 0.125));
+    ivec3 block = worldBlockFromShifted(worldPos + cameraPositionFract - normal * 0.125);
     uvec3 local = uvec3(block & 7);
     ivec3 cell = block >> 3;
     uint h = lodLightHash(cell);
@@ -22,9 +27,9 @@ void storeLodLight(vec3 worldPos, vec3 normal, uint level) {
     uint location = local.x | (local.y << 3u) | (local.z << 6u);
     // 4 level bits, 9 position bits and 17 tag bits fit below the sign bit:
     // signed atomicMax preserves the same brightness and tie-break ordering.
-    uint value = (level << 26u) | (location << 17u) | (h >> 15u);
-    uint previous = uint(atomicMax(LOD_LIGHT_SAMPLE(h & (lodLightSlots - 1u)), int(value)));
-    if (value <= previous || (previous != 0u && (previous & 0x1ffffu) == (h >> 15u))) return;
+    uint value = (level << 26u) | (location << 17u) | lodLightTag(h);
+    uint previous = uint(atomicMax(LOD_LIGHT_SAMPLE(lodLightSlot(h)), int(value)));
+    if (value <= previous || lodLightMatches(previous, h)) return;
     // Mark the 32-block regions within reach of this whole cell. An unlit
     // hillside then needs just one bit test, regardless of lights elsewhere.
     ivec3 low = (cell * 8 - 8) >> 5;
@@ -41,7 +46,7 @@ void storeLodLight(vec3 worldPos, vec3 normal, uint level) {
 
 float distantBlockLightAt(vec3 worldPos, vec3 normal, float reported) {
     vec3 nearBlock = worldPos + cameraPositionFract;
-    ivec3 block = cameraPositionInt + ivec3(floor(nearBlock));
+    ivec3 block = worldBlockFromShifted(nearBlock);
     uint bit = lodLightHash(block >> 5) & 65535u;
     if (reported >= 1.0 || (uint(LOD_LIGHT_REGION(bit >> 5u)) & (1u << (bit & 31u))) == 0u) return reported;
     vec3 local = vec3(block & 7) + fract(nearBlock);
@@ -53,8 +58,8 @@ float distantBlockLightAt(vec3 worldPos, vec3 normal, float reported) {
             for (int x = -1; x <= 1; ++x) {
                 ivec3 offset = ivec3(x, y, z);
                 uint h = lodLightHash(cell + offset);
-                uint value = uint(LOD_LIGHT_SAMPLE(h & (lodLightSlots - 1u)));
-                if (value == 0u || (value & 0x1ffffu) != (h >> 15u)) continue;
+                uint value = uint(LOD_LIGHT_SAMPLE(lodLightSlot(h)));
+                if (!lodLightMatches(value, h)) continue;
                 uint xyz = value >> 17u;
                 vec3 samplePos = vec3(uvec3(xyz, xyz >> 3u, xyz >> 6u) & 7u) + 0.5;
                 vec3 delta = vec3(offset * 8) + samplePos - local;
@@ -65,7 +70,7 @@ float distantBlockLightAt(vec3 worldPos, vec3 normal, float reported) {
             }
         }
     }
-    return max(reported, saturate((level * 16.0 - 8.0) / 232.0));
+    return max(reported, decodeLightmapChannel(level * 16.0));
 }
 #endif
 #endif

@@ -1,7 +1,7 @@
 #ifndef LIB_NUBIS_DOMAIN_GLSL
 #define LIB_NUBIS_DOMAIN_GLSL
 
-#include "/fx/lib/FrameControl.glsl"
+#include "/lib/Resources.glsl"
 #include "/fx/lib/NubisLowPreset.glsl"
 
 const mat2 nubisQuarterTurn = mat2(0.0, 1.0, -1.0, 0.0);
@@ -24,7 +24,6 @@ const mat2 nubisBasis[14] = mat2[](
     mat2(1.0) / nubisDetailScale, nubisQuarterTurn / (nubisDetailScale * (70.0 / 155.0))
 );
 
-#define nubisDomeDispatch    lumiFrame.nubisDomeDispatch
 #define nubisOrigin          lumiFrame.nubisOrigin
 #define nubisWeatherCenter   lumiFrame.nubisWeatherCenter
 #define nubisWeatherShift    lumiFrame.nubisWeatherShift

@@ -7,7 +7,26 @@ layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
 layout(rgba16f) uniform writeonly image2D glossWorkImg;
 #endif
 
-vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source, bool glossy, vec3 viewPos) {
+// Reconstruct existing samples on a rotating equal-area disk.
+const int LIGHT_SPIRAL_TAPS = 8;
+
+bool measuredHitDistance(float d) {
+    return d > 0.0 && d < 65504.0;
+}
+
+bool readLightSpiralTap(sampler2D source, ivec2 p, int i, mat2 rotation, float radius,
+                        bool glossy, out ivec2 q, out vec4 value, out float radial) {
+    radial = (float(i) + 0.5) / float(LIGHT_SPIRAL_TAPS);
+    float angle = float(i) * 2.39996323;
+    vec2 tap = sqrt(radial) * vec2(cos(angle), sin(angle));
+    q = p + ivec2(round(radius * (rotation * tap)));
+    if (!(glossy ? glossTraced(q) : diffuseField(q))) q.x += (i & 1) * 2 - 1;
+    if (!inFrame(q) || all(equal(q, p))) return false;
+    value = texelFetch(source, q, 0);
+    return !(value.a < 0.0);
+}
+
+vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source, bool glossy, vec3 viewPos, mat2 rotation) {
     if (s.z <= 0.0 || (glossy && s.rough < 0.0)) return vec4(0,0,0,-1);
     vec4 center = texelFetch(source,p,0);
     if (center.a < 0.0) {
@@ -20,9 +39,8 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
             vec4 v = texelFetch(source,q,0);
             if (v.a < 0.0) continue;
             FilterSurface n = filterSurface(q);
-            float w = surfaceWeight(s,n,plane,offs[k]);
+            float w = filterTapWeight(s, n, plane, offs[k], glossy);
             if (glossy) {
-                w *= glossWeight(s.rough,n.rough,dot(s.normal,n.normal));
                 // Fallback for 1px normal-mapped block bevels on the same geometric face & roughness
                 if (n.z > 0.0 && n.rough >= 0.0 && dot(s.face, n.face) > 0.9) {
                     float fw = exp(-abs(s.rough - n.rough) / max(s.rough, 0.12)) * exp(-abs(n.z - s.z) / max(0.05, s.z * 0.05));
@@ -42,7 +60,7 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
     float d = center.a == 0.0 ? 1.0 : center.a;
     float radius = 30.0 * min(1.0,d/frustum);
     #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
-        bool reuseTail = glossy && center.a > 0.0 && center.a < 65504.0;
+        bool reuseTail = glossy && measuredHitDistance(center.a);
         mat3 viewToLobe;
         vec2 invTailWidth;
         vec3 faceView;
@@ -82,19 +100,15 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
         // rejects cross-depth firefly bleed, and outputs a stable weighted hit distance for virtual reprojection.
         vec3 sumRgb = center.rgb;
         float total = 1.0;
-        float distSum = (center.a > 0.0 && center.a < 65504.0) ? center.a : 0.0;
-        float distW = (center.a > 0.0 && center.a < 65504.0) ? 1.0 : 0.0;
-        float phase = 6.2831853 * fract(float(frameCounter)*0.618034 + dot(vec2(p & 3),vec2(0.25,0.0625)));
-        for (int i=0; i<8; ++i) {
-            float radial = (float(i)+0.5)/8.0;
-            float angle = phase + float(i)*2.39996323;
-            ivec2 q = p + ivec2(round(radius*sqrt(radial)*vec2(cos(angle),sin(angle))));
-            if (!glossTraced(q)) q.x += (i & 1)*2-1;
-            if (!inFrame(q) || all(equal(q,p))) continue;
-            vec4 v = texelFetch(source,q,0);
-            if (v.a < 0.0) continue;
-            FilterSurface n = filterSurface(q);
-            float gw = surfaceWeight(s,n,plane,q-p) * glossWeight(s.rough,n.rough,dot(s.normal,n.normal)) * exp(-2.0*radial);
+        bool measured = measuredHitDistance(center.a);
+        float distSum = measured ? center.a : 0.0;
+        float distW = measured ? 1.0 : 0.0;
+        for (int i = 0; i < LIGHT_SPIRAL_TAPS; ++i) {
+            ivec2 q;
+            vec4 v;
+            float radial;
+            if (!readLightSpiralTap(source, p, i, rotation, radius, true, q, v, radial)) continue;
+            float gw = filterTapWeight(s, filterSurface(q), plane, q-p, true) * exp(-2.0 * radial);
             if (gw <= 1e-4) continue;
             float w = gw;
             if (center.a > 0.0 && v.a > 0.0) {
@@ -107,7 +121,7 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
             if (vY > bleedCap) w *= bleedCap / vY;
             sumRgb += w * v.rgb;
             total += w;
-            if (v.a > 0.0 && v.a < 65504.0) {
+            if (measuredHitDistance(v.a)) {
                 distSum += gw * v.a;
                 distW += gw;
             }
@@ -118,19 +132,12 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
     vec4 sum = center;
     float total=1.0, nearest=center.a > 0.0 ? center.a : 65504.0;
     bool haveHit = center.a > 0.0;
-    // Eight reconstructions of existing texture values on a rotating equal-area disk.
-    float phase = 6.2831853 * fract(float(frameCounter)*0.618034 + dot(vec2(p & 3),vec2(0.25,0.0625)));
-    for (int i=0; i<8; ++i) {
-        float radial = (float(i)+0.5)/8.0;
-        float angle = phase + float(i)*2.39996323;
-        ivec2 q = p + ivec2(round(radius*sqrt(radial)*vec2(cos(angle),sin(angle))));
-        if (!(glossy ? glossTraced(q) : diffuseField(q))) q.x += (i & 1)*2-1;
-        if (!inFrame(q) || all(equal(q,p))) continue;
-        vec4 v = texelFetch(source,q,0);
-        if (v.a < 0.0) continue;
-        FilterSurface n = filterSurface(q);
-        float w = surfaceWeight(s,n,plane,q-p);
-        if (glossy) w *= glossWeight(s.rough,n.rough,dot(s.normal,n.normal));
+    for (int i = 0; i < LIGHT_SPIRAL_TAPS; ++i) {
+        ivec2 q;
+        vec4 v;
+        float radial;
+        if (!readLightSpiralTap(source, p, i, rotation, radius, glossy, q, v, radial)) continue;
+        float w = filterTapWeight(s, filterSurface(q), plane, q-p, glossy);
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             if (reuseTail) {
                 if (w <= 1e-5 || v.a <= 0.0 || v.a >= 65504.0) continue;
@@ -166,9 +173,23 @@ void main() {
     if (!inFrame(p)) return;
     FilterSurface s=filterSurface(p);
     FilterPlane plane=filterPlane(p,s.face);
-    vec3 viewPos = screenToView(vec3((vec2(p)+0.5)*texelSize(),texelFetch(depthtex1,p,0).r));
-    imageStore(diffuseWorkImg,workPixel(p,2),prepareLight(p,s,plane,diffuseWorkTex,false,viewPos));
+    vec3 viewPos = filterViewPosition(p);
+    // Advance on a 32-bit turn. Retain the 4x4 offsets even after
+    // millions of frames, when adding them to float time loses bits.
+    uint turn = uint(frameCounter) * 0x9e3779b9u + (uint((p.x & 3) * 4 + (p.y & 3)) << 28u);
+    float phase = float(turn >> 8u) * (6.2831853 / 16777216.0);
+    vec2 axis = vec2(cos(phase), sin(phase));
+    mat2 rotation = mat2(axis, vec2(-axis.y, axis.x));
+    #ifdef DIFFUSE_PATH_TRACING
+        #if DIFFUSE_MODE == 2
+            #define DIFFUSE_INPUT colortex3
+        #else
+            #define DIFFUSE_INPUT diffuseWorkTex
+        #endif
+        imageStore(diffuseWorkImg,workPixel(p,2),prepareLight(p,s,plane,DIFFUSE_INPUT,false,viewPos,rotation));
+        #undef DIFFUSE_INPUT
+    #endif
     #ifdef SPECULAR_REFLECTIONS
-        imageStore(glossWorkImg,workPixel(p,2),prepareLight(p,s,plane,colortex4,true,viewPos));
+        imageStore(glossWorkImg,workPixel(p,2),prepareLight(p,s,plane,colortex4,true,viewPos,rotation));
     #endif
 }

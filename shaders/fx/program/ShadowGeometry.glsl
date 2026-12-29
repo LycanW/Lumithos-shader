@@ -128,7 +128,7 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
     uint index = entityBase + localIndex;
     uint next = atomicExchange(ENTITY_HEAD(slot), index);
     ScenePrim prim = packScenePrim(local0, e1, e2, uv[0], uv[1], uv[2], tint, sky, false, false, next);
-    if (hasCutout) prim.material.w |= 1u << 30u;
+    if (hasCutout) prim.material.w |= 1u << PRIM_CUTOUT_BIT;
     #ifdef ENTITY_REFLECTION_HISTORY
         prim.traversal.z = pose; // This field holds the group traversal link on terrain.
     #endif
@@ -138,10 +138,8 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
     // Record each occupied cell once for both traversal and next frame's clear.
     if (next == PRIM_END) {
         ENTITY_OCCUPIED_SLOT(localIndex) = slot;
-        uint brick = entityNodeIndex(cell >> 2, BRICK_RES_XZ);
-        uint super = entityNodeIndex(cell >> 4, SUPER_RES_XZ);
-        atomicOr(ENTITY_BRICK_BITS(brick >> 5u), 1u << (brick & 31u));
-        atomicOr(ENTITY_SUPER_BITS(super >> 5u), 1u << (super & 31u));
+        uint brick = voxelBrickIndex(cell >> 2);
+        atomicOr(ENTITY_BRICK_BITS(voxelOccupancyWord(brick)), voxelOccupancyMask(brick));
     }
     return true;
 }

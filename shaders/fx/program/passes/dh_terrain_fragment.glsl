@@ -14,6 +14,6 @@ void main() {
     bool leaves = lodMaterial == DH_BLOCK_LEAVES;
     float emission = float(lodMaterial == DH_BLOCK_LAVA || lodMaterial == DH_BLOCK_ILLUMINATED);
     vec3 albedo = distantSurfaceColor(lodColor.rgb);
-    materialOut = packGBuffer0(albedo, 1.0, 0.04, emission, lodLight.y, 0.0, leaves, 1.0, false, false);
+    materialOut = packGBuffer0(albedo, 1.0, 0.04, emission, 0.0, leaves, 1.0, false, false);
     surfaceOut = packGBuffer1(lodNormal, lodNormal, lodLight, 1.0, false);
 }

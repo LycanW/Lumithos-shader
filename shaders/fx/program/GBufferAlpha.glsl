@@ -35,8 +35,7 @@ void main() {
     #ifdef TRANSLUCENT_HAND
         vec3 N = normalize(vGeoNormal);
         if (!gl_FrontFacing) N = -N;
-        vec2 handLightmap = saturate(vec2(eyeBrightnessSmooth) / 240.0)
-                          * vec2(greaterThan(eyeBrightness, ivec2(0)));
+        vec2 handLightmap = handLightmapAtEye(eyeBrightness);
         #ifdef DIFFUSE_PATH_TRACING
             vec3 handGI = diffuseSkyForNormal(N, 2);
             float directVis = skyVisForNormal(getShadowLightDir());

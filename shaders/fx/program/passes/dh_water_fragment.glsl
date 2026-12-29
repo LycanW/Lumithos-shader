@@ -1,6 +1,6 @@
 #include "/fx/lib/DistantSurface.glsl"
 #include "/fx/lib/DistantBlockLight.glsl"
-#include "/lib/WaterSurface.glsl"
+#include "/fx/lib/DistantTranslucent.glsl"
 
 in vec3 lodWorldPos;
 in vec4 lodColor;
@@ -24,20 +24,11 @@ void main() {
     vec3 surfaceColor = water ? lodColor.rgb : distantSurfaceColor(lodColor.rgb);
     vec3 view = (gbufferModelView * vec4(lodWorldPos, 1.0)).xyz;
     float nativeDepth = texelFetch(depthtex1, px, 0).r;
-    if (nativeDepth < 0.999999 && linearizeDepth(nativeDepth) <= -view.z) discard;
+    if (nativeOccludesLayer(nativeDepth, view)) discard;
     vec3 eyeRay = normalize(lodWorldPos - gbufferModelViewInverse[3].xyz);
     vec3 geoNormal = faceforward(lodNormal, eyeRay, lodNormal);
     vec3 N = geoNormal;
-    vec3 lightDir = getShadowLightDir();
-    vec3 direct = getDirectLightColor();
-    #ifdef LUMITHOS_END
-        vec3 vis = vec3(1.0);
-    #else
-        vec3 vis = vec3(smoothstep(0.42, 0.94, lodLight.y));
-    #endif
-    #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
-        vis *= evalCloudShadow(lodWorldPos, lightDir);
-    #endif
+    DistantLayerLight light = distantLayerLight(lodWorldPos, lodLight.y);
     vec3 T = vec3(1.0), L = vec3(0.0);
     if (water) {
         bool inside = isEyeInWater == 1;
@@ -51,15 +42,7 @@ void main() {
             insideMedium = cameraWaterMedium();
             F = evalSnellInternalFresnel(saturate(dot(-eyeRay, N)));
         } else {
-            float path = -1.0;
-            float dist = length(view);
-            vec3 bottom;
-            if (nativeDepth < 0.999999) {
-                bottom = screenToView(vec3(gl_FragCoord.xy * texelSize(), nativeDepth));
-                path = max(length(bottom) - dist, 0.0);
-            } else if (distantViewAt(dhDepthTex1, px, bottom)) {
-                path = max(length(bottom) - dist, 0.0);
-            }
+            float path = distantWaterPath(dhDepthTex1, px, gl_FragCoord.xy * texelSize(), nativeDepth, view);
             waterLookingIn(lodWorldPos, eyeRay, path, waterMedium(surfaceColor, lodLight.y), T, L);
             F = fresnelSchlick(vec3(0.02), saturate(dot(N, -eyeRay))).r;
             #ifdef SPECULAR_REFLECTIONS
@@ -68,8 +51,7 @@ void main() {
                 unresolved = vec3(1.0 - reflectionSkyVisibility(lodLight.y));
                 reflected = F * ambientReflectionSky(geoNormal, lodLight.y);
                 #ifdef LUMITHOS_OVERWORLD
-                    if (dot(geoNormal, lightDir) > 0.0 && dot(N, lightDir) > 0.0)
-                        reflected += direct * vis * translucentSunGlint(N, -eyeRay, lightDir, vec3(0.02), 0.018, true);
+                    addDistantWaterGlint(light, geoNormal, N, eyeRay, reflected);
                 #endif
             #endif
         }
@@ -121,21 +103,12 @@ void main() {
         }
         if (!inside) composeWaterReflection(T, L, vec3(F), reflected, unresolved, rasterBlockLighting(lodLight.x));
     } else {
-        float coverage = saturate(lodColor.a);
-        T = (1.0 - coverage) * evalGlassTransmittance(surfaceColor, coverage);
-        L = coverage * srgbToLinear(surfaceColor) * (rasterSkyLighting(N, lodLight.y)
-          + rasterBlockLighting(distantBlockLightAt(lodWorldPos, N, lodLight.x))
-          + INV_PI * max(dot(N, lightDir), 0.0) * direct * vis);
-        if (isEyeInWater == 1) immerseWaterLayer(view, T, L);
-    }
-    if (isEyeInWater == 0) {
-        vec3 airT, airL;
-        evalAerialPerspective(lodWorldPos, eyeRay, lodLight.y, airT, airL);
-        L = L * airT + airL * (1.0 - T);
+        vec2 glassLight = vec2(distantBlockLightAt(lodWorldPos, N, lodLight.x), lodLight.y);
+        shadeDistantGlass(view, N, surfaceColor, lodColor.a, glassLight, light, T, L);
     }
     // Only the coarse fluid can be replaced by native water. Keep glass on the
     // ordinary translucent layer even where it overlaps either water mesh.
-    vec4 layer = vec4(L, saturate(1.0 - luma(T)));
+    vec4 layer = distantLayerRadiance(lodWorldPos, eyeRay, lodLight.y, L, T);
     waterRadianceOut = water ? layer : vec4(0.0);
     waterTransmitOut = water ? vec4(T, 1.0) : vec4(1.0);
     otherRadianceOut = water ? vec4(0.0) : layer;

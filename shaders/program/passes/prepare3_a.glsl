@@ -1,0 +1,9 @@
+#define LUMISTRAL_SAMPLING_BUILD
+#include "/lib/LumistralPath.glsl"
+
+layout(local_size_x = 64) in;
+const ivec3 workGroups = ivec3(8, 1, 1);
+
+void main() {
+    lumPlaceGridProbes(gl_WorkGroupID.x);
+}

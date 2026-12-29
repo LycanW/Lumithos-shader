@@ -4,6 +4,8 @@
 #include "/fx/lib/SkyShadow.glsl"
 #include "/fx/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"
+#include "/lib/LumistralSampling.glsl"
+#include "/lib/SurfaceGuide.glsl"
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/RasterLighting.glsl"
@@ -38,6 +40,63 @@ vec3 evalHeldLightColor(int itemId) {
     return vec3(1.00, 0.55, 0.11);                      // Torch / lantern / lava default (matches placed flame!)
 }
 
+// Both contact shadows interpolate clip XY and linear eye depth along a clipped ray.
+struct ContactRay {
+    vec3 start;
+    vec3 delta;
+    float distanceToEnd;
+};
+
+const float CONTACT_NEAR = 0.15;
+
+float contactPixelSize(float viewZ, out vec2 projScale) {
+    projScale = vec2(gbufferProjection[0][0], gbufferProjection[1][1]);
+    vec2 invRes = texelSize();
+    return 2.0 * viewZ * max(invRes.x / max(abs(projScale.x), 1e-4), invRes.y / max(abs(projScale.y), 1e-4));
+}
+
+vec3 contactClip(vec3 view, vec2 projScale) {
+    return vec3(projScale * view.xy + gbufferProjection[2].xy * view.z, -view.z);
+}
+
+bool projectContactRay(vec3 startView, vec3 endView, vec2 projScale, out ContactRay ray) {
+    if (-endView.z < CONTACT_NEAR) {
+        float tClamp = saturate((startView.z + CONTACT_NEAR) / min(startView.z - endView.z, -1e-4));
+        endView = mix(startView, endView, tClamp);
+    }
+    ray.distanceToEnd = length(endView - startView);
+    if (ray.distanceToEnd <= 1e-3) return false;
+    ray.start = contactClip(startView, projScale);
+    ray.delta = contactClip(endView, projScale) - ray.start;
+    return true;
+}
+
+bool contactShadowPixel(ContactRay ray, float t, vec2 res, out vec3 sampleClip, out ivec2 q) {
+    sampleClip = ray.start + ray.delta * t;
+    if (sampleClip.z <= CONTACT_NEAR) return false;
+    vec2 uv = (sampleClip.xy / sampleClip.z) * 0.5 + 0.5;
+    #ifdef TAA_ENABLED
+        uv += currentTaaJitterNdc() * 0.5;
+    #endif
+    if (any(lessThan(uv, vec2(0.001))) || any(greaterThanEqual(uv, vec2(0.999)))) return false;
+    q = ivec2(uv * res);
+    return true;
+}
+
+bool nativeContactDepth(ivec2 q, out float viewZ) {
+    float depth = texelFetch(depthtex1, q, 0).r;
+    if (depth >= 0.999999) return false;
+    viewZ = linearizeDepth(depth);
+    return true;
+}
+
+bool accumulateContactOcclusion(float depthDiff, float penumbra, float thickness, inout float maxOcc) {
+    float frontOcc = smoothstep(0.0, penumbra, depthDiff);
+    float backFade = 1.0 - smoothstep(thickness * 0.55, thickness, depthDiff);
+    maxOcc = max(maxOcc, frontOcc * backFade);
+    return maxOcc > 0.99;
+}
+
 // Perspective-exact clip-space depth contact shadow for held-item dynamic lights:
 // - Interpolates homogeneous clip coordinates (sampleClip.z == exact linear view depth) to avoid
 //   non-linear NDC depth self-intersection on front-facing close surfaces.
@@ -45,26 +104,16 @@ vec3 evalHeldLightColor(int itemId) {
 //   and smooth front-penumbra / back-thickness occlusion (ignoring the hand holding the light).
 float traceHeldLightShadow(vec3 viewPos, vec3 viewGeoN, vec3 lightViewPos, vec3 viewLightDir, bool isOriginHand, float noise) {
     float viewZ = -viewPos.z;
-    vec2 projScale = vec2(gbufferProjection[0][0], gbufferProjection[1][1]);
-    vec2 invRes = texelSize();
-    float pixelWorldSize = 2.0 * viewZ * max(invRes.x / max(abs(projScale.x), 1e-4), invRes.y / max(abs(projScale.y), 1e-4));
+    vec2 projScale;
+    float pixelWorldSize = contactPixelSize(viewZ, projScale);
     float geoNdotL = saturate(dot(viewGeoN, viewLightDir));
 
     vec3 startView = viewPos
         + viewGeoN * min(pixelWorldSize * (0.9 + 1.0 / max(geoNdotL, 0.15)), 0.08)
         + viewLightDir * min(pixelWorldSize * 1.0, 0.04);
 
-    vec3 endView = lightViewPos;
-    if (-endView.z < 0.15) {
-        float tClamp = saturate((startView.z + 0.15) / min(startView.z - lightViewPos.z, -1e-4));
-        endView = mix(startView, lightViewPos, tClamp);
-    }
-    float traceDist = length(endView - startView);
-    if (traceDist <= 1e-3) return 1.0;
-
-    vec3 startClip = vec3(projScale * startView.xy + gbufferProjection[2].xy * startView.z, -startView.z);
-    vec3 endClip   = vec3(projScale * endView.xy   + gbufferProjection[2].xy * endView.z,   -endView.z);
-    vec3 rayClip   = endClip - startClip;
+    ContactRay ray;
+    if (!projectContactRay(startView, lightViewPos, projScale, ray)) return 1.0;
 
     const int STEPS = 16;
     const float invSamples = 1.0 / float(STEPS);
@@ -75,29 +124,20 @@ float traceHeldLightShadow(vec3 viewPos, vec3 viewGeoN, vec3 lightViewPos, vec3 
         float u = (float(i) + noise) * invSamples;
         float t = u * (0.10 + u * (0.30 + 0.60 * u));
 
-        vec3 sampleClip = startClip + rayClip * t;
-        if (sampleClip.z <= 0.15) break;
-
-        vec2 sampleUV = (sampleClip.xy / sampleClip.z) * 0.5 + 0.5;
-        #ifdef TAA_ENABLED
-            sampleUV += currentTaaJitterNdc() * 0.5;
-        #endif
-        if (any(lessThan(sampleUV, vec2(0.001))) || any(greaterThanEqual(sampleUV, vec2(0.999)))) break;
-
-        ivec2 q = ivec2(sampleUV * res);
-        float sd = texelFetch(depthtex1, q, 0).r;
-        if (sd >= 0.999999) continue;
-
-        float sampleViewZ = linearizeDepth(sd);
+        vec3 sampleClip;
+        ivec2 q;
+        if (!contactShadowPixel(ray, t, res, sampleClip, q)) break;
+        float sampleViewZ;
+        if (!nativeContactDepth(q, sampleViewZ)) continue;
         float depthDiff = sampleClip.z - sampleViewZ;
         if (depthDiff > 0.0) {
             uint w1 = texelFetch(colortex1, q, 0).g;
-            bool isHandSample = ((w1 >> 24u) & 1u) != 0u;
+            bool isHandSample = gBufferIsHand(w1);
             // Ignore the hand holding this light source while keeping the opposite hand as a caster.
             if (isHandSample && sampleClip.x * lightViewPos.x > 0.0) continue;
 
-            float travelDist = traceDist * t;
-            float stepZ = abs(rayClip.z) * (0.10 + u * (0.60 + 1.80 * u)) * invSamples;
+            float travelDist = ray.distanceToEnd * t;
+            float stepZ = abs(ray.delta.z) * (0.10 + u * (0.60 + 1.80 * u)) * invSamples;
             float penumbra;
             float thickness;
             if (isOriginHand) {
@@ -111,10 +151,7 @@ float traceHeldLightShadow(vec3 viewPos, vec3 viewGeoN, vec3 lightViewPos, vec3 
                 thickness = clamp(0.15 + travelDist * 0.65 + stepZ * 2.2, 0.15, 2.40);
             }
 
-            float frontOcc = smoothstep(0.0, penumbra, depthDiff);
-            float backFade = 1.0 - smoothstep(thickness * 0.55, thickness, depthDiff);
-            maxOcc = max(maxOcc, frontOcc * backFade);
-            if (maxOcc > 0.99) break;
+            if (accumulateContactOcclusion(depthDiff, penumbra, thickness, maxOcc)) break;
         }
     }
 
@@ -196,9 +233,8 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
     if (isOriginHand) return 1.0;
 
     float viewZ = -viewPos.z;
-    vec2 projScale = vec2(gbufferProjection[0][0], gbufferProjection[1][1]);
-    vec2 invRes = texelSize();
-    float pixelWorldSize = 2.0 * viewZ * max(invRes.x / max(abs(projScale.x), 1e-4), invRes.y / max(abs(projScale.y), 1e-4));
+    vec2 projScale;
+    float pixelWorldSize = contactPixelSize(viewZ, projScale);
     float geoNdotL = saturate(dot(viewGeoN, viewLightDir));
 
     float nearLen = isFoliage ? clamp(0.22 + sqrt(viewZ) * 0.06, 0.22, 0.85) : clamp(0.16 + sqrt(viewZ) * 0.07, 0.16, 1.10);
@@ -209,17 +245,8 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
         + viewGeoN * min(pixelWorldSize * (1.2 + 1.2 / max(geoNdotL, 0.15)), 0.14 + 0.0035 * viewZ)
         + viewLightDir * min(pixelWorldSize * 1.2, 0.08 + 0.002 * viewZ);
 
-    vec3 endView = startView + viewLightDir * rayLen;
-    if (-endView.z < 0.15) {
-        float tClamp = saturate((startView.z + 0.15) / min(startView.z - endView.z, -1e-4));
-        endView = mix(startView, endView, tClamp);
-    }
-    float traceDist = length(endView - startView);
-    if (traceDist <= 1e-3) return 1.0;
-
-    vec3 startClip = vec3(projScale * startView.xy + gbufferProjection[2].xy * startView.z, -startView.z);
-    vec3 endClip   = vec3(projScale * endView.xy   + gbufferProjection[2].xy * endView.z,   -endView.z);
-    vec3 rayClip   = endClip - startClip;
+    ContactRay ray;
+    if (!projectContactRay(startView, startView + viewLightDir * rayLen, projScale, ray)) return 1.0;
 
     const int STEPS = 10;
     const float invSamples = 1.0 / float(STEPS);
@@ -230,43 +257,31 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
         float u = (float(i) + noise) * invSamples;
         float t = u * (0.12 + u * (0.33 + 0.55 * u));
 
-        vec3 sampleClip = startClip + rayClip * t;
-        if (sampleClip.z <= 0.15) break;
-
-        vec2 sampleUV = (sampleClip.xy / sampleClip.z) * 0.5 + 0.5;
-        #ifdef TAA_ENABLED
-            sampleUV += currentTaaJitterNdc() * 0.5;
-        #endif
-        if (any(lessThan(sampleUV, vec2(0.001))) || any(greaterThanEqual(sampleUV, vec2(0.999)))) break;
-
-        ivec2 q = ivec2(sampleUV * res);
+        vec3 sampleClip;
+        ivec2 q;
+        if (!contactShadowPixel(ray, t, res, sampleClip, q)) break;
         float sampleViewZ;
         #ifdef LOD_MOD_ACTIVE
             vec3 sampledView;
             if (!opaqueSceneView(q, sampledView)) continue;
             sampleViewZ = -sampledView.z;
         #else
-            float sd = texelFetch(depthtex1, q, 0).r;
-            if (sd >= 0.999999) continue;
-            sampleViewZ = linearizeDepth(sd);
+            if (!nativeContactDepth(q, sampleViewZ)) continue;
         #endif
         float depthDiff = sampleClip.z - sampleViewZ;
         if (depthDiff > 0.0) {
             if (sampleViewZ < 2.5) {
                 uint w1 = texelFetch(colortex1, q, 0).g;
-                if (((w1 >> 24u) & 1u) != 0u) continue; // never let first-person hand shadow the world
+                if (gBufferIsHand(w1)) continue; // never let first-person hand shadow the world
             }
 
-            float travelDist = traceDist * t;
-            float stepZ = abs(rayClip.z) * (0.12 + u * (0.66 + 1.65 * u)) * invSamples;
+            float travelDist = ray.distanceToEnd * t;
+            float stepZ = abs(ray.delta.z) * (0.12 + u * (0.66 + 1.65 * u)) * invSamples;
             float penumbra  = max(pixelWorldSize * 2.2, 0.010 + travelDist * 0.055);
             float maxThick  = mix(max(3.5, viewZ * 0.12), 1.2, shadowCoverage);
             float thickness = clamp(0.14 + travelDist * 0.45 + stepZ * 2.0, 0.14, maxThick);
 
-            float frontOcc = smoothstep(0.0, penumbra, depthDiff);
-            float backFade = 1.0 - smoothstep(thickness * 0.55, thickness, depthDiff);
-            maxOcc = max(maxOcc, frontOcc * backFade);
-            if (maxOcc > 0.99) break;
+            if (accumulateContactOcclusion(depthDiff, penumbra, thickness, maxOcc)) break;
         }
     }
 
@@ -274,10 +289,47 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
     return 1.0 - occStrength * maxOcc;
 }
 
+// Incident radiance for surfaces without a traced reflection. Use the local
+// irradiance for blocked directions and broad lobes. Only the hand can use the
+// eye probe. The analytic GGX term already accounts for the sun and moon.
+vec3 untracedSpecular(vec3 direction, float roughness, vec3 local, float skyLight,
+                      float horizonVisibility, bool hand) {
+    #ifdef LUMITHOS_END
+        float skyVisibility = horizonVisibility;
+    #elif defined(LUMITHOS_NETHER)
+        float skyVisibility = 0.0;
+    #else
+        float skyVisibility = reflectionSkyVisibility(skyLight) * horizonVisibility
+                            * smoothstep(-0.15, 0.20, direction.y);
+    #endif
+    #ifdef DIFFUSE_PATH_TRACING
+        if (hand) {
+            local = diffuseSkyForNormal(direction, 2);
+            skyVisibility = skyVisForNormal(direction);
+        }
+    #endif
+    float skyWeight = skyVisibility * (1.0 - roughness * roughness);
+    if (skyWeight <= 0.0) return local;
+    #ifdef LUMITHOS_END
+        vec3 sky = detailedSky(direction);
+    #else
+        vec3 sky = diffuseSky(direction);
+    #endif
+    return mix(local, sky, skyWeight);
+}
+
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(px, res))) return;
+
+    // Luminolith DrainGrid + scanPrimaryGrid: promote lookup-queued cells and
+    // queue primary visible cells as build jobs for the next prepare4.
+    lumScanPrimaryGridPixel(px);
+    {
+        uint linear = uint(px.y) * uint(res.x) + uint(px.x);
+        if (linear < LUM_MAX_PENDING_KEYS) lumDrainPendingGrid(linear);
+    }
 
     vec2 uv = (vec2(px) + 0.5) * texelSize();
     float depth = texelFetch(depthtex1, px, 0).r;
@@ -287,7 +339,7 @@ void main() {
         if (depth >= 0.999999) distant = distantViewAt(LOD_DEPTH_DEFERRED_OPAQUE, px, viewPos);
     #endif
     if (depth >= 0.999999 && !distant) {
-        vec3 skyDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
+        vec3 skyDir = screenSkyDirection(uv);
         #if defined(VOLUMETRIC_CLOUDS) && DEBUG_VIEW == 0
             // The active cloud renderer composites against the primary depth.
             vec3 sky = evalSkyAtmosphere(skyDir, true);
@@ -308,10 +360,7 @@ void main() {
     GBufferMat mat = readGBuffer(px);
     vec2 handLightmap = vec2(0.0);
     if (mat.isHand) {
-        // Iris supplies block and sky light at the player's eyes in 0..240.
-        // A channel that has reached zero must not carry light from the previous location.
-        handLightmap = saturate(vec2(eyeBrightnessSmooth) / 240.0)
-                     * vec2(greaterThan(eyeBrightness, ivec2(0)));
+        handLightmap = handLightmapAtEye(eyeBrightness);
     }
     // gbuffers_hand does NOT apply TAA jitter, so never subtract taaJitter when unprojecting hand pixels!
     if (mat.isHand) {
@@ -337,26 +386,9 @@ void main() {
     #endif
     float skyLight = mat.isHand ? handLightmap.y : lightmap.y;
     vec3 diffuseNormal = mat.shadeNormal;
+    bool tracedSpecular = !distant && hasSpecularTrace(mat.roughness, mat.f0, mat.isHand);
 
-    // The low 16 bits store the face normal. Bit 16 carries the exact reflection
-    // class for the next temporal pass and is ignored by the normal decoder.
-    uint surfaceGuide = packNormal16(mat.geoNormal);
-    #ifdef SPECULAR_REFLECTIONS
-        if (hasSpecularTrace(mat.roughness, mat.f0, mat.isHand) && !usesMirrorDirection(mat.roughness))
-            surfaceGuide |= 65536u;
-    #endif
-    ivec2 guidePx = px + prevGuideOffset(frameCounter);
-    if (mat.isHand) {
-        // Negative linear depth marks first-person hand so denoiser/SSR skip it and TAAU detects hand disocclusion.
-        imageStore(prevGuideImg, guidePx, vec4(0.0, 0.0, 0.0, -1.0));
-    } else {
-        imageStore(prevGuideImg, guidePx, vec4(
-            float(surfaceGuide),
-            float(packNormal16(mat.shadeNormal)),
-            mat.roughness,
-            -viewPos.z
-        ));
-    }
+    imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), surfaceHistoryGuide(mat, viewPos));
 
     // Direct Sunlight / Moonlight:
     // - Inside shadowDistance: Contact-Hardening Blue-Noise PCSS + tight screen-space contact shadow.
@@ -440,10 +472,7 @@ void main() {
         // Only Overworld has a visible solar/lunar disc in the sky. Smooth mirrors with
         // traced reflections already reflect that real disc via evalMirrorSky, so skip
         // the analytic lobe on them to avoid double-drawing.
-        bool mirrorReflectsSkyDisc = false;
-        #ifdef SPECULAR_REFLECTIONS
-            mirrorReflectsSkyDisc = !mat.isHand && !distant && usesMirrorDirection(mat.roughness);
-        #endif
+        bool mirrorReflectsSkyDisc = tracedSpecular && usesMirrorDirection(mat.roughness);
         if (NdotL > 0.0 && maxOf(shadowVis) > 0.0) {
             vec3 H = normalize(lightDir + viewDir);
             float VdotH = saturate(dot(viewDir, H));
@@ -457,6 +486,7 @@ void main() {
     #endif
 
     vec3 diffuseGI;
+    float horizonVisibility = 1.0;
     if (mat.isHand) {
         #ifdef DIFFUSE_PATH_TRACING
             diffuseGI = diffuseSkyForNormal(mat.shadeNormal, 2);
@@ -469,7 +499,7 @@ void main() {
             diffuseGI = (1.0 - rasterWeights.y) * max(texelFetch(colortex3, px, 0).rgb, vec3(0.0));
         if (rasterWeights.x > 0.0) {
             vec3 bentNormal;
-            float horizonVisibility = rasterGTAO(px, res, viewPos, mat.geoNormal, jitterNdc, bentNormal);
+            horizonVisibility = rasterGTAO(px, res, viewPos, mat.geoNormal, jitterNdc, bentNormal);
             // Rotate normal-map detail with the bent geometric normal.
             vec3 tiltAxis = cross(mat.geoNormal, bentNormal);
             vec3 tilt = cross(tiltAxis, diffuseNormal);
@@ -477,12 +507,26 @@ void main() {
             vec3 aoBounce = gtaoMultiBounce(horizonVisibility, mat.albedo);
             diffuseGI += rasterWeights.x * aoBounce * rasterSkyLighting(skyNormal, lightmap.y);
             diffuseGI += rasterWeights.y * mix(vec3(1.0), aoBounce, 0.55) * rasterBlockLighting(lightmap.x);
+            #ifdef DIFFUSE_PATH_TRACING
+                // Fade in horizon occlusion with raster skylight at the voxel boundary.
+                horizonVisibility = mix(1.0, horizonVisibility, rasterWeights.x);
+            #endif
         }
     }
-    vec4 specularSample = distant ? vec4(diffuseGI, 0.0) : texelFetch(colortex4, px, 0);
-    vec3 specularGI = max(specularSample.rgb, vec3(0.0));
+    // Select by trace eligibility, never by the colour of a valid dark hit.
+    float specTraceFade = mat.isHand ? 1.0 : specularTraceWeight(mat.roughness, isMetal);
+    vec3 specularGI = diffuseGI;
+    float specularDistance = distant ? 0.0 : -1.0;
+    if (tracedSpecular) {
+        vec4 sampleGI = texelFetch(colortex4, px, 0);
+        specularGI = max(sampleGI.rgb, vec3(0.0));
+        specularDistance = sampleGI.a;
+    } else if (specTraceFade > 0.0) {
+        vec3 reflDir = clampReflectionAboveGeo(reflect(-viewDir, mat.shadeNormal), mat.geoNormal, viewDir);
+        specularGI = untracedSpecular(reflDir, mat.roughness, diffuseGI, skyLight, horizonVisibility, mat.isHand);
+    }
     #ifdef LOD_MOD_ACTIVE
-        prepareDistantWater(px, specularSample.a);
+        prepareDistantWater(px, specularDistance);
     #endif
     vec3 emissive   = (mat.emission > 0.0) ? (mat.albedo * (mat.emission * EMISSIVE_SCALE)) : vec3(0.0);
 
@@ -490,33 +534,7 @@ void main() {
     // Metals use the traced signal at all roughnesses. Rough dielectrics blend toward diffuse GI.
     vec3 envBrdf = evalEnvBRDF(F0_rgb, NdotV, mat.roughness);
     vec3 kD_env  = isMetal ? vec3(0.0) : (1.0 - envBrdf);
-    float specTraceFade = isMetal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, mat.roughness);
-    vec3 specEnv;
-    if (mat.isHand) {
-        vec3 reflDir = reflect(-viewDir, mat.shadeNormal);
-        #ifdef DIFFUSE_PATH_TRACING
-            vec3 dirProbe = diffuseSkyForNormal(reflDir, 2);
-            float dirSkyVis = skyVisForNormal(reflDir);
-        #else
-            vec3 dirProbe = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(reflDir, handLightmap.y);
-            #ifdef LUMITHOS_END
-                float dirSkyVis = 1.0;
-            #elif defined(LUMITHOS_NETHER)
-                float dirSkyVis = 0.0;
-            #else
-                float dirSkyVis = smoothstep(0.0, 1.0, skyLight) * smoothstep(-0.15, 0.20, reflDir.y);
-            #endif
-        #endif
-        #ifdef LUMITHOS_END
-            vec3 skyRefl = evalSky(reflDir, true);
-        #else
-            vec3 skyRefl = evalSky(reflDir, false);
-        #endif
-        vec3 smoothEnv = dirProbe * (1.0 - dirSkyVis) + skyRefl * dirSkyVis;
-        specEnv = mix(smoothEnv, dirProbe, saturate(mat.roughness * mat.roughness));
-    } else {
-        specEnv = mix(diffuseGI, specularGI, specTraceFade);
-    }
+    vec3 specEnv = mix(diffuseGI, specularGI, specTraceFade);
 
     // LabPBR material AO (normals.b) on indirect diffuse + Lagarde specular occlusion on indirect specular.
     float specOcc = saturate(pow(NdotV + mat.ao, exp2(-16.0 * mat.roughness - 1.0)) - 1.0 + mat.ao);
@@ -561,9 +579,9 @@ void main() {
     #elif DEBUG_VIEW == 3
         finalLit = specularGI;
     #elif DEBUG_VIEW == 4
-        finalLit = mat.isHand ? diffuseGI : queryRadianceCache(worldPos, mat.geoNormal, 0u, false);
+        finalLit = mat.isHand ? diffuseGI : readRadianceCache(worldPos, mat.geoNormal);
     #elif DEBUG_VIEW == 5
-        ivec3 vCoord = ivec3(floor(worldToVoxelPos(worldPos - mat.geoNormal * 0.05)));
+        ivec3 vCoord = worldToVoxelCell(worldPos - mat.geoNormal * 0.05);
         vec3 dbg = vec3(0.05, 0.05, 0.15);
         if (inVoxelBounds(vCoord)) {
             if (cellHasTerrain(texelFetch(voxelGridTex, vCoord, 0).r)) {

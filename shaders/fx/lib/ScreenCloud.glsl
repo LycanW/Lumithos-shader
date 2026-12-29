@@ -5,7 +5,7 @@
 
 vec3 screenCloudRay(ivec2 px) {
     vec2 uv = (vec2(px) + 0.5) * texelSize();
-    return normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
+    return screenSkyDirection(uv);
 }
 
 // X wraps in azimuth. Texel centers at both ends in Y represent the horizon/poles.

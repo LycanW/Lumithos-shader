@@ -1,6 +1,7 @@
 
 #include "/fx/lib/Clouds.glsl"
 #include "/fx/lib/DistantDepth.glsl"
+#include "/fx/lib/GBufferEncoding.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f) uniform image2D colorimg0;
@@ -27,7 +28,7 @@ uint classifyScreenCloud(ivec2 px, vec3 ray) {
     vec3 view;
     if (!opaqueSceneView(px, view)) return cloudOverSky;
     uint flags = texelFetch(colortex1, px, 0).g;
-    if (isEyeInWater == 1 || ((flags >> 24u) & 1u) != 0u) return cloudNoSample;
+    if (isEyeInWater == 1 || gBufferIsHand(flags)) return cloudNoSample;
 
     float distance = length(view);
     vec3 origin = nubisCamera();
@@ -57,8 +58,9 @@ void main() {
     uint lane = gl_LocalInvocationIndex;
     if (lane == 0u && all(equal(gl_WorkGroupID, uvec3(0u)))) {
         uint now = cloudFrameStamp();
-        cloudTiles.fullCommand = uvec4(cloudSitesPerPage, 0u, 1u, now);
-        cloudTiles.partialCommand = uvec4(cloudPartialSites, 0u, 1u, now);
+        cloudTiles.frameStamp = now;
+        cloudTiles.fullCount = 0u;
+        cloudTiles.partialCount = 0u;
     }
     uvec4 request = uvec4(cloudNoPage);
     if (all(lessThan(px, res))) {
@@ -116,10 +118,10 @@ void main() {
     vec3 rayDir;
 
     if (isSky) {
-        rayDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
+        rayDir = screenSkyDirection(uv);
     } else {
         uint w1 = texelFetch(colortex1, px, 0).g;
-        if (((w1 >> 24u) & 1u) != 0u) return; // skip first-person hand
+        if (gBufferIsHand(w1)) return; // skip first-person hand
         vec3 worldVec = mat3(gbufferModelViewInverse) * vp;
         sceneDist = length(worldVec);
         // Fast early-out for close terrain strictly below cloud base.

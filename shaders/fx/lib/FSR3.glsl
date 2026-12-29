@@ -4,6 +4,7 @@
 // Official AMD FidelityFX FSR 3.1.4 Upscaler common constants, math, and atlas layout (MIT).
 // Reference: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK Kits/FidelityFX/upscalers/fsr3/include/gpu/fsr3upscaler/*
 
+#include "/fx/lib/Bilinear.glsl"
 #include "/fx/lib/Reprojection.glsl"
 #include "/fx/lib/Camera.glsl"
 #include "/fx/lib/DistantDepth.glsl"
@@ -67,16 +68,7 @@ uint fsr3ReconDepthIndex(ivec2 px, ivec2 rRes) {
 }
 
 // ---- Atlas Tile Offsets (zero extra custom images beyond Iris's 16-image cap) ----
-// taaHistImg (3x3 display tiles, persistent):
-//   Row 0: [0]=InternalColor+Lock even, [1]=InternalColor+Lock odd, [2]=RCAS final HDR
-//   Row 1: [0]=LumaHistory even (rRes), [1]=LumaHistory odd (rRes), [2]=NewLocks (dRes)
-//   Row 2: [0]=CurrLuma+Accum even (rRes), [1]=CurrLuma+Accum odd (rRes)
-//   At 1:1 with LUMI_FSR_NATIVE_AA, NewLocks use the state tiles' blue channel instead.
-ivec2 fsr3HistTileOff(int side, ivec2 dRes)       { return ivec2(side * dRes.x, 0); }
-ivec2 fsr3RcasTileOff(ivec2 dRes)                 { return ivec2(2 * dRes.x, 0); }
-ivec2 fsr3LumaHistTileOff(int side, ivec2 dRes)   { return ivec2(side * dRes.x, dRes.y); }
-ivec2 fsr3NewLocksTileOff(ivec2 dRes)             { return ivec2(2 * dRes.x, dRes.y); }
-ivec2 fsr3StateTileOff(int side, ivec2 dRes)      { return ivec2(side * dRes.x, 2 * dRes.y); }
+#include "/fx/lib/FsrHistoryLayout.glsl"
 
 // scratchImg (2x1 display tiles, transient per-frame before Bloom):
 //   Tile (0, 0) [rRes]: ResolvedInputColor (rgb = un-exposed HDR, a = currLuma or -1.0 for hand)
@@ -98,6 +90,13 @@ ivec2 fsr3ScMip0Off(ivec2 dRes)                   { return ivec2(dRes.x, 0); }
 ivec2 fsr3ScMip1Off(ivec2 dRes, ivec2 rRes)       { return ivec2(dRes.x + fsr3ScMip0Size(rRes).x + 2, 0); }
 ivec2 fsr3ScMip2Off(ivec2 dRes, ivec2 rRes)       { return ivec2(dRes.x + fsr3ScMip0Size(rRes).x + 2, fsr3ScMip1Size(rRes).y + 2); }
 
+// The shading-change mips contain continuous values. Clamp to their texel
+// centres before normalizing, so linear filtering cannot cross a tile edge.
+vec4 fsr3SamplePyramid(sampler2D tex, vec2 uv, ivec2 origin, ivec2 size) {
+    vec2 center = clamp(uv * vec2(size), vec2(0.5), vec2(size) - 0.5);
+    return textureLod(tex, (vec2(origin) + center) / vec2(textureSize(tex, 0)), 0.0);
+}
+
 // ---- Official AMD FSR 3.1.4 Math Helpers ----
 float fsr3Exposure(sampler2D exposureTexSampler) {
     #if DEBUG_VIEW == 0
@@ -108,7 +107,7 @@ float fsr3Exposure(sampler2D exposureTexSampler) {
 }
 
 float fsr3RgbToLuma(vec3 linearRgb) {
-    return dot(linearRgb, vec3(0.2126, 0.7152, 0.0722));
+    return luma(linearRgb);
 }
 
 float fsr3MinDividedByMax(float v0, float v1, float onZeroReturnValue) {
@@ -133,6 +132,13 @@ bool fsr3IsUvInside(vec2 uv) {
     return (uv.x >= 0.0 && uv.x <= 1.0) && (uv.y >= 0.0 && uv.y <= 1.0);
 }
 
+// The motion guide packs (previousUV - UV, nearest depth, valid projection).
+// A point behind the previous camera has zero displacement and w = 0.
+// Each pass checks its own (possibly jittered) lookup coordinate.
+bool fsr3CanReproject(vec4 guide, vec2 previousUv) {
+    return frameCounter > 1 && guide.w > 0.0 && fsr3IsUvInside(previousUv);
+}
+
 bool fsr3IsOnScreen(ivec2 pos, ivec2 sz) {
     return pos.x >= 0 && pos.y >= 0 && pos.x < sz.x && pos.y < sz.y;
 }
@@ -144,17 +150,18 @@ ivec2 fsr3ComputeHrPosFromLrPos(ivec2 lrPos, vec2 jitterPx, ivec2 rRes, ivec2 dR
     return ivec2(floor(lrPosInHr));
 }
 
+// Reconstructed depth uses the same footprint for scattering and gathering.
+// The writer discards off-screen taps, whereas the reader clamps them.
+vec4 fsr3ReconDepthFootprint(vec2 uv, vec2 mv, ivec2 rRes, out ivec2 basePos) {
+    vec2 pxSample = (uv + mv) * vec2(rRes) - 0.5;
+    basePos = ivec2(floor(pxSample));
+    return bilinearWeights(pxSample - vec2(basePos));
+}
+
 // Clamped bilinear fetch inside an atlas sub-rectangle [origin, origin + size - 1] (zero cross-tile bleed).
 vec4 fsr3SampleRectBilinear(sampler2D tex, vec2 uv, ivec2 origin, ivec2 rectSize) {
     vec2 pos = clamp(uv * vec2(rectSize), vec2(0.5), vec2(rectSize) - 0.5) - 0.5;
-    ivec2 base = ivec2(floor(pos));
-    vec2 f = pos - vec2(base);
-    ivec2 maxPx = rectSize - 1;
-    vec4 t00 = texelFetch(tex, origin + clamp(base + ivec2(0, 0), ivec2(0), maxPx), 0);
-    vec4 t10 = texelFetch(tex, origin + clamp(base + ivec2(1, 0), ivec2(0), maxPx), 0);
-    vec4 t01 = texelFetch(tex, origin + clamp(base + ivec2(0, 1), ivec2(0), maxPx), 0);
-    vec4 t11 = texelFetch(tex, origin + clamp(base + ivec2(1, 1), ivec2(0), maxPx), 0);
-    return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+    return sampleBilinearRect(tex, pos, origin, rectSize);
 }
 
 vec3 fsr3Tonemap(vec3 rgb) {
@@ -165,34 +172,30 @@ vec3 fsr3InverseTonemap(vec3 rgb) {
     return rgb / max(FSR3_TONEMAP_EPSILON, 1.0 - max(rgb.r, max(rgb.g, rgb.b)));
 }
 
-float fsr3Lanczos2ApproxSq(float x2) {
-    x2 = min(x2, 4.0);
+float fsr3Lanczos2Kernel(float x2) {
     float a = (2.0 / 5.0) * x2 - 1.0;
     float b = (1.0 / 4.0) * x2 - 1.0;
     return ((25.0 / 16.0) * a * a - (25.0 / 16.0 - 1.0)) * (b * b);
+}
+
+float fsr3Lanczos2ApproxSq(float x2) {
+    return fsr3Lanczos2Kernel(min(x2, 4.0));
 }
 
 float fsr3Lanczos2ApproxNoClamp(float x) {
-    float x2 = x * x;
-    float a = (2.0 / 5.0) * x2 - 1.0;
-    float b = (1.0 / 4.0) * x2 - 1.0;
-    return ((25.0 / 16.0) * a * a - (25.0 / 16.0 - 1.0)) * (b * b);
-}
-
-vec4 fsr3Lanczos2Approx4(vec4 c0, vec4 c1, vec4 c2, vec4 c3, float f) {
-    float w0 = fsr3Lanczos2ApproxNoClamp(-1.0 - f);
-    float w1 = fsr3Lanczos2ApproxNoClamp( 0.0 - f);
-    float w2 = fsr3Lanczos2ApproxNoClamp( 1.0 - f);
-    float w3 = fsr3Lanczos2ApproxNoClamp( 2.0 - f);
-    return (w0 * c0 + w1 * c1 + w2 * c2 + w3 * c3) / (w0 + w1 + w2 + w3);
+    return fsr3Lanczos2Kernel(x * x);
 }
 
 // Sentinel in taaHistTex.a marking first-person hand pixels (never blended into world history).
 const float FSR3_HAND_HISTORY_SENTINEL = -1.5;
 
+bool fsr3ValidHistoryTap(vec4 tap) {
+    return tap.a >= FSR3_HAND_HISTORY_SENTINEL && !any(isnan(tap)) && !any(isinf(tap));
+}
+
 vec4 fsr3ReadHistoryTap(sampler2D tex, ivec2 pos, ivec2 maxPx, ivec2 tileOff, vec4 fallback) {
     vec4 s = texelFetch(tex, clamp(pos, ivec2(0), maxPx) + tileOff, 0);
-    return (s.a < FSR3_HAND_HISTORY_SENTINEL || any(isnan(s)) || any(isinf(s))) ? fallback : s;
+    return fsr3ValidHistoryTap(s) ? s : fallback;
 }
 
 vec4 fsr3LanczosHistoryWeights(float f) {
@@ -200,8 +203,8 @@ vec4 fsr3LanczosHistoryWeights(float f) {
                 fsr3Lanczos2ApproxNoClamp(1.0 - f), fsr3Lanczos2ApproxNoClamp(2.0 - f));
 }
 
-vec4 fsr3FilterHistory4(vec4 c0, vec4 c1, vec4 c2, vec4 c3, vec4 w, float total) {
-    return (w.x * c0 + w.y * c1 + w.z * c2 + w.w * c3) / total;
+vec4 fsr3FilterHistory4(vec4 c0, vec4 c1, vec4 c2, vec4 c3, vec4 w) {
+    return (w.x * c0 + w.y * c1 + w.z * c2 + w.w * c3) / (w.x + w.y + w.z + w.w);
 }
 
 // Official AMD FidelityFX FSR 3.1.4 16-tap 4x4 separable Lanczos2 history reprojection
@@ -214,18 +217,16 @@ vec4 fsr3FetchHistoryBicubic(sampler2D tex, vec2 coord, ivec2 res, ivec2 tileOff
     ivec2 base = ivec2(p);
     ivec2 maxPx = res - 1;
 
-    vec4 t11 = texelFetch(tex, clamp(base + ivec2(0, 0), ivec2(0), maxPx) + tileOff, 0);
-    vec4 t21 = texelFetch(tex, clamp(base + ivec2(1, 0), ivec2(0), maxPx) + tileOff, 0);
-    vec4 t12 = texelFetch(tex, clamp(base + ivec2(0, 1), ivec2(0), maxPx) + tileOff, 0);
-    vec4 t22 = texelFetch(tex, clamp(base + ivec2(1, 1), ivec2(0), maxPx) + tileOff, 0);
+    vec4 t11, t21, t12, t22;
+    fetchBilinearCorners(tex, base, tileOff, res, t11, t21, t12, t22);
 
-    bool ok11 = (t11.a >= FSR3_HAND_HISTORY_SENTINEL) && !any(isnan(t11)) && !any(isinf(t11));
-    bool ok21 = (t21.a >= FSR3_HAND_HISTORY_SENTINEL) && !any(isnan(t21)) && !any(isinf(t21));
-    bool ok12 = (t12.a >= FSR3_HAND_HISTORY_SENTINEL) && !any(isnan(t12)) && !any(isinf(t12));
-    bool ok22 = (t22.a >= FSR3_HAND_HISTORY_SENTINEL) && !any(isnan(t22)) && !any(isinf(t22));
+    bool ok11 = fsr3ValidHistoryTap(t11);
+    bool ok21 = fsr3ValidHistoryTap(t21);
+    bool ok12 = fsr3ValidHistoryTap(t12);
+    bool ok22 = fsr3ValidHistoryTap(t22);
 
     if (!(ok11 && ok21 && ok12 && ok22)) {
-        vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+        vec4 w = bilinearWeights(f);
         w *= vec4(ok11, ok21, ok12, ok22);
         float support = dot(w, vec4(1.0));
         if (support <= 1e-4) {
@@ -237,24 +238,24 @@ vec4 fsr3FetchHistoryBicubic(sampler2D tex, vec2 coord, ivec2 res, ivec2 tileOff
 
     // Reuse the column weights and keep taps explicit to avoid an indexed local array.
     vec4 wx = fsr3LanczosHistoryWeights(f.x);
-    float sx = wx.x + wx.y + wx.z + wx.w;
     vec4 row0 = fsr3FilterHistory4(
         fsr3ReadHistoryTap(tex, base + ivec2(-1, -1), maxPx, tileOff, t11),
         fsr3ReadHistoryTap(tex, base + ivec2( 0, -1), maxPx, tileOff, t11),
         fsr3ReadHistoryTap(tex, base + ivec2( 1, -1), maxPx, tileOff, t21),
-        fsr3ReadHistoryTap(tex, base + ivec2( 2, -1), maxPx, tileOff, t21), wx, sx);
+        fsr3ReadHistoryTap(tex, base + ivec2( 2, -1), maxPx, tileOff, t21), wx);
     vec4 row1 = fsr3FilterHistory4(
         fsr3ReadHistoryTap(tex, base + ivec2(-1, 0), maxPx, tileOff, t11), t11, t21,
-        fsr3ReadHistoryTap(tex, base + ivec2( 2, 0), maxPx, tileOff, t21), wx, sx);
+        fsr3ReadHistoryTap(tex, base + ivec2( 2, 0), maxPx, tileOff, t21), wx);
     vec4 row2 = fsr3FilterHistory4(
         fsr3ReadHistoryTap(tex, base + ivec2(-1, 1), maxPx, tileOff, t12), t12, t22,
-        fsr3ReadHistoryTap(tex, base + ivec2( 2, 1), maxPx, tileOff, t22), wx, sx);
+        fsr3ReadHistoryTap(tex, base + ivec2( 2, 1), maxPx, tileOff, t22), wx);
     vec4 row3 = fsr3FilterHistory4(
         fsr3ReadHistoryTap(tex, base + ivec2(-1, 2), maxPx, tileOff, t12),
         fsr3ReadHistoryTap(tex, base + ivec2( 0, 2), maxPx, tileOff, t12),
         fsr3ReadHistoryTap(tex, base + ivec2( 1, 2), maxPx, tileOff, t22),
-        fsr3ReadHistoryTap(tex, base + ivec2( 2, 2), maxPx, tileOff, t22), wx, sx);
-    vec4 colorXY = fsr3Lanczos2Approx4(row0, row1, row2, row3, f.y);
+        fsr3ReadHistoryTap(tex, base + ivec2( 2, 2), maxPx, tileOff, t22), wx);
+    vec4 wy = fsr3LanczosHistoryWeights(f.y);
+    vec4 colorXY = fsr3FilterHistory4(row0, row1, row2, row3, wy);
 
     vec4 deringingMin = min(min(t11, t21), min(t12, t22));
     vec4 deringingMax = max(max(t11, t21), max(t12, t22));

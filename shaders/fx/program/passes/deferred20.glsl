@@ -1,5 +1,5 @@
 #define STAGE_COMPUTE
-#include "/lib/WaterSurface.glsl"
+#include "/fx/lib/DistantTranslucent.glsl"
 
 // Voxy renders its translucent pass during opaque G-Buffer generation, before
 // deferred lighting and the Hi-Z depth pyramid exist. voxy_translucent.glsl stages
@@ -24,7 +24,7 @@ void main() {
     vec3 view;
     if (!distantViewAt(vxDepthTexTrans, px, view)) return;
     float nativeDepth = texelFetch(depthtex1, px, 0).r;
-    if (nativeDepth < 0.999999 && linearizeDepth(nativeDepth) <= -view.z) return;
+    if (nativeOccludesLayer(nativeDepth, view)) return;
 
     vec3 lodWorldPos = viewToWorld(view);
     uint face = uint(clamp(round(raw1.z * 7.0), 0.0, 7.0));
@@ -41,16 +41,7 @@ void main() {
     vec3 geoNormal = faceforward(lodNormal, eyeRay, lodNormal);
     vec3 N = geoNormal;
     float waveDetail = waterSampleFootprint(view, eyeRay, geoNormal);
-    vec3 lightDir = getShadowLightDir();
-    vec3 direct = getDirectLightColor();
-    #ifdef LUMITHOS_END
-        vec3 vis = vec3(1.0);
-    #else
-        vec3 vis = vec3(smoothstep(0.42, 0.94, lodLight.y));
-    #endif
-    #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
-        vis *= evalCloudShadow(lodWorldPos, lightDir);
-    #endif
+    DistantLayerLight light = distantLayerLight(lodWorldPos, lodLight.y);
     vec3 T, L;
     if (water) {
         bool inside = isEyeInWater == 1;
@@ -59,15 +50,7 @@ void main() {
             L = waterLookingOut(lodWorldPos, view, eyeRay, N, geoNormal, lodLight.y);
             T = vec3(0.0);
         } else {
-            float path = -1.0;
-            float dist = length(view);
-            vec3 bottom;
-            if (nativeDepth < 0.999999) {
-                bottom = screenToView(vec3((vec2(px) + 0.5) * texelSize(), nativeDepth));
-                path = max(length(bottom) - dist, 0.0);
-            } else if (distantViewAt(vxDepthTexOpaque, px, bottom)) {
-                path = max(length(bottom) - dist, 0.0);
-            }
+            float path = distantWaterPath(vxDepthTexOpaque, px, (vec2(px) + 0.5) * texelSize(), nativeDepth, view);
             waterLookingIn(lodWorldPos, eyeRay, path, waterMedium(surfaceColor, lodLight.y), T, L);
             float F = fresnelSchlick(vec3(0.02), saturate(dot(N, -eyeRay))).r;
             vec3 unresolved = vec3(0.0);
@@ -90,24 +73,13 @@ void main() {
             #endif
             composeWaterReflection(T, L, vec3(F), F * incoming, unresolved, rasterBlockLighting(lodLight.x));
             #if !defined(SPECULAR_REFLECTIONS) && defined(LUMITHOS_OVERWORLD)
-                if (dot(geoNormal, lightDir) > 0.0 && dot(N, lightDir) > 0.0)
-                    L += direct * vis * translucentSunGlint(N, -eyeRay, lightDir, vec3(0.02), 0.018, true);
+                addDistantWaterGlint(light, geoNormal, N, eyeRay, L);
             #endif
         }
     } else {
-        float coverage = saturate(raw0.a);
-        T = (1.0 - coverage) * evalGlassTransmittance(surfaceColor, coverage);
-        L = coverage * srgbToLinear(surfaceColor) * (rasterSkyLighting(N, lodLight.y)
-          + rasterBlockLighting(lodLight.x)
-          + INV_PI * max(dot(N, lightDir), 0.0) * direct * vis);
-        if (isEyeInWater == 1) immerseWaterLayer(view, T, L);
+        shadeDistantGlass(view, N, surfaceColor, raw0.a, lodLight, light, T, L);
     }
-    if (isEyeInWater == 0) {
-        vec3 airT, airL;
-        evalAerialPerspective(lodWorldPos, eyeRay, lodLight.y, airT, airL);
-        L = L * airT + airL * (1.0 - T);
-    }
-    vec4 layer = vec4(L, saturate(1.0 - luma(T)));
+    vec4 layer = distantLayerRadiance(lodWorldPos, eyeRay, lodLight.y, L, T);
     if (water) {
         vec4 prev4 = imageLoad(colorimg4, px);
         imageStore(colorimg3, px, layer);

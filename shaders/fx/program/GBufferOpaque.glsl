@@ -1,12 +1,5 @@
 #include "/lib/Resources.glsl"
-
-#if defined(BLOCK_PARALLAX) && defined(STAGE_TERRAIN) && defined(MC_NORMAL_MAP)
-    // Preserve LabPBR specular gradients on cutouts even though POM is solid-only.
-    #define TERRAIN_MATERIAL_GRADIENTS
-    #ifdef TERRAIN_SOLID_PASS
-        #define TERRAIN_PARALLAX
-    #endif
-#endif
+#include "/fx/program/GBufferOpaqueFeatures.glsl"
 
     #include "/fx/lib/MaterialMaps.glsl"
     #ifdef TERRAIN_PARALLAX
@@ -110,10 +103,7 @@
                     shadeNormal = normalize(mix(shadeNormal, wallNormal, wallWeight));
                 }
             #endif
-            // LabPBR 1.3 normals.b encodes micro-surface AO (guard near-zero empty channels).
-            if (normTex.b > 0.01) {
-                matAO = saturate(normTex.b);
-            }
+            matAO = labPBRMaterialAO(normTex);
         #endif
 
         float roughness = 0.92;
@@ -162,6 +152,6 @@
         #else
             const bool gridFace = false;
         #endif
-        gbuf0Out = packGBuffer0(albedoSrgb, roughness, f0, emission, vSkyLight, sss, vIsFoliage > 0.5, matAO, isHand, isEntity);
+        gbuf0Out = packGBuffer0(albedoSrgb, roughness, f0, emission, sss, vIsFoliage > 0.5, matAO, isHand, isEntity);
         gbuf1Out = packGBuffer1(geoNormal, shadeNormal, vec2(vBlockLight, vSkyLight), vVertexAO, gridFace);
     }

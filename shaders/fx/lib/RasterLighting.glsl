@@ -2,23 +2,24 @@
 #define LIB_RASTER_LIGHTING_GLSL
 
 #include "/fx/lib/DistantDepth.glsl"
+#include "/fx/lib/GBufferEncoding.glsl"
 
-uniform sampler2D handSkyIrradianceTex;
+#include "/fx/lib/FrameAtlas.glsl"
 
-vec3 diffuseSkyForNormal(vec3 normal, int row) {
+vec4 handSkyForNormal(vec3 normal, int row) {
     vec3 weight = normal * normal;
     ivec3 face = ivec3(0, 2, 4) + ivec3(lessThan(normal, vec3(0.0)));
-    return weight.x * texelFetch(handSkyIrradianceTex, ivec2(face.x, row), 0).rgb
-         + weight.y * texelFetch(handSkyIrradianceTex, ivec2(face.y, row), 0).rgb
-         + weight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, row), 0).rgb;
+    return weight.x * frameIrradiance(face.x, row)
+         + weight.y * frameIrradiance(face.y, row)
+         + weight.z * frameIrradiance(face.z, row);
+}
+
+vec3 diffuseSkyForNormal(vec3 normal, int row) {
+    return handSkyForNormal(normal, row).rgb;
 }
 
 float skyVisForNormal(vec3 normal) {
-    vec3 weight = normal * normal;
-    ivec3 face = ivec3(0, 2, 4) + ivec3(lessThan(normal, vec3(0.0)));
-    return saturate(weight.x * texelFetch(handSkyIrradianceTex, ivec2(face.x, 0), 0).a
-                  + weight.y * texelFetch(handSkyIrradianceTex, ivec2(face.y, 0), 0).a
-                  + weight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, 0), 0).a);
+    return saturate(handSkyForNormal(normal, 0).a);
 }
 
 // With vanilla smooth lighting off, a whole block face can have one lightmap
@@ -50,10 +51,10 @@ vec2 rasterFaceLightmap(GBufferMat mat, vec3 worldPos, vec3 viewPos, ivec2 res, 
         vec3 samplePos = fastScreenToViewNdc(ndc, depth);
         if (abs(dot(viewNormal, samplePos - viewPos)) > 0.04) continue;
         uvec2 surface = texelFetch(colortex2, q, 0).rg;
-        vec4 neighbour = unpackUnorm4x8(surface.y);
-        if (neighbour.w < 0.5 || dot(unpackNormal16(surface.x & 65535u), mat.geoNormal) < 0.999) continue;
+        if (!gBufferIsGridFace(surface.y) || dot(unpackNormal16(surface.x & 65535u), mat.geoNormal) < 0.999) continue;
+        vec2 neighbour = unpackGBufferLight(surface.y).xy;
         vec2 weight = 1.0 - abs(offset);
-        result += weight.x * weight.y * (neighbour.xy - local);
+        result += weight.x * weight.y * (neighbour - local);
     }
     return saturate(result);
 }
@@ -106,7 +107,7 @@ float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterN
                 vec3 delta = samplePos - viewPos;
                 float distanceToTap = length(delta);
                 if (distanceToTap >= radius || dot(delta, normal) <= 0.02) continue;
-                if (-samplePos.z < 2.5 && (texelFetch(colortex1, q, 0).g & (1u << 24u)) != 0u) continue;
+                if (-samplePos.z < 2.5 && gBufferIsHand(texelFetch(colortex1, q, 0).g)) continue;
                 float falloff = 1.0 - smoothstep(0.25 * radius, radius, distanceToTap);
                 float sampleCos = clamp(dot(viewer, delta) / distanceToTap, -1.0, 1.0);
                 horizonCos = max(horizonCos, mix(openCos, sampleCos, falloff));
@@ -145,7 +146,7 @@ vec3 rasterSkyLighting(vec3 normal, float skyLight) {
         // Open-sky samples cover only the upper hemisphere. Approximate a
         // neutral diffuse ground return for undersides and the lower half of
         // vertical faces. A sealed room still receives no exterior light.
-        vec3 upSky = texelFetch(handSkyIrradianceTex, ivec2(2, 1), 0).rgb;
+        vec3 upSky = frameIrradiance(2, 1).rgb;
         sky += upSky * (0.18 * 0.5 * (1.0 - normal.y));
         sky *= smoothstep(0.0, 1.0, skyLight);
     #endif
@@ -153,9 +154,9 @@ vec3 rasterSkyLighting(vec3 normal, float skyLight) {
 }
 
 vec3 rasterBlockLighting(float blockLight) {
-    // Vanilla stores intensity, not emitter colour. Preserve zero in darkness.
-    float falloff = exp2(13.5 * (blockLight - 1.0)) - exp2(-13.5);
-    return vec3(1.0, 0.62, 0.32) * (0.041 * falloff);
+    // The lightmap already includes propagation loss and occlusion. Map its
+    // levels to linear radiance with a warm white point and an exact black at 0.
+    return vec3(1.0, 0.76, 0.52) * (0.041 * blockLight);
 }
 
 #endif

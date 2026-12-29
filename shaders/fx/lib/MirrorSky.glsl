@@ -1,8 +1,11 @@
 #ifndef LIB_MIRROR_SKY_GLSL
 #define LIB_MIRROR_SKY_GLSL
 
+#include "/fx/lib/Bilinear.glsl"
 #include "/fx/lib/Atmosphere.glsl"
-#include "/fx/lib/ScreenReflectionTrace.glsl"
+#ifndef STAGE_OPAQUE_SPECULAR
+    #include "/fx/lib/ScreenReflectionTrace.glsl"
+#endif
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 #include "/fx/lib/ScreenCloudTiles.glsl"
 #endif
@@ -12,22 +15,18 @@
 // resident, falling back seamlessly to the 128x64 cloud dome elsewhere.
 vec3 evalMirrorSkyEx(vec3 dir, bool useMirrorCache, bool includeDisc) {
     vec3 d = normalize(dir);
-    vec3 sky = evalSkyAtmosphere(d, includeDisc);
+    vec3 airlight;
+    vec3 sky = evalSkyAtmosphere(d, includeDisc, airlight);
     #if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
-        bool fullSphere = cloudDomeIncludesLowerHemisphere();
-        if (fullSphere || d.y > -0.02) {
-            vec2 uv = cloudDomeDirToUV(d, fullSphere);
-            vec4 cl;
+        vec2 uv;
+        if (cloudDomeUV(d, uv)) {
+            vec4 cloud;
             #if CLOUD_MODE == 1 && DEBUG_VIEW == 0
-                if (useMirrorCache) cl = cloudAtlasResolve(uv, d);
+                if (useMirrorCache) cloud = cloudAtlasResolve(uv, d, airlight);
                 else
             #endif
-            {
-                const vec2 cRes = vec2(CLOUD_SKY_RES);
-                vec2 cuv = (clamp(uv, vec2(0.0), vec2(1.0)) * (cRes - 1.0) + 0.5) / cRes;
-                cl = textureLod(colortex10, cuv, 0.0);
-            }
-            sky = max(sky * saturate(cl.a) + max(cl.rgb, vec3(0.0)), vec3(0.0));
+                cloud = sampleCloudDome(uv);
+            sky = compositeCloudDome(sky, cloud);
         }
     #endif
     return sky;
@@ -43,7 +42,8 @@ vec3 lookupReflectionSky(vec3 dir, bool useMirrorCache, bool reuseScreen) {
     #endif
     vec3 screenSky = vec3(0.0);
     float coverage = 0.0;
-    #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
+    // D2 runs before the sky render. Its rays can only see the sky model.
+    #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && !defined(STAGE_OPAQUE_SPECULAR)
         if (reuseScreen && useMirrorCache) {
             // Sky is at infinity. Project its direction, not the last march
             // sample. Reuse the current sky/cloud render only on unobstructed taps.
@@ -55,14 +55,15 @@ vec3 lookupReflectionSky(vec3 dir, bool useMirrorCache, bool reuseScreen) {
                 ivec2 p = ivec2(floor(pos));
                 if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p + 1, ivec2(res)))) {
                     vec2 edge = min(pos, res - 1.0 - pos);
-                    float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
+                    float edgeFade = smoothstep(0.0, 4.0, minOf(edge));
                     vec2 f = fract(pos);
                     for (int i = 0; i < 4; ++i) {
-                        ivec2 corner = ivec2(i & 1, i >> 1);
+                        ivec2 corner = bilinearCorner(i);
                         ivec2 q = p + corner;
                         if (texelFetch(prevGuideTex, q + prevGuideOffset(frameCounter), 0).w != 0.0) continue;
-                        vec2 w = mix(1.0 - f, f, vec2(corner));
-                        float weight = edgeFade * w.x * w.y;
+                        vec2 axis = bilinearAxisWeights(f, corner);
+                        // Keep the original rounding at the coverage threshold below.
+                        float weight = edgeFade * axis.x * axis.y;
                         screenSky += weight * texelFetch(colortex5, q, 0).rgb;
                         coverage += weight;
                     }
@@ -91,7 +92,7 @@ float ambientReflectionWeight(float skyLight) {
 vec3 ambientReflectionSky(vec3 normal, float skyLight) {
     float weight = ambientReflectionWeight(skyLight);
     if (weight <= 0.0) return vec3(0.0);
-    return weight * evalSky(normal, false);
+    return weight * diffuseSky(normal);
 }
 
 #endif

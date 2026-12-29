@@ -1,40 +1,10 @@
-#ifdef VOXEL_EMITTER_LIST
-const uint EMISSIVE_VOXEL_FLAG = 0x10000000u;
-#endif
-
 void writeTintAndSky(uint slot, vec3 avgColor, float avgSky, bool isTinted, uint emissive4) {
     uint packedTint = packTintAndSky(isTinted ? avgColor : vec3(1.0), avgSky);
-    if (isTinted && emissive4 == 0u) {
-        #ifdef VOXEL_EMITTER_LIST
-        // A concurrent face may already have claimed the light slot. Preserve
-        // its flag rather than losing it to a plain tint store.
-        uint previous = surfacePool.surfaces[slot].tintAndSky;
-        uint observed;
-        do {
-            uint desired = (previous & EMISSIVE_VOXEL_FLAG) | packedTint;
-            observed = atomicCompSwap(surfacePool.surfaces[slot].tintAndSky, previous, desired);
-            if (observed == previous) break;
-            previous = observed;
-        } while (true);
-        #else
-        surfacePool.surfaces[slot].tintAndSky = packedTint;
-        #endif
-    } else {
-        atomicMax(surfacePool.surfaces[slot].tintAndSky, packedTint);
-    }
+    // Give the tinted base precedence over untinted overlays. Within a
+    // class reduce sky and tint in one operation, independent of face order.
+    if (isTinted && emissive4 == 0u) packedTint |= 1u << 28u;
+    atomicMax(surfacePool.surfaces[slot].tintAndSky, packedTint);
 }
-
-#ifdef VOXEL_EMITTER_LIST
-void registerEmissiveVoxel(uint slot, ivec3 vCoord) {
-    // Bit 28 of tintAndSky deduplicates 1 LightList entry per emitting voxel (100% race-free!).
-    if ((atomicOr(surfacePool.surfaces[slot].tintAndSky, EMISSIVE_VOXEL_FLAG) & EMISSIVE_VOXEL_FLAG) == 0u) {
-        uint lIdx = atomicAdd(lightList.lightCount, 1u);
-        if (lIdx < MAX_SCENE_LIGHTS) {
-            lightList.lights[lIdx].posAndPower = vec4(vec3(vCoord) + 0.5, 0.0);
-        }
-    }
-}
-#endif
 
 bool triangleOverlapsVoxelGrid(vec3 p0, vec3 p1, vec3 p2, out vec3 lo, out vec3 hi) {
     lo = min(p0, min(p1, p2));
@@ -138,7 +108,7 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
             #ifndef SHADOW_ENTITY_PROGRAM
                 emits = emits || cubeAtlasMayEmit(desc, ivec2(atlasRes));
             #endif
-            if (emits) registerEmissiveVoxel(slot, vCoord);
+            if (emits) registerEmissiveVoxel(slot);
             #endif
             return;
         }
@@ -191,6 +161,44 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 if (maxOf(abs(local0)) > 1.99) continue;
 
                 uint slot = voxelLinearIndex(c);
+                bool mergeQuad = false;
+                vec3 storedEdge = e1;
+                #ifdef LUMI_TERRAIN_QUADS
+                    // Merge only when both owners passed the original per-cell registration tests.
+                    uint lane = gl_SubgroupInvocationID;
+                    uint other = lane ^ 2u;
+                    uvec4 live = subgroupBallot(true);
+                    bool paired = subgroupBallotBitExtract(live, other);
+                    uint src = paired ? other : lane;
+                    vec3 fourth = subgroupShuffle(vp1, src);
+                    vec2 uv3 = subgroupShuffle(vTexCoord[1], src);
+                    uint tint = packTintAndSky(avgColor, avgSky) | (uint(isTinted) << 31u);
+                    uint peerTint = subgroupShuffle(tint, src);
+                    // Each end of a parallel pair is computed separately. At a
+                    // rounding boundary even sub-texel closure can give the
+                    // two halves different SNORM edges. Test closure before
+                    // rounding and store their common least-squares edge.
+                    vec3 side2 = e2 - e1;
+                    vec3 closure = (vp0 - fourth) + side2;
+                    uint peerEmissive4 = subgroupShuffle(emissive4, src);
+                    float edgeLen2 = dot(e1, e1) * dot(side2, side2);
+                    bool ortho = edgeLen2 > 0.0 && dot(e1, side2) * dot(e1, side2) <= 1e-4 * edgeLen2;
+                    bool sameShape = ortho && all(lessThan(abs(closure), vec3(1.0 / 16383.5)));
+                    ivec2 uvA = quadAtlasCoord(vTexCoord[0]);
+                    ivec2 uvB = quadAtlasCoord(vTexCoord[1]);
+                    ivec2 uvC = quadAtlasCoord(vTexCoord[2]);
+                    ivec2 uvD = quadAtlasCoord(uv3);
+                    bool affine = all(lessThanEqual(abs(uvA + uvC - (uvB + uvD)), ivec2(1)));
+                    uint otherSlot = subgroupShuffle(slot, src);
+                    bool eligible = paired && slot == otherSlot && !isWater && !isTranslucent
+                                 && emissive4 == peerEmissive4
+                                 && sameShape && affine && tint == peerTint;
+                    uint ok = subgroupShuffle(uint(eligible), src);
+                    mergeQuad = eligible && ok != 0u;
+                    if (mergeQuad && (lane & 2u) != 0u) continue;
+                    if (mergeQuad) storedEdge += 0.5 * closure;
+                #endif
+
                 #ifdef CAPTURE_ENTITY_TRIANGLES
                     if (isEntity) {
                         if (!registerEntityTriangle(c, slot, local0, e1, e2, entityUV, avgColor, entitySky, texturePatch, entityPose, entityCutout)) return;
@@ -213,7 +221,11 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 if (!isWater) {
                     writeTintAndSky(slot, avgColor, avgSky, isTinted, emissive4);
                     #ifdef VOXEL_EMITTER_LIST
-                    if (emissive4 > 0u) registerEmissiveVoxel(slot, c);
+                    bool emits = emissive4 > 0u;
+                    #ifndef SHADOW_ENTITY_PROGRAM
+                        emits = emits || triAtlasMacroMayEmit(vTexCoord[0], vTexCoord[1], vTexCoord[2], ivec2(textureSize(gtexture, 0)));
+                    #endif
+                    if (emits) registerEmissiveVoxel(slot);
                     #endif
                 }
 
@@ -221,11 +233,13 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 if (pIdx >= terrainPrimitiveCapacity()) return;
 
                 uint prevHead = atomicExchange(surfacePool.surfaces[slot].primHead, pIdx);
-                writeScenePrimitive(pIdx, packScenePrim(
-                    local0, e1, e2,
+                ScenePrim record = packScenePrim(
+                    local0, storedEdge, e2,
                     vTexCoord[0], vTexCoord[1], vTexCoord[2],
                     avgColor, emissive4, isTranslucent, isWater, prevHead
-                ));
+                );
+                if (mergeQuad) record.traversal.x |= quadAnchorBits(local0, e2, vp2 - vec3(c));
+                writeScenePrimitive(pIdx, record);
             }
         }
     }

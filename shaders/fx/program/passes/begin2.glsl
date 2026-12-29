@@ -52,16 +52,12 @@ void main() {
         for (int i = 0; i < STEPS; ++i) {
             float t = (float(i) + 0.5) * dt;
             vec3 p = pos + rayDir * t;
-            float ri = length(p);
-            vec3 up = p / max(ri, 1e-4);
-
-            vec3 sR, sM, ext;
-            atmoSampleMedium(ri - ATMO_BOTTOM_R, rainStrength, sR, sM, ext);
-            vec3 sTotal = sR + sM;
-
-            vec3 sampleTrans = exp(-ext * dt);
-            vec3 invExt = 1.0 / max(ext, vec3(1e-7));
-            vec3 integ = (1.0 - sampleTrans) * invExt;
+            float ri;
+            vec3 up;
+            AtmoSegment segment = atmoRaySegment(p, dt, ri, up);
+            vec3 sTotal = segment.rayleigh + segment.mie;
+            vec3 invExt = 1.0 / max(segment.extinction, vec3(1e-7));
+            vec3 integ = (1.0 - segment.transmittance) * invExt;
 
             float sMu = dot(up, sunDir);
             if (!atmoHitsGround(ri, sMu)) {
@@ -70,7 +66,7 @@ void main() {
             }
             // f_ms integrates (sTotal * p_iso) over 4*PI solid angle -> 4*PI * p_iso = 1.0!
             fms += throughput * sTotal * integ;
-            throughput *= sampleTrans;
+            throughput *= segment.transmittance;
         }
 
         // Account for sunlight bouncing off the planetary surface back into the atmosphere.

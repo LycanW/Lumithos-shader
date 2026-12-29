@@ -1,5 +1,6 @@
 // Voxy opaque LOD fragment patch: writes native packed G-Buffer (colortex1, colortex2).
-// Appended to Voxy's #version 460 core quads.frag; keep self-contained without Resources.glsl.
+// Appended to Voxy's #version 460 core quads.frag.
+#include "/fx/lib/GBufferEncoding.glsl"
 layout(location = 0) out uvec2 materialOut;
 layout(location = 1) out uvec2 surfaceOut;
 
@@ -17,20 +18,9 @@ uint voxyPackNormal16(vec3 n) {
     return q.x | (q.y << 8u);
 }
 
-uvec2 voxyPackGBuffer0(vec3 albedoSrgb, float roughness, float f0, float emission, float skyLight, bool isFoliage) {
-    uint w0 = packUnorm4x8(vec4(clamp(albedoSrgb, 0.0, 1.0), clamp(skyLight, 0.0, 1.0)));
-    uint r8 = uint(round(clamp(roughness, 0.0, 1.0) * 255.0));
-    uint f8 = uint(round(clamp(f0, 0.0, 1.0) * 255.0));
-    uint e7 = uint(round(clamp(emission, 0.0, 1.0) * 127.0));
-    uint s3 = isFoliage ? 4u : 0u;
-    uint a4 = 15u;
-    uint w1 = r8 | (f8 << 8u) | (e7 << 16u) | ((s3 & 7u) << 25u) | (a4 << 28u);
-    return uvec2(w0, w1);
-}
-
 uvec2 voxyPackGBuffer1(vec3 normal, vec2 lightmap) {
     uint n16 = voxyPackNormal16(normal);
-    return uvec2(n16 | (n16 << 16u), packUnorm4x8(vec4(clamp(lightmap, 0.0, 1.0), 1.0, 0.0)));
+    return uvec2(n16 | (n16 << 16u), packGBufferLight(lightmap, 1.0, false));
 }
 
 void voxy_emitFragment(VoxyFragmentParameters parameters) {
@@ -48,6 +38,6 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
         float peak = max(lin.r, max(lin.g, lin.b));
         emission = pow(clamp((peak - 0.15) * (1.0 / 0.85), 0.0, 1.0), 1.5);
     }
-    materialOut = voxyPackGBuffer0(albedo, 1.0, 0.04, emission, lm.y, leaves);
+    materialOut = packGBuffer0(albedo, 1.0, 0.04, emission, 0.0, leaves, 1.0, false, false);
     surfaceOut = voxyPackGBuffer1(normal, lm);
 }

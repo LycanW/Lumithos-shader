@@ -3,6 +3,16 @@
 
 #include "/fx/lib/Clouds.glsl"
 
+vec3 shadowRawClip(vec3 worldPos) {
+    vec3 view = (shadowModelView * vec4(worldPos, 1.0)).xyz;
+    return (shadowProjection * vec4(view, 1.0)).xyz;
+}
+
+float shadowTexelWorld(float factor, float bias) {
+    float baseTexel = (2.0 * shadowDistance) / float(shadowMapResolution);
+    return baseTexel * (factor * factor / bias);
+}
+
 // Single-transform shadow-screen helper: computes undistorted clip once to derive exact
 // local distorted texel size, sin(theta)-exact normal offset (clears single-texel staircase
 // quantization at every grazing angle with minimal corner bias), and the exact 2D analytical
@@ -11,13 +21,11 @@ vec3 worldToShadowScreenBiased(vec3 worldPos, vec3 normal, vec3 pullbackDir, flo
                                float normalTexelMul, float minOff, float maxOff,
                                out float outTexelWorld, out vec2 outDepthGrad) {
     mat3 smRot = mat3(shadowModelView);
-    vec3 svPos = (shadowModelView * vec4(worldPos, 1.0)).xyz;
-    vec3 rawClip = (shadowProjection * vec4(svPos, 1.0)).xyz;
+    vec3 rawClip = shadowRawClip(worldPos);
     float rRaw = length(rawClip.xy);
     float b = shadowDistortBias();
     float factor = shadowDistortFactor(rawClip.xy);
-    float baseTexel = (2.0 * shadowDistance) / float(shadowMapResolution);
-    outTexelWorld = baseTexel * (factor * factor / b);
+    outTexelWorld = shadowTexelWorld(factor, b);
 
     // Exact minimal normal offset to clear 1 distorted shadow texel: sqrt(2)/2 * texelWorld * sin(theta).
     float sinTheta = sqrt(max(1.0 - NdotL * NdotL, 0.0));
@@ -45,6 +53,25 @@ vec3 worldToShadowScreenBiased(vec3 worldPos, vec3 normal, vec3 pullbackDir, flo
 float shadowScreenZPerBlock() {
     // clipPos.z *= 0.5 and sp.z = clipPos.z * 0.5 + 0.5 => 0.25 * |shadowProjection[2][2]|
     return 0.25 * abs(shadowProjection[2][2]);
+}
+
+float shadowMapCoverage(vec3 sp, float distFade) {
+    if (any(lessThan(sp, vec3(0.0))) || any(greaterThan(sp, vec3(1.0)))) return 0.0;
+    float edgeDist = max(abs(sp.x - 0.5), abs(sp.y - 0.5));
+    return min(distFade, smoothstep(0.50, 0.44, edgeDist));
+}
+
+float shadowTapBias() {
+    return max(0.015 * shadowScreenZPerBlock(), 2e-5);
+}
+
+// textureGather returns the two rows in wz and xy order.
+float shadowGatherBilinear(vec4 taps, vec2 f) {
+    return mix(mix(taps.w, taps.z, f.x), mix(taps.x, taps.y, f.x), f.y);
+}
+
+vec3 shadowTransmission(float opaque, float coverage, vec3 tint) {
+    return mix(vec3(opaque), tint * opaque, saturate(coverage / max(opaque, 1e-4)));
 }
 
 // Evaluate single shadow tap with opaque (shadowtex1) + colored translucent (shadowtex0 + shadowcolor0).
@@ -85,7 +112,7 @@ vec3 evalShadowTapBilinear(vec2 uv, float zRef, vec2 depthGrad, float invRes, fl
 
     vec4 dOpaque4 = textureGather(shadowtex1, gatherUV, 0);
     vec4 litOp4 = step(z4, dOpaque4); // 1.0 when zRef <= dOpaque (unoccluded)
-    float visOpaque = mix(mix(litOp4.w, litOp4.z, f.x), mix(litOp4.x, litOp4.y, f.x), f.y);
+    float visOpaque = shadowGatherBilinear(litOp4, f);
     if (visOpaque <= 1e-4) return vec3(0.0);
 
     vec4 dAll4 = textureGather(shadowtex0, gatherUV, 0);
@@ -95,7 +122,7 @@ vec3 evalShadowTapBilinear(vec2 uv, float zRef, vec2 depthGrad, float invRes, fl
     }
 
     vec4 hitTrans4 = step(dAll4, z4) * litOp4;
-    float transCov = mix(mix(hitTrans4.w, hitTrans4.z, f.x), mix(hitTrans4.x, hitTrans4.y, f.x), f.y);
+    float transCov = shadowGatherBilinear(hitTrans4, f);
     if (transCov <= 1e-4) return vec3(visOpaque);
 
     vec4 sc = textureLod(shadowcolor0, uv, 0.0);
@@ -107,7 +134,7 @@ vec3 evalShadowTapBilinear(vec2 uv, float zRef, vec2 depthGrad, float invRes, fl
     } else {
         tint = evalGlassTransmittance(sc.rgb, sc.a);
     }
-    return mix(vec3(visOpaque), tint * visOpaque, saturate(transCov / max(visOpaque, 1e-4)));
+    return shadowTransmission(visOpaque, transCov, tint);
 }
 
 // Direct-light visibility at a hit used by diffuse bounces, reflections and the radiance cache.
@@ -121,7 +148,7 @@ vec3 sampleShadowFastRay(vec3 worldPos, vec3 normal, vec3 inRayDir) {
     vec3 sp = worldToShadowScreenBiased(worldPos, normal, -inRayDir, NdotL, 1.25, 0.012, 0.22, texelWorld, depthGrad);
     vec3 vis = vec3(1.0);
     if (all(greaterThanEqual(sp, vec3(0.0))) && all(lessThanEqual(sp, vec3(1.0)))) {
-        float bias = max(0.015 * shadowScreenZPerBlock(), 2.0e-5);
+        float bias = shadowTapBias();
         vis = evalShadowTapColored(sp.xy, sp.z - bias);
     }
 
@@ -152,18 +179,14 @@ vec3 sampleShadowPCSS(vec3 worldPos, vec3 normal, float blueNoise01, out float o
     if (distFade <= 1e-4) return vec3(1.0);
 
     vec3 eyeToSurf = worldPos - gbufferModelViewInverse[3].xyz;
-    float dist = length(eyeToSurf);
-    vec3 toCam = -eyeToSurf / max(dist, 1e-4);
+    float dist;
+    vec3 toCam = surfaceToEye(eyeToSurf, dist);
     float texelWorld;
     vec2 depthGrad;
     // Tight max normal offset near player (zero corner leaks), smoothly relaxed for far mountains (zero distant acne).
     float maxNormalOff = mix(0.18, 0.65, smoothstep(48.0, 220.0, worldDist));
     vec3 sp = worldToShadowScreenBiased(worldPos, normal, toCam, NdotL, 1.35, 0.012, maxNormalOff, texelWorld, depthGrad);
-    if (any(lessThan(sp, vec3(0.0))) || any(greaterThan(sp, vec3(1.0)))) return vec3(1.0);
-
-    float edgeDist = max(abs(sp.x - 0.5), abs(sp.y - 0.5));
-    float uvFade = smoothstep(0.50, 0.44, edgeDist);
-    outShadowCoverage = min(distFade, uvFade);
+    outShadowCoverage = shadowMapCoverage(sp, distFade);
     if (outShadowCoverage <= 1e-4) return vec3(1.0);
 
     float zPerBlock = shadowScreenZPerBlock();
@@ -267,28 +290,19 @@ vec3 evalShadowSSS(vec3 worldPos, vec3 geoNormal, vec3 lightDir, bool isFoliage,
     float distFade = smoothstep(shadowDistance, shadowDistance * 0.78, worldDist);
     if (distFade <= 1e-4) return vec3(0.0);
 
-    vec3 svRaw = (shadowModelView * vec4(worldPos, 1.0)).xyz;
-    vec3 rawClip = (shadowProjection * vec4(svRaw, 1.0)).xyz;
-    float b = shadowDistortBias();
-    float factor = shadowDistortFactor(rawClip.xy);
-    float baseTexel = (2.0 * shadowDistance) / float(shadowMapResolution);
-    float texelWorld = baseTexel * (factor * factor / b);
+    vec3 rawClip = shadowRawClip(worldPos);
+    float texelWorld = shadowTexelWorld(shadowDistortFactor(rawClip.xy), shadowDistortBias());
 
     // Solid SSS stays strictly inside the block (-geoNormal) so grazing taps never spill into
     // open air behind the wall; thin foliage uses a tiny forward offset along lightDir.
     vec3 samplePos = isFoliage
         ? (worldPos + lightDir * 0.04)
         : (worldPos - geoNormal * clamp(1.6 * texelWorld, 0.05, 0.22));
-    vec3 svPos = (shadowModelView * vec4(samplePos, 1.0)).xyz;
-    vec3 sp = (shadowProjection * vec4(svPos, 1.0)).xyz;
+    vec3 sp = shadowRawClip(samplePos);
     sp.xy = distortShadowXY(sp.xy);
     sp.z *= 0.5;
     sp = sp * 0.5 + 0.5;
-    if (any(lessThan(sp, vec3(0.0))) || any(greaterThan(sp, vec3(1.0)))) return vec3(0.0);
-
-    float edgeDist = max(abs(sp.x - 0.5), abs(sp.y - 0.5));
-    float uvFade = smoothstep(0.50, 0.44, edgeDist);
-    float cov = min(distFade, uvFade);
+    float cov = shadowMapCoverage(sp, distFade);
     if (cov <= 1e-4) return vec3(0.0);
 
     float zPerBlock = shadowScreenZPerBlock();
@@ -302,7 +316,7 @@ vec3 evalShadowSSS(vec3 worldPos, vec3 geoNormal, vec3 lightDir, bool isFoliage,
     const float GOLDEN_ANGLE = 2.39996323;
 
     float transSum = 0.0;
-    for (int i = min(frameCounter, 0); i < 4; ++i) {
+    for (int i = 0; i < 4; ++i) {
         float r = sqrt((float(i) + 0.5) * 0.25) * radiusUV;
         float a = float(i) * GOLDEN_ANGLE + angle;
         vec2 uv = sp.xy + vec2(cos(a), sin(a)) * r;

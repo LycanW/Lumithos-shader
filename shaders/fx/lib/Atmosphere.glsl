@@ -66,46 +66,58 @@ float atmoSkyMu(float r, float mu) {
     return mix(abs(mu), mu, smoothstep(1.0, 12.0, r - ATMO_BOTTOM_R));
 }
 
+float atmoImpact(float r, float mu) {
+    return r * sqrt(max((1.0 - mu) * (1.0 + mu), 0.0));
+}
+
+float atmoHalfChord(float radius, float impact) {
+    return sqrt((radius - impact) * (radius + impact));
+}
+
+float atmoHorizonCos(float r) {
+    return -sqrt(max((r - ATMO_BOTTOM_R) * (r + ATMO_BOTTOM_R), 0.0)) / r;
+}
+
 // Distances in km along the forward ray, clipped to air before solid ground.
 // Computing the impact parameter avoids cancellation for distant observers.
 vec2 atmoAirInterval(float r, float mu) {
-    float impact = r * sqrt(max((1.0 - mu) * (1.0 + mu), 0.0));
+    float impact = atmoImpact(r, mu);
     if (impact >= ATMO_TOP_R) return vec2(0.0);
     float mid = -r * mu;
-    float halfChord = sqrt((ATMO_TOP_R - impact) * (ATMO_TOP_R + impact));
+    float halfChord = atmoHalfChord(ATMO_TOP_R, impact);
     float entry = max(0.0, mid - halfChord);
     float exitDist = mid + halfChord;
     if (mu < 0.0 && impact < ATMO_BOTTOM_R)
-        exitDist = mid - sqrt((ATMO_BOTTOM_R - impact) * (ATMO_BOTTOM_R + impact));
+        exitDist = mid - atmoHalfChord(ATMO_BOTTOM_R, impact);
     return vec2(entry, max(entry, exitDist));
 }
 
-// Ray-sphere intersection from origin at radius r along direction with zenith cosine mu = dot(up, dir).
-// Returns distance to nearest positive intersection, or -1.0 if missed.
-float atmoRaySphereDist(float r, float mu, float sphereR) {
-    float disc = r * r * (mu * mu - 1.0) + sphereR * sphereR;
+float atmoSphereDiscriminant(float r, float mu, float sphereR) {
+    return r * r * (mu * mu - 1.0) + sphereR * sphereR;
+}
+
+// Nearest forward intersection, including a ray starting on the surface.
+float atmoFirstSphereHit(float mid, float disc) {
     if (disc < 0.0) return -1.0;
     float s = sqrt(max(disc, 0.0));
-    float t0 = -r * mu - s;
-    float t1 = -r * mu + s;
+    float t0 = mid - s;
+    float t1 = mid + s;
     if (t0 >= 0.0) return t0;
     return (t1 >= 0.0) ? t1 : -1.0;
+}
+
+float atmoRaySphereDist(float r, float mu, float sphereR) {
+    return atmoFirstSphereHit(-r * mu, atmoSphereDiscriminant(r, mu, sphereR));
 }
 
 float atmoRaySphereDist3D(vec3 pos, vec3 dir, float sphereR) {
     float b = dot(pos, dir);
     float c = dot(pos, pos) - sphereR * sphereR;
-    float disc = b * b - c;
-    if (disc < 0.0) return -1.0;
-    float s = sqrt(max(disc, 0.0));
-    float t0 = -b - s;
-    float t1 = -b + s;
-    if (t0 >= 0.0) return t0;
-    return (t1 >= 0.0) ? t1 : -1.0;
+    return atmoFirstSphereHit(-b, b * b - c);
 }
 
 bool atmoHitsGround(float r, float mu) {
-    return (mu < 0.0) && ((r * r * (mu * mu - 1.0) + ATMO_BOTTOM_R * ATMO_BOTTOM_R) >= 0.0);
+    return (mu < 0.0) && (atmoSphereDiscriminant(r, mu, ATMO_BOTTOM_R) >= 0.0);
 }
 
 // Evaluate local scattering & extinction coefficients (km^-1) at altitude altKm above ATMO_BOTTOM_R.
@@ -125,13 +137,42 @@ void atmoSampleMedium(float altKm, float rain,
     extinction = scatterR + (mieScatBase + mieAbsBase) * dM + ATMO_OZONE_ABSORB * dO;
 }
 
+// A homogeneous segment, independent of how the integrator chooses its endpoints.
+struct AtmoSegment {
+    vec3 rayleigh;
+    vec3 mie;
+    vec3 extinction;
+    vec3 transmittance;
+};
+
+AtmoSegment atmoSegment(float altitude, float lengthKm) {
+    AtmoSegment segment;
+    atmoSampleMedium(altitude, rainStrength, segment.rayleigh, segment.mie, segment.extinction);
+    segment.transmittance = exp(-segment.extinction * lengthKm);
+    return segment;
+}
+
+AtmoSegment atmoRaySegment(vec3 p, float lengthKm, out float radius, out vec3 up) {
+    radius = length(p);
+    up = p / max(radius, 1e-4);
+    return atmoSegment(radius - ATMO_BOTTOM_R, lengthKm);
+}
+
+vec3 atmoSegmentIntegral(AtmoSegment segment) {
+    return (1.0 - segment.transmittance) / max(segment.extinction, vec3(1e-7));
+}
+
 float atmoRayleighPhase(float cosTheta) {
     return (3.0 / (16.0 * PI)) * (1.0 + cosTheta * cosTheta);
 }
 
+float phaseAngularTerm(float cosTheta, float g) {
+    return max(1.0 + g * g - 2.0 * g * cosTheta, 1e-4);
+}
+
 float atmoHGPhase(float cosTheta, float g) {
     float g2 = g * g;
-    float denom = max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4);
+    float denom = phaseAngularTerm(cosTheta, g);
     return (1.0 - g2) / (4.0 * PI * denom * sqrt(denom));
 }
 
@@ -141,11 +182,18 @@ float atmoMiePhase(float cosTheta, float rain) {
     return 0.86 * atmoHGPhase(cosTheta, gFwd) + 0.14 * atmoHGPhase(cosTheta, -0.32);
 }
 
+vec2 atmoLightPhase(vec3 ray, vec3 lightDir) {
+    float cosine = dot(ray, lightDir);
+    return vec2(atmoRayleighPhase(cosine), atmoMiePhase(cosine, rainStrength));
+}
+
 // ---- Exact Hillaire 2020 Horizon-Focused Transmittance LUT Mapping ----
+const float ATMO_TRANS_HORIZON = sqrt(max(ATMO_TOP_R * ATMO_TOP_R - ATMO_BOTTOM_R * ATMO_BOTTOM_R, 1e-4));
+
 vec2 atmoTransParamsToUV(float r, float mu) {
-    float H = sqrt(max(ATMO_TOP_R * ATMO_TOP_R - ATMO_BOTTOM_R * ATMO_BOTTOM_R, 1e-4));
+    float H = ATMO_TRANS_HORIZON;
     float rho = sqrt(max(r * r - ATMO_BOTTOM_R * ATMO_BOTTOM_R, 0.0));
-    float disc = r * r * (mu * mu - 1.0) + ATMO_TOP_R * ATMO_TOP_R;
+    float disc = atmoSphereDiscriminant(r, mu, ATMO_TOP_R);
     float d = max(0.0, -r * mu + sqrt(max(disc, 0.0)));
     float dMin = ATMO_TOP_R - r;
     float dMax = rho + H;
@@ -155,7 +203,7 @@ vec2 atmoTransParamsToUV(float r, float mu) {
 }
 
 void atmoTransUVToParams(vec2 uv, out float r, out float mu) {
-    float H = sqrt(max(ATMO_TOP_R * ATMO_TOP_R - ATMO_BOTTOM_R * ATMO_BOTTOM_R, 1e-4));
+    float H = ATMO_TRANS_HORIZON;
     float rho = H * uv.y;
     r = sqrt(rho * rho + ATMO_BOTTOM_R * ATMO_BOTTOM_R);
     float dMin = ATMO_TOP_R - r;
@@ -174,10 +222,10 @@ vec2 atmoClampTexelUV(vec2 uv, ivec2 res) {
 vec3 sampleAtmoTransmittance(float r, float mu) {
     if (r >= ATMO_TOP_R) {
         if (mu >= 0.0) return vec3(1.0);
-        float impact = r * sqrt(max((1.0 - mu) * (1.0 + mu), 0.0));
+        float impact = atmoImpact(r, mu);
         if (impact >= ATMO_TOP_R) return vec3(1.0);
         if (impact < ATMO_BOTTOM_R) return vec3(0.0);
-        mu = -sqrt((ATMO_TOP_R - impact) * (ATMO_TOP_R + impact)) / ATMO_TOP_R;
+        mu = -atmoHalfChord(ATMO_TOP_R, impact) / ATMO_TOP_R;
         r = ATMO_TOP_R;
     }
     vec2 uv = atmoClampTexelUV(atmoTransParamsToUV(r, mu), ATMO_TRANS_RES);
@@ -194,16 +242,43 @@ vec3 sampleAtmoMultiScatter(float r, float sunMu) {
 }
 #endif
 
+#if !defined(STAGE_ATMO_TRANS_WRITE) && !defined(STAGE_ATMO_MULTI_WRITE)
+// Direct visibility varies by caller. Multiple scattering always uses the unclamped light direction.
+vec3 atmoLightScatter(AtmoSegment segment, vec2 phase, float radius, float mu,
+                      float directMu, float visibility) {
+    vec3 singleScatter = vec3(0.0);
+    if (visibility > 1e-4) {
+        vec3 direct = segment.rayleigh * phase.x + segment.mie * phase.y;
+        singleScatter = direct * sampleAtmoTransmittance(radius, directMu) * visibility;
+    }
+    vec3 total = segment.rayleigh + segment.mie;
+    return singleScatter + total * sampleAtmoMultiScatter(radius, mu);
+}
+#endif
+
+float skyPixelAngle() {
+    return max(2.0 / (abs(gbufferProjection[0][0]) * screenSize().x),
+               2.0 / (abs(gbufferProjection[1][1]) * screenSize().y));
+}
+
+// Use the same azimuth at the zenith for both directions of the LUT mapping.
+vec2 atmoSunHorizontal(vec3 sunDir) {
+    float len = length(sunDir.xz);
+    return len > 1e-4 ? sunDir.xz / len : vec2(1.0, 0.0);
+}
+
+float skyElevationUV(float y, bool fullSphere) {
+    float elev = asin(clamp(y, -1.0, 1.0));
+    float v = sqrt(abs(elev) * (2.0 / PI));
+    return fullSphere ? 0.5 + 0.5 * sign(elev) * v : (elev < 0.0 ? 0.0 : v);
+}
+
 // ---- Sun-Symmetric Non-Linear Horizon-Focused Sky-View LUT Mapping ----
 // Azimuth symmetry phi in [0, PI] doubles angular resolution and removes any +-PI seam!
 vec2 atmoDirToSkyUV(vec3 dir, vec3 sunDir) {
-    float elev = asin(clamp(dir.y, -1.0, 1.0));
-    float s = (elev >= 0.0) ? 1.0 : -1.0;
-    float v = 0.5 + 0.5 * s * sqrt(abs(elev) * (2.0 / PI));
+    float v = skyElevationUV(dir.y, true);
 
-    vec2 sunXZ = sunDir.xz;
-    float sunXZLen = length(sunXZ);
-    vec2 sunH = (sunXZLen > 1e-4) ? (sunXZ / sunXZLen) : vec2(1.0, 0.0);
+    vec2 sunH = atmoSunHorizontal(sunDir);
 
     vec2 dirXZ = dir.xz;
     float dirXZLen = length(dirXZ);
@@ -221,9 +296,7 @@ vec3 atmoSkyUVToDir(vec2 uv, vec3 sunDir) {
     float sinE = sin(elev);
     float phi = clamp(uv.x, 0.0, 1.0) * PI;
 
-    vec2 sunXZ = sunDir.xz;
-    float sunXZLen = length(sunXZ);
-    vec2 fwd = (sunXZLen > 1e-4) ? (sunXZ / sunXZLen) : vec2(1.0, 0.0);
+    vec2 fwd = atmoSunHorizontal(sunDir);
     vec2 right = vec2(-fwd.y, fwd.x);
     vec2 horiz = fwd * cos(phi) + right * sin(phi);
     return normalize(vec3(horiz.x * cosE, sinE, horiz.y * cosE));
@@ -245,7 +318,7 @@ vec3 atmoHash33(vec3 p) {
 float atmoValueNoise3D(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
-    vec3 u = f * f * (3.0 - 2.0 * f);
+    vec3 u = smoothstep(0.0, 1.0, f);
     float sum = 0.0;
     for (int k = min(frameCounter, 0); k < 8; ++k) {
         vec3 d = vec3(float(k & 1), float((k >> 1) & 1), float(k >> 2));
@@ -348,8 +421,7 @@ vec3 evalStarfield(vec3 dir, vec3 sunDir) {
         float face = a.x >= max(a.y, a.z) ? 0.0 : (a.y >= a.z ? 2.0 : 4.0);
         face += step(0.0, chart.z);
         vec2 uv = 0.5 * (chart.xy / abs(chart.z) + 1.0);
-        float angle = max(2.0 / (abs(gbufferProjection[0][0]) * screenSize().x),
-                          2.0 / (abs(gbufferProjection[1][1]) * screenSize().y));
+        float angle = skyPixelAngle();
         float footprint = 0.5 * angle / (chart.z * chart.z);
         for (int g = min(frameCounter, 0); g < 2; ++g) {
             stars += (g == 0 ? 1.0 : 0.48) * galacticStars(uv, face, g == 0 ? 220.0 : 443.0, population, footprint);
@@ -362,49 +434,50 @@ vec3 evalStarfield(vec3 dir, vec3 sunDir) {
 
 #if !defined(STAGE_ATMO_TRANS_WRITE) && !defined(STAGE_ATMO_MULTI_WRITE) && !defined(STAGE_ATMO_SKY_WRITE)
 
-// Physical top-of-atmosphere solar/lunar irradiance attenuated by exact atmospheric transmittance LUT!
+// begin3 computes the same camera incident light for every receiver.
 vec3 getDirectLightColor() {
     #ifdef LUMITHOS_END
         return vec3(1.45, 0.83, 2.10) * endFlashIntensity;
     #elif defined(LUMITHOS_NETHER)
         return vec3(0.0);
     #else
-    vec3 sunDir = getSunDir();
-    float camR = atmoCameraRadius();
-    float rainAtten = 1.0 - 0.84 * rainStrength;
-
-    if (!isNight()) {
-        float sunMu = sunDir.y;
-        float horizonFade = smoothstep(0.0, 0.045, sunMu);
-        if (horizonFade <= 1e-4) return vec3(0.0);
-        vec3 trans = sampleAtmoTransmittance(camR, max(sunMu, 0.0));
-        return ATMO_SUN_IRRADIANCE * trans * (horizonFade * rainAtten);
-    } else {
-        vec3 moonDir = -sunDir;
-        float moonMu = moonDir.y;
-        float horizonFade = smoothstep(0.0, 0.06, moonMu);
-        if (horizonFade <= 1e-4) return vec3(0.0);
-        vec3 trans = sampleAtmoTransmittance(camR, max(moonMu, 0.0));
-        return ATMO_MOON_IRRADIANCE * trans * (horizonFade * rainAtten);
-    }
+        return lumiFrame.sunlight.rgb;
     #endif
 }
 
 // Physical Sky-View LUT evaluation + optional Sun Disc (limb darkening), Textured Moon Disc, and Stars.
-vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
+#ifdef LUMITHOS_OVERWORLD
+vec3 atmoSkyRadiance(vec3 d, vec3 sunDir) {
+    vec2 uv = atmoClampTexelUV(atmoDirToSkyUV(d, sunDir), ATMO_SKY_RES);
+    return max(textureLod(atmoSkyTex, uv, 0.0).rgb, vec3(0.0));
+}
+#endif
+
+// Diffuse light and fog sample the sky table without the sun, moon or star field.
+vec3 diffuseAtmosphere(vec3 dir) {
+    #ifdef LUMITHOS_OVERWORLD
+        return atmoSkyRadiance(normalize(dir), getSunDir());
+    #else
+        return evalDimensionSky(dir, skyPixelAngle(), false);
+    #endif
+}
+
+// Preserve the diffuse sky along this same ray for cloud in-scattering.
+// The celestial discs and stars are visible background, not incident airlight.
+vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc, out vec3 airlight) {
     #ifndef LUMITHOS_OVERWORLD
-        float footprint = max(2.0 / (abs(gbufferProjection[0][0]) * screenSize().x),
-                              2.0 / (abs(gbufferProjection[1][1]) * screenSize().y));
+        float footprint = skyPixelAngle();
+        airlight = vec3(0.0); // Nubis is an overworld volume.
         return evalDimensionSky(dir, footprint, includeDisc);
     #else
     vec3 d = normalize(dir);
     vec3 sunDir = getSunDir();
-    vec2 uv = atmoClampTexelUV(atmoDirToSkyUV(d, sunDir), ATMO_SKY_RES);
-    vec3 sky = max(textureLod(atmoSkyTex, uv, 0.0).rgb, vec3(0.0));
+    airlight = atmoSkyRadiance(d, sunDir);
+    vec3 sky = airlight;
 
     if (includeDisc) {
         float camR = atmoCameraRadius();
-        float muHorizon = -sqrt(max((camR - ATMO_BOTTOM_R) * (camR + ATMO_BOTTOM_R), 0.0)) / camR;
+        float muHorizon = atmoHorizonCos(camR);
         float altitudeBlend = smoothstep(1.0, 12.0, camR - ATMO_BOTTOM_R);
         float horizonMask = smoothstep(-0.001, 0.012, d.y - altitudeBlend * muHorizon);
         float clearMask = 1.0 - rainStrength * (1.0 - altitudeBlend);
@@ -451,6 +524,11 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
     #endif
 }
 
+vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
+    vec3 airlight;
+    return evalSkyAtmosphere(dir, includeDisc, airlight);
+}
+
 #ifdef VOLUMETRIC_CLOUDS
 
 bool cloudDomeIncludesLowerHemisphere() {
@@ -462,9 +540,7 @@ bool cloudDomeIncludesLowerHemisphere() {
 }
 
 vec2 cloudDomeDirToUV(vec3 d, bool fullSphere) {
-    float elev = asin(clamp(d.y, -1.0, 1.0));
-    float v = sqrt(abs(elev) * (2.0 / PI));
-    v = fullSphere ? 0.5 + 0.5 * sign(elev) * v : (elev < 0.0 ? 0.0 : v);
+    float v = skyElevationUV(d.y, fullSphere);
     return vec2(atan(d.z, d.x) * (0.5 * INV_PI) + 0.5, v);
 }
 
@@ -477,21 +553,40 @@ vec3 cloudDomeUVToDir(vec2 uv) {
 }
 #endif
 
+#if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
+bool cloudDomeUV(vec3 d, out vec2 uv) {
+    bool fullSphere = cloudDomeIncludesLowerHemisphere();
+    if (!(fullSphere || d.y > -0.02)) return false;
+    uv = cloudDomeDirToUV(d, fullSphere);
+    return true;
+}
+
+vec4 sampleCloudDome(vec2 uv) {
+    const vec2 res = vec2(CLOUD_SKY_RES);
+    vec2 cuv = (clamp(uv, vec2(0.0), vec2(1.0)) * (res - 1.0) + 0.5) / res;
+    return textureLod(colortex10, cuv, 0.0);
+}
+
+vec3 compositeCloudDome(vec3 sky, vec4 cloud) {
+    return max(sky * saturate(cloud.a) + max(cloud.rgb, vec3(0.0)), vec3(0.0));
+}
+#endif
+
 // Sky evaluation with the precomputed cloud reflection dome.
-vec3 evalSky(vec3 dir, bool includeDisc) {
-    vec3 sky = evalSkyAtmosphere(dir, includeDisc);
+vec3 skyWithCloudDome(vec3 dir, vec3 sky) {
     #if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
-        vec3 d = normalize(dir);
-        bool fullSphere = cloudDomeIncludesLowerHemisphere();
-        if (fullSphere || d.y > -0.02) {
-            vec2 cuv = cloudDomeDirToUV(d, fullSphere);
-            const vec2 cRes = vec2(CLOUD_SKY_RES);
-            cuv = (clamp(cuv, vec2(0.0), vec2(1.0)) * (cRes - 1.0) + 0.5) / cRes;
-            vec4 cl = textureLod(colortex10, cuv, 0.0);
-            sky = max(sky * saturate(cl.a) + max(cl.rgb, vec3(0.0)), vec3(0.0));
-        }
+        vec2 uv;
+        if (cloudDomeUV(normalize(dir), uv)) sky = compositeCloudDome(sky, sampleCloudDome(uv));
     #endif
     return sky;
+}
+
+vec3 diffuseSky(vec3 dir) {
+    return skyWithCloudDome(dir, diffuseAtmosphere(dir));
+}
+
+vec3 detailedSky(vec3 dir) {
+    return skyWithCloudDome(dir, evalSkyAtmosphere(dir, true));
 }
 
 // A ray leaving the screen or voxel grid has unknown visibility beyond it.
@@ -515,6 +610,64 @@ vec3 evalVisibleSky(vec3 dir, float angularFootprint) {
     #endif
 }
 
+#if defined(AERIAL_PERSPECTIVE) && defined(LUMITHOS_OVERWORLD)
+struct AerialPath {
+    AtmoSegment medium;
+    float midR;
+    float rainBlend;
+    float dissolve;
+    bool rainy;
+    bool blendSky;
+};
+
+// Both overlays and full fog need the same attenuation. Only full fog samples the sky.
+bool sampleAerialPath(vec3 worldPos, float skyLight, out AerialPath path) {
+    float dist = length(worldPos);
+    if (dist <= 2.0) return false;
+
+    // Keep caves clear while allowing fog over distant shaded cliffs seen from outdoors.
+    float eyeSky = smoothedEyeLightmap().y;
+    float skyMask = smoothstep(0.02, 0.35, max(skyLight, eyeSky * smoothstep(24.0, 96.0, dist)));
+    if (skyMask <= 1e-4) return false;
+
+    float camR = atmoCameraRadius();
+    float surfR = atmoRadiusAtWorldHeight(cameraPosition.y + worldPos.y);
+    path.midR = 0.5 * (camR + surfR);
+    float midAltKm = max(path.midR - ATMO_BOTTOM_R, 0.0);
+    float nearRamp = smoothstep(4.0, 40.0, dist);
+    float opticalKm = dist * (0.0055 * float(FOG_DENSITY)) * nearRamp * skyMask;
+    path.medium = atmoSegment(midAltKm, opticalKm);
+
+    #ifdef LOD_MOD_ACTIVE
+        float maxViewDist = max(lodFarPlane(), 64.0);
+    #else
+        float maxViewDist = max(far, 64.0);
+    #endif
+    float dissolveT = smoothstep(maxViewDist * 0.58, maxViewDist * 0.96, dist) * skyMask;
+    path.dissolve = dissolveT * dissolveT * (0.5 + 0.5 * dissolveT);
+    path.rainy = rainStrength > 1e-3;
+    path.blendSky = path.rainy || path.dissolve > 1e-4;
+    path.rainBlend = 0.0;
+    if (path.rainy) {
+        path.rainBlend = (1.0 - exp(-opticalKm * (0.20 * rainStrength))) * 0.72;
+    }
+    return true;
+}
+
+vec3 finishAerialPath(AerialPath path, vec3 horizonSky, inout vec3 physInscatter) {
+    vec3 trans = path.medium.transmittance;
+    if (path.blendSky) {
+        if (path.rainy) {
+            trans *= (1.0 - path.rainBlend);
+            physInscatter = physInscatter * (1.0 - path.rainBlend) + horizonSky * path.rainBlend;
+        }
+        trans *= (1.0 - path.dissolve);
+        physInscatter = physInscatter * (1.0 - path.dissolve) + horizonSky * path.dissolve;
+    }
+    return saturate(trans);
+}
+#endif
+
 // Transmittance-only counterpart of evalAerialPerspective for callers that attenuate
 // additive specular contributions without needing atmospheric in-scattering.
 vec3 evalAerialTransmittance(vec3 worldPos, vec3 rayDir, float skyLight) {
@@ -525,34 +678,10 @@ vec3 evalAerialTransmittance(vec3 worldPos, vec3 rayDir, float skyLight) {
         evalDimensionFog(worldPos, rayDir, trans, inscatter);
         return trans;
     #else
-    float dist = length(worldPos);
-    if (dist <= 2.0) return vec3(1.0);
-    float eyeSky = saturate(float(eyeBrightnessSmooth.y) / 240.0);
-    float skyMask = smoothstep(0.02, 0.35, max(skyLight, eyeSky * smoothstep(24.0, 96.0, dist)));
-    if (skyMask <= 1e-4) return vec3(1.0);
-    float camR = atmoCameraRadius();
-    float surfR = atmoRadiusAtWorldHeight(cameraPosition.y + worldPos.y);
-    float midAltKm = max(0.5 * (camR + surfR) - ATMO_BOTTOM_R, 0.0);
-    float nearRamp = smoothstep(4.0, 40.0, dist);
-    float opticalKm = dist * (0.0055 * float(FOG_DENSITY)) * nearRamp * skyMask;
-    vec3 sR, sM, ext;
-    atmoSampleMedium(midAltKm, rainStrength, sR, sM, ext);
-    vec3 trans = exp(-ext * opticalKm);
-    #ifdef LOD_MOD_ACTIVE
-        float maxViewDist = max(lodFarPlane(), 64.0);
-    #else
-        float maxViewDist = max(far, 64.0);
-    #endif
-    float dissolveT = smoothstep(maxViewDist * 0.58, maxViewDist * 0.96, dist) * skyMask;
-    float dissolve = dissolveT * dissolveT * (0.5 + 0.5 * dissolveT);
-    if (rainStrength > 1e-3 || dissolve > 1e-4) {
-        if (rainStrength > 1e-3) {
-            float rainBlend = (1.0 - exp(-opticalKm * (0.20 * rainStrength))) * 0.72;
-            trans *= (1.0 - rainBlend);
-        }
-        trans *= (1.0 - dissolve);
-    }
-    return saturate(trans);
+        AerialPath path;
+        if (!sampleAerialPath(worldPos, skyLight, path)) return vec3(1.0);
+        vec3 unused = vec3(0.0);
+        return finishAerialPath(path, vec3(0.0), unused);
     #endif
 }
 
@@ -570,18 +699,8 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
         evalDimensionFog(worldPos, rayDir, outTransmittance, outInscatter);
         return;
     #else
-    float dist = length(worldPos);
-    if (dist <= 2.0) {
-        outTransmittance = vec3(1.0);
-        outInscatter = vec3(0.0);
-        return;
-    }
-
-    // Keep enclosed underground caves free of outdoor sky fog while preserving aerial
-    // perspective on distant shaded cliffs and valleys seen from outdoors.
-    float eyeSky = saturate(float(eyeBrightnessSmooth.y) / 240.0);
-    float skyMask = smoothstep(0.02, 0.35, max(skyLight, eyeSky * smoothstep(24.0, 96.0, dist)));
-    if (skyMask <= 1e-4) {
+    AerialPath path;
+    if (!sampleAerialPath(worldPos, skyLight, path)) {
         outTransmittance = vec3(1.0);
         outInscatter = vec3(0.0);
         return;
@@ -591,72 +710,29 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
     vec3 sunDir = getSunDir();
     vec3 moonDir = -sunDir;
 
-    float camR = atmoCameraRadius();
-    float surfR = atmoRadiusAtWorldHeight(cameraPosition.y + worldPos.y);
-    float midR = 0.5 * (camR + surfR);
-    float midAltKm = max(midR - ATMO_BOTTOM_R, 0.0);
+    float midR = path.midR;
+    AtmoSegment segment = path.medium;
+    vec3 integ = atmoSegmentIntegral(segment);
 
-    // Smooth C1 onset near the camera (no abrupt knee) and physical km-scale optical depth.
-    float density = float(FOG_DENSITY);
-    float nearRamp = smoothstep(4.0, 40.0, dist);
-    float opticalKm = dist * (0.0055 * density) * nearRamp * skyMask;
-
-    // Sample the exact same Rayleigh + Mie + Ozone medium as the Sky-View LUT.
-    vec3 sR, sM, ext;
-    atmoSampleMedium(midAltKm, rainStrength, sR, sM, ext);
-    vec3 sTotal = sR + sM;
-
-    vec3 trans = exp(-ext * opticalKm);
-    vec3 integ = (1.0 - trans) / max(ext, vec3(1e-7));
-
-    float muHoriz = -sqrt(max((midR - ATMO_BOTTOM_R) * (midR + ATMO_BOTTOM_R), 0.0)) / midR;
+    float muHoriz = atmoHorizonCos(midR);
     float rainDirect = 1.0 - 0.72 * rainStrength;
     float sunAbove = smoothstep(muHoriz - 0.015, muHoriz + 0.015, sunDir.y) * rainDirect;
     float moonAbove = smoothstep(muHoriz - 0.015, muHoriz + 0.015, moonDir.y) * rainDirect;
 
-    float cosSun = dot(d, sunDir);
-    float cosMoon = dot(d, moonDir);
-    float pR_sun = atmoRayleighPhase(cosSun);
-    float pM_sun = atmoMiePhase(cosSun, rainStrength);
-    float pR_moon = atmoRayleighPhase(cosMoon);
-    float pM_moon = atmoMiePhase(cosMoon, rainStrength);
-
-    vec3 sunSingle = sunAbove > 1e-4
-        ? (sR * pR_sun + sM * pM_sun) * sampleAtmoTransmittance(midR, max(sunDir.y, muHoriz)) * sunAbove
-        : vec3(0.0);
-    vec3 inScatter = (sunSingle + sTotal * sampleAtmoMultiScatter(midR, sunDir.y)) * ATMO_SUN_IRRADIANCE;
-
-    vec3 moonSingle = moonAbove > 1e-4
-        ? (sR * pR_moon + sM * pM_moon) * sampleAtmoTransmittance(midR, max(moonDir.y, muHoriz)) * moonAbove
-        : vec3(0.0);
-    inScatter += (moonSingle + sTotal * sampleAtmoMultiScatter(midR, moonDir.y)) * ATMO_MOON_IRRADIANCE;
+    vec3 inScatter = atmoLightScatter(segment, atmoLightPhase(d, sunDir), midR, sunDir.y,
+                                      max(sunDir.y, muHoriz), sunAbove) * ATMO_SUN_IRRADIANCE;
+    inScatter += atmoLightScatter(segment, atmoLightPhase(d, moonDir), midR, moonDir.y,
+                                  max(moonDir.y, muHoriz), moonAbove) * ATMO_MOON_IRRADIANCE;
 
     vec3 physInscatter = max(inScatter * integ, vec3(0.0));
 
-    // Smooth scalar horizon dissolve near the end of the loaded render distance (vanilla, DH, or Voxy)
-    // so distant chunk borders disappear seamlessly into the live sky without color shift.
-    #ifdef LOD_MOD_ACTIVE
-        float maxViewDist = max(lodFarPlane(), 64.0);
-    #else
-        float maxViewDist = max(far, 64.0);
-    #endif
-    float dissolveT = smoothstep(maxViewDist * 0.58, maxViewDist * 0.96, dist) * skyMask;
-    float dissolve = dissolveT * dissolveT * (0.5 + 0.5 * dissolveT);
-
-    if (rainStrength > 1e-3 || dissolve > 1e-4) {
+    vec3 horizonSky = vec3(0.0);
+    if (path.blendSky) {
         vec3 fogDir = normalize(vec3(d.x, max(d.y, 0.0), d.z));
-        vec3 horizonSky = evalSkyAtmosphere(fogDir, false);
-        if (rainStrength > 1e-3) {
-            float rainBlend = (1.0 - exp(-opticalKm * (0.20 * rainStrength))) * 0.72;
-            trans *= (1.0 - rainBlend);
-            physInscatter = physInscatter * (1.0 - rainBlend) + horizonSky * rainBlend;
-        }
-        trans *= (1.0 - dissolve);
-        physInscatter = physInscatter * (1.0 - dissolve) + horizonSky * dissolve;
+        horizonSky = diffuseAtmosphere(fogDir);
     }
-
-    outTransmittance = saturate(trans);
-    outInscatter     = max(physInscatter, vec3(0.0));
+    outTransmittance = finishAerialPath(path, horizonSky, physInscatter);
+    outInscatter = max(physInscatter, vec3(0.0));
     #endif
 }
 

@@ -1,4 +1,6 @@
 #define WRITE_WATER_BEAMS
+#define UPDATE_WATER_HEIGHT
+#include "/fx/lib/Math.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/Water.glsl"
 
@@ -16,6 +18,9 @@ void main() {
     #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
         ivec2 sampleID = ivec2(gl_GlobalInvocationID.xy);
         float top = waterColumnHeight(sampleID / 6);
+        // Publish each column once, including dry cells, before any early exit.
+        if (all(equal(sampleID % 6, ivec2(0))))
+            imageStore(exposureImg, waterHeightOrigin + sampleID / 6, vec4(top));
         vec3 lightDir = getShadowLightDir();
         if (top == noWaterHeight || lightDir.y <= 0.0) return;
         // Four equal-flux rays per receiver texel on a world-locked lattice.
@@ -32,10 +37,11 @@ void main() {
             vec2 q = (xz + spread * depth) * waterBeamScale + 79.5;
             ivec2 cell = ivec2(floor(q));
             vec2 f = fract(q);
-            depositWaterFlux(cell, layer, (1.0 - f.x) * (1.0 - f.y));
-            depositWaterFlux(cell + ivec2(1, 0), layer, f.x * (1.0 - f.y));
-            depositWaterFlux(cell + ivec2(0, 1), layer, (1.0 - f.x) * f.y);
-            depositWaterFlux(cell + 1, layer, f.x * f.y);
+            vec4 weights = bilinearWeights(f);
+            depositWaterFlux(cell, layer, weights.x);
+            depositWaterFlux(cell + ivec2(1, 0), layer, weights.y);
+            depositWaterFlux(cell + ivec2(0, 1), layer, weights.z);
+            depositWaterFlux(cell + 1, layer, weights.w);
         }
     #endif
 }

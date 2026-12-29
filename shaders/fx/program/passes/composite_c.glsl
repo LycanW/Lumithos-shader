@@ -42,13 +42,14 @@ void main() {
         return;
     }
 
-    vec2 fDilatedMotionVector = texelFetch(lightGuideTex, px, 0).rg;
+    vec4 guide = texelFetch(lightGuideTex, px, 0);
+    vec2 fDilatedMotionVector = guide.xy;
     vec2 fUv = (vec2(px) + 0.5) / vec2(rRes);
-    vec2 fUvCurrFrameJittered = fUv + getTaaJitterPx(frameCounter) / vec2(rRes);
-    vec2 fUvPrevFrameJittered = fUv + getTaaJitterPx(max(frameCounter - 1, 0)) / vec2(rRes);
+    vec2 fUvCurrFrameJittered = fUv + currentTaaJitterPx() / vec2(rRes);
+    vec2 fUvPrevFrameJittered = fUv + prevTaaJitterPx() / vec2(rRes);
     vec2 fReprojectedUv = fUvPrevFrameJittered + fDilatedMotionVector;
 
-    if (frameCounter > 1 && fsr3IsUvInside(fReprojectedUv)) {
+    if (fsr3CanReproject(guide, fReprojectedUv)) {
         vec4 fDilatedReactiveMasks = fsr3SampleRectBilinear(diffuseWorkTex, fUvCurrFrameJittered, fsr3DilatedMasksTileOff(), rRes);
         float fReactiveMask  = saturate(fDilatedReactiveMasks.r);
         float fDisocclusion  = saturate(fDilatedReactiveMasks.g);

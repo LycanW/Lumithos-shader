@@ -1,4 +1,7 @@
+#include "/fx/lib/Bilinear.glsl"
 #include "/lib/LightFilter.glsl"
+#include "/lib/SurfaceGuide.glsl"
+#include "/lib/EmitterUpdates.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
     #include "/lib/GlossLobe.glsl"
 #endif
@@ -26,12 +29,12 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
     vec3 n=mat3(gbufferPreviousModelView)*s.face;
     vec2 f=fract(pos);
     for(int i=0;i<4;++i) {
-        ivec2 k=ivec2(i&1,i>>1), q=b.origin+k;
+        ivec2 k=bilinearCorner(i), q=b.origin+k;
         if(!inFrame(q)) continue;
         vec4 prev=texelFetch(prevGuideTex,q+prevGuideOffset(frameCounter-1),0);
         if(prev.w<=0.0 || dot(s.face,unpackNormal16(uint(prev.x)))<0.9) continue;
         #ifdef SPECULAR_REFLECTIONS
-            if ((uint(prev.x) >= 65536u) != (s.rough >= 0.0)) continue;
+            if (historyHasGloss(prev) != (s.rough >= 0.0)) continue;
         #endif
         vec2 ndc=(vec2(q)+0.5)*(2.0*texelSize())-1.0-jitter;
         vec3 ray=vec3((ndc+gbufferPreviousProjection[2].xy)/vec2(gbufferPreviousProjection[0][0],gbufferPreviousProjection[1][1]),-1.0);
@@ -39,14 +42,14 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
         if(gap>max(0.008,-receiver.z*(0.01+2.0*texelSize().y))) continue;
         float cosine=dot(s.normal,unpackNormal16(uint(prev.y)));
         if(cosine<0.0) continue;
-        vec2 axis=mix(1.0-f,f,vec2(k));
-        b.weights[i]=axis.x*axis.y;
+        float tapWeight=bilinearTapWeight(f,k);
+        b.weights[i]=tapWeight;
         #ifdef SPECULAR_REFLECTIONS
             float gw=glossWeight(s.rough,prev.z,cosine);
             // Relax subpixel LabPBR normal variation on same-point surface reprojection to prevent distant block-bevel blackouts;
             // keep virtualPixel strictly matched (allowRelax = 0.0) so it never smears dark rivets or cross-roughness gloss.
             float relaxGw=exp(-abs(s.rough-prev.z)/max(s.rough,0.12))*pow(max(cosine,0.0),8.0)*0.25*allowRelax;
-            b.glossWeights[i]=axis.x*axis.y*max(gw,relaxGw);
+            b.glossWeights[i]=tapWeight*max(gw,relaxGw);
         #endif
     }
     return b;
@@ -57,7 +60,7 @@ History lookup(sampler2D source,Footprint b,bool glossy) {
     for(int i=0;i<4;++i) {
         float w=glossy?b.glossWeights[i]:b.weights[i];
         if(w<=0.0) continue;
-        ivec2 q=b.origin+ivec2(i&1,i>>1);
+        ivec2 q=b.origin+bilinearCorner(i);
         vec4 slow=texelFetch(source,q,0);
         if(slow.a<=0.0) continue;
         h.slow+=w*slow;
@@ -67,6 +70,8 @@ History lookup(sampler2D source,Footprint b,bool glossy) {
     }
     if(h.support>1e-5) {
         h.slow/=h.support; h.fast/=h.support; h.distances/=h.support;
+    } else {
+        h=History(vec4(0),vec4(0),vec2(0),0.0);
     }
     return h;
 }
@@ -96,7 +101,7 @@ void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     if(!inFrame(p)) return;
     FilterSurface s=filterSurface(p);
-    vec3 view=screenToView(vec3((vec2(p)+0.5)*texelSize(),texelFetch(depthtex1,p,0).r));
+    vec3 view=filterViewPosition(p);
     vec3 worldRay=mat3(gbufferModelViewInverse)*view;
     vec3 receiver=(gbufferPreviousModelView*vec4(viewToWorld(view)+cameraVelocity,1)).xyz;
     vec2 curJitter=vec2(0), jitter=vec2(0);float jitterDelta=0.0;
@@ -116,7 +121,9 @@ void main() {
     float camMotion=smoothstep(0.005,0.05,length(motionPx));
     Footprint surface=Footprint(ivec2(0),vec4(0),vec4(0));
     if(valid) surface=previousFootprint(surfacePixel,receiver,s,jitter,1.0);
-    History diffuse=lookup(diffuseHistoryTex,surface,false);
+    // A light edit invalidates both lobes' effective sample count, not
+    // the surface correspondence needed for hit-distance reprojection.
+    bool lightEdited=valid && localEmittersChanged(worldToVoxelCell(viewToWorld(view)));
     vec3 toEye=normalize(-worldRay), oldEye=normalize(-receiver);
     float noV=abs(dot(toEye,s.normal));
     float noVprev=abs(dot(mat3(gbufferPreviousModelView)*s.normal,oldEye));
@@ -131,15 +138,19 @@ void main() {
         vec2 scaledFrames=round((diffuseLimits-1.0)*relativeFps);
         diffuseLimits=1.0+clamp(scaledFrames,vec2(1.0,0.0),vec2(254.0));
     #endif
-    float diffCov=mix(smoothstep(0.0,0.002,diffuse.support),diffuse.support,camMotion);
-    float coverage=diffCov*mix(0.1,1.0,stretch);
-    float age=nextHistoryAge(diffuse.slow.a,coverage,diffuseLimits.x);
     float cadence=15.0*clamp(0.01666/max(frameTime,0.0001),0.25,4.0);
     float inferred=mix(1.0/(1.0+cadence),0.5,jitterDelta*camMotion);
-    float obs=age<=1.0 || diffuseField(p) ? 1.0 : inferred;
     vec4 slow,fast;
-    updateMeans(diffuse,texelFetch(diffuseWorkTex,workPixel(p,2),0),age,obs,1.0,diffuseLimits,slow,fast);
-    imageStore(diffuseWorkImg,p,slow); imageStore(diffuseWorkImg,workPixel(p,1),fast);
+    #ifdef DIFFUSE_PATH_TRACING
+        History diffuse=lookup(diffuseHistoryTex,surface,false);
+        if(lightEdited) diffuse.slow.a=0.0;
+        float diffCov=mix(smoothstep(0.0,0.002,diffuse.support),diffuse.support,camMotion);
+        float coverage=diffCov*mix(0.1,1.0,stretch);
+        float age=nextHistoryAge(diffuse.slow.a,coverage,diffuseLimits.x);
+        float obs=age<=1.0 || diffuseField(p) ? 1.0 : inferred;
+        updateMeans(diffuse,texelFetch(diffuseWorkTex,workPixel(p,2),0),age,obs,1.0,diffuseLimits,slow,fast);
+        imageStore(diffuseWorkImg,p,slow); imageStore(diffuseWorkImg,workPixel(p,1),fast);
+    #endif
     #ifdef SPECULAR_REFLECTIONS
         vec4 tracking=vec4(0.0);
         slow=vec4(0.0);fast=vec4(0.0);
@@ -147,10 +158,8 @@ void main() {
             // Keep long 48..128f rough history when static, but shorten during camera motion to prevent trailing reflection smear.
             vec2 staticGlossLimits=mix(vec2(48.0,7.0),diffuseLimits,smoothstep(0.16,0.42,s.rough));
             vec2 glossLimits=mix(staticGlossLimits,vec2(24.0,7.0),camMotion);
-            float glossAge=nextHistoryAge(min(diffuse.slow.a,glossLimits.x),coverage,glossLimits.x);
             vec4 value=texelFetch(glossWorkTex,workPixel(p,2),0);
             History real=lookup(glossHistoryTex,surface,true);
-            obs=glossAge<=1.0 || glossTraced(p) ? 1.0 : inferred;
             float dominant=dominantFraction(s.rough,noV);
             vec3 D=normalize(mix(s.normal,reflect(-toEye,s.normal),dominant));
             float distance=max(value.a,0.0);
@@ -161,7 +170,7 @@ void main() {
                 ivec2 delta=ivec2(round(normalize(parallax)));
                 if(inFrame(p+delta)) {
                     FilterSurface n=filterSurface(p+delta);
-                    vec3 adjacent=screenToView(vec3((vec2(p+delta)+0.5)*texelSize(),texelFetch(depthtex1,p+delta,0).r));
+                    vec3 adjacent=filterViewPosition(p+delta);
                     vec3 tangent=mat3(gbufferModelViewInverse)*(adjacent-view);
                     if(dot(s.face,n.face)>0.9 && abs(dot(tangent,s.face))<max(0.008,0.003*s.z))
                         curvature=dot(n.normal-s.normal,tangent)/max(dot(tangent,tangent),1e-8);
@@ -195,11 +204,15 @@ void main() {
             float virtCoverage=smoothstep(0.0,mix(0.0005,0.08,camMotion),virt.support);
             float virtualConfidence=virtCoverage*mix(1.0,exp(-historyConsistency/max(0.10,aperture)),parallaxGate)*(1.0-smoothstep(0.0,lobePixels+0.5,length(oldHitPixel-virtualPixel)));
             float blend=dominant*virtualCoherence*min(1.0,virtualConfidence/max(surfaceConfidence,1e-5));
+            // Only the history at the reprojected reflection counts as evidence.
+            float confidence=mix(surfaceConfidence,virtualConfidence,blend);
+            float previousAge=lightEdited ? 0.0 : mix(real.slow.a,virt.slow.a,blend);
+            float glossAge=nextHistoryAge(previousAge,confidence*mix(0.1,1.0,stretch),glossLimits.x);
+            float obs=glossAge<=1.0 || glossTraced(p) ? 1.0 : inferred;
             vec4 vSlow,vFast;
             updateMeans(real,value,glossAge,obs,surfaceConfidence,glossLimits,slow,fast);
             updateMeans(virt,value,glossAge,obs,virtualConfidence,glossLimits,vSlow,vFast);
             slow=mix(slow,vSlow,blend);fast=mix(fast,vFast,blend);
-            float confidence=mix(surfaceConfidence,virtualConfidence,blend);
             float tracked=mix(real.distances.y,virt.distances.y,blend);
             float distBlend = tracked > 0.0 ? clamp(0.15 + 0.35 * (1.0 - confidence), 0.15, 0.50) : 1.0;
             tracking=vec4(reprojDistance, distance > 0.0 ? mix(tracked,distance,distBlend) : tracked, confidence, camMotion);

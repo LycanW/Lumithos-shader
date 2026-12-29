@@ -17,6 +17,11 @@ float rcasLuma(vec3 c) {
     return 0.5 * c.g + 0.25 * (c.r + c.b);
 }
 
+vec3 rcasNeighbor(ivec2 position, ivec2 maxPx, ivec2 srcOff, vec3 center, float exposure) {
+    vec4 tap = texelFetch(taaHistTex, clamp(position, ivec2(0), maxPx) + srcOff, 0);
+    return tap.a < FSR3_HAND_HISTORY_SENTINEL ? center : max(tap.rgb, vec3(0.0)) * exposure;
+}
+
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 dRes = displayRes();
@@ -35,16 +40,11 @@ void main() {
     float exposure = fsr3Exposure(exposureTex);
     ivec2 maxPx = dRes - 1;
 
-    vec4 bRaw = texelFetch(taaHistTex, clamp(px + ivec2( 0, -1), ivec2(0), maxPx) + srcOff, 0);
-    vec4 dRaw = texelFetch(taaHistTex, clamp(px + ivec2(-1,  0), ivec2(0), maxPx) + srcOff, 0);
-    vec4 fRaw = texelFetch(taaHistTex, clamp(px + ivec2( 1,  0), ivec2(0), maxPx) + srcOff, 0);
-    vec4 hRaw = texelFetch(taaHistTex, clamp(px + ivec2( 0,  1), ivec2(0), maxPx) + srcOff, 0);
-
     vec3 e = max(eRaw.rgb, vec3(0.0)) * exposure;
-    vec3 b = (bRaw.a < FSR3_HAND_HISTORY_SENTINEL) ? e : max(bRaw.rgb, vec3(0.0)) * exposure;
-    vec3 d = (dRaw.a < FSR3_HAND_HISTORY_SENTINEL) ? e : max(dRaw.rgb, vec3(0.0)) * exposure;
-    vec3 f = (fRaw.a < FSR3_HAND_HISTORY_SENTINEL) ? e : max(fRaw.rgb, vec3(0.0)) * exposure;
-    vec3 h = (hRaw.a < FSR3_HAND_HISTORY_SENTINEL) ? e : max(hRaw.rgb, vec3(0.0)) * exposure;
+    vec3 b = rcasNeighbor(px + ivec2( 0, -1), maxPx, srcOff, e, exposure);
+    vec3 d = rcasNeighbor(px + ivec2(-1,  0), maxPx, srcOff, e, exposure);
+    vec3 f = rcasNeighbor(px + ivec2( 1,  0), maxPx, srcOff, e, exposure);
+    vec3 h = rcasNeighbor(px + ivec2( 0,  1), maxPx, srcOff, e, exposure);
 
     // FSR_RCAS_DENOISE noise detection in perceptual luma space.
     float bL = rcasLuma(b);

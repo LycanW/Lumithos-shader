@@ -30,15 +30,7 @@ in vec2 vUV;
 layout(location = 0) out vec4 fragColor;
 
 vec4 sampleRenderBilinear(sampler2D tex, vec2 renderPos, ivec2 rRes) {
-    vec2 pos = renderPos - 0.5;
-    ivec2 base = ivec2(floor(pos));
-    vec2 f = pos - vec2(base);
-    ivec2 maxP = rRes - 1;
-    vec4 c00 = texelFetch(tex, clamp(base + ivec2(0, 0), ivec2(0), maxP), 0);
-    vec4 c10 = texelFetch(tex, clamp(base + ivec2(1, 0), ivec2(0), maxP), 0);
-    vec4 c01 = texelFetch(tex, clamp(base + ivec2(0, 1), ivec2(0), maxP), 0);
-    vec4 c11 = texelFetch(tex, clamp(base + ivec2(1, 1), ivec2(0), maxP), 0);
-    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+    return sampleBilinearRect(tex, renderPos - 0.5, ivec2(0), rRes);
 }
 
 void main() {

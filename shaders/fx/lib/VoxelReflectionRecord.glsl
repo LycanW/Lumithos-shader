@@ -52,7 +52,7 @@ TraceHit resolveVoxelHitRecord(VoxelHitRecord record, vec3 rayOrig, vec3 rayDir,
     ivec3 vCoord = ivec3(slot % VOXEL_RES_XZ, slot / (VOXEL_RES_XZ * VOXEL_RES_XZ),
                         (slot / VOXEL_RES_XZ) % VOXEL_RES_XZ);
     uint tintAndSky = surfacePool.surfaces[slot].tintAndSky;
-    vec2 invAtlasSize = 1.0 / vec2(max(textureSize(colortex14, 0), ivec2(1)));
+    vec2 invAtlasSize = 1.0 / vec2(sceneAtlasSize());
     return resolveVoxelSurfaceHit(winner, record.slotFace >> 24u, vCoord, tintAndSky, vOrigin, safeDir,
                                   bestT, throughput, atlasLod, invAtlasSize, true);
 }

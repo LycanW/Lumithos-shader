@@ -1,5 +1,6 @@
 #ifndef FX_LIB_WATER_SURFACE_GLSL
 #define FX_LIB_WATER_SURFACE_GLSL
+#include "/fx/lib/TranslucentLayer.glsl"
 #include "/fx/lib/WaterVolume.glsl"
 #include "/lib/TranslucentSSR.glsl"
 
@@ -18,7 +19,7 @@ vec3 waterSamplePosition(vec3 pos, out float detailWeight) {
     vec4 dx = dFdx(plane);
     vec4 dy = dFdy(plane);
     #ifdef TAA_ENABLED
-        vec2 jitter = getTaaJitterPx(frameCounter);
+        vec2 jitter = currentTaaJitterPx();
         vec4 delta = dx * jitter.x + dy * jitter.y;
         // A pixel intersecting the horizon can have its centre above the plane.
         if (delta.w < -0.75 * plane.w) delta *= -0.75 * plane.w / delta.w;
@@ -59,7 +60,7 @@ bool waterBoundaryReceiver(vec3 view, vec3 dir, vec3 entryNormal, float estimate
         if (guide.w <= 0.0) break;
         vec2 center = (vec2(px) + 0.5) / vec2(res);
         vec3 cameraRay = screenToView(vec3(center, 0.5));
-        vec3 toFace = cameraRay * (guide.w / -cameraRay.z) - view;
+        vec3 toFace = screenGuideViewPosition(guide, cameraRay) - view;
         if (dot(toFace, viewNormal) >= -0.001) break;
         vec3 n = mat3(gbufferModelView) * unpackNormal16(uint(guide.x));
         float facing = -dot(viewDir, n);

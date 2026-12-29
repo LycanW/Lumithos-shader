@@ -10,6 +10,7 @@ struct TraceHit {
     bool  hit;
     bool  exitedGrid;
     bool  fromTrack2;
+    uint  primitive; // Frame-local pool index, PRIM_END for a cube or a miss.
     float dist;
     vec3  worldPos;
     vec3  normal;
@@ -35,6 +36,7 @@ TraceHit makeMissHit() {
     h.hit = false;
     h.exitedGrid = false;
     h.fromTrack2 = false;
+    h.primitive = PRIM_END;
     h.dist = 1e6;
     h.worldPos = vec3(0.0);
     h.normal = vec3(0.0, 1.0, 0.0);
@@ -57,8 +59,7 @@ TraceHit makeMissHit() {
 }
 
 void readHitMaterial(inout TraceHit hit, vec2 uv, ivec2 specSize, vec3 albedoSrgb, float blockEmit, float coverage) {
-    ivec2 px = clamp(ivec2(uv * vec2(specSize)), ivec2(0), specSize - 1);
-    vec4 spec = texelFetch(colortex15, px, 0);
+    vec4 spec = fetchSceneSpecular(uv, specSize);
     hit.albedo = srgbToLinear(albedoSrgb);
     hit.roughness = 1.0 - spec.r;
     hit.f0 = spec.g;
@@ -79,39 +80,15 @@ vec3 voxelSafeDirection(vec3 rayDir) {
 
 vec3 makeCornerSafeRayOrigin(vec3 worldPos, vec3 geoNormal, vec3 toCam, float camDist) {
     vec3 orig = worldPos + geoNormal * (0.018 + 0.001 * camDist) + toCam * (0.014 + 0.0006 * camDist);
-    ivec3 vc = ivec3(floor(worldToVoxelPos(orig)));
+    ivec3 vc = worldToVoxelCell(orig);
     if (isOpaqueTrack1Voxel(vc)) {
         orig = worldPos + geoNormal * 0.045 + toCam * 0.065;
-        vc = ivec3(floor(worldToVoxelPos(orig)));
+        vc = worldToVoxelCell(orig);
         if (isOpaqueTrack1Voxel(vc)) {
             orig = worldPos + toCam * 0.16;
         }
     }
     return orig;
-}
-
-vec3 secondaryHitLighting(TraceHit hit, vec3 rayDir, vec3 lightDir, vec3 direct, vec3 bounce, bool mirrorPath) {
-    if (!isLabPBRMetal(hit.f0)) return hit.albedo * (direct * INV_PI + bounce * 0.85);
-    float nv = max(-dot(hit.normal, rayDir), 1e-4);
-    vec3 F0 = evalLabPBRF0(hit.f0, hit.albedo);
-    vec3 reflected = evalEnvBRDF(F0, nv, hit.roughness) * bounce;
-    if (maxOf(direct) > 0.0) {
-        float nl = max(dot(hit.normal, lightDir), 0.0);
-        vec3 response;
-        if (mirrorPath) {
-            #ifdef LUMITHOS_OVERWORLD
-                vec3 h = normalize(lightDir - rayDir);
-                vec3 F = fresnelSchlick(F0, saturate(dot(-rayDir, h)));
-                response = F * directGGXLobe(nv, nl, saturate(dot(hit.normal, h)), hit.roughness);
-            #else
-                response = vec3(0.0);
-            #endif
-        } else {
-            response = evalEnvBRDF(F0, nl, hit.roughness) * INV_PI;
-        }
-        reflected += direct * response;
-    }
-    return reflected;
 }
 
 #ifdef ENTITY_REFLECTIONS_ENABLED
@@ -142,10 +119,11 @@ TraceHit finishVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tint
     result.worldPos = voxelToWorldPos(voxelOrigin + safeDir * distance);
     result.fromTrack2 = (winner & VGR_CUBE_HIT) == 0u;
     if (result.fromTrack2) {
+        result.primitive = winner & PRIM_END;
         float triArea = 0.5 * length(hitSample.rawNormal);
         vec3 triN = hitSample.rawNormal / max(2.0 * triArea, 1e-6);
         result.normal = dot(triN, safeDir) > 0.0 ? -triN : triN;
-        #ifdef ENTITY_REFLECTIONS_ENABLED
+        #if defined(ENTITY_REFLECTIONS_ENABLED) && defined(VOXEL_TRACE_ALLOW_ENTITIES)
             if (includeEntities && (winner & VGR_ENTITY_HIT) != 0u) {
                 result.albedo = srgbToLinear(hitSample.tintedTexel.rgb);
                 result.skyLight = hitSample.emission;
@@ -179,7 +157,7 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
         bool isTinted, isTranslucent;
         vec3 localHit = (voxelOrigin + safeDir * distance) - vec3(voxel);
         hitUV = decodeFaceAtlasUV(winner, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, emit);
-        tint = isTinted ? unpackTint(tintAndSky) : vec3(1.0);
+        tint = unpackFaceTint(tintAndSky, isTinted);
         tex = textureLod(colortex14, hitUV, atlasLod);
         if (!isTranslucent) tex.a = 1.0;
     } else {
@@ -187,26 +165,29 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
         uvec4 packedShade = readScenePrimMaterial(primitive);
         uint material = packedShade.w;
         vec3 p0, e1, e2;
-        uint next;
-        unpackScenePrimGeo(primitive, p0, e1, e2, next);
+        uvec2 info = PRIM_TRAVERSAL(primitive).xy;
+        uvec4 geo = PRIM_GEO(primitive);
+        unpackScenePrimGeo(geo, info.x, p0, e1, e2);
         vec3 pvec = cross(safeDir, e2);
         float invDet = 1.0 / dot(e1, pvec);
         vec3 localOrigin = voxelOrigin - vec3(voxel);
         vec3 tvec = localOrigin - p0;
         float u = dot(tvec, pvec) * invDet;
+        bool reverseHalf = selectQuadHalf(info.x, localOrigin, geo, e1, e2, pvec, invDet, tvec, u);
         float v = dot(safeDir, cross(tvec, e1)) * invDet;
-        hitUV = unpackUnorm2x16(packedShade.x) * (1.0 - u - v)
-              + unpackUnorm2x16(packedShade.y) * u + unpackUnorm2x16(packedShade.z) * v;
+        vec2 st = quadCoords(u, v, reverseHalf);
+        u = st.x; v = st.y;
+        hitUV = scenePrimHitUV(packedShade, u, v);
         rawNormal = cross(e1, e2);
-        #ifdef ENTITY_REFLECTIONS_ENABLED
+        #if defined(ENTITY_REFLECTIONS_ENABLED) && defined(VOXEL_TRACE_ALLOW_ENTITIES)
             bool entity = includeEntities && (winner & VGR_ENTITY_HIT) != 0u;
             if (entity) {
                 tex = sampleEntityPatch(readScenePrimTexturePatch(primitive), hitUV);
             } else
         #endif
         {
-            tex = ((material >> 29u) & 1u) != 0u ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
-            if (((material >> 28u) & 1u) == 0u) tex.a = 1.0;
+            tex = scenePrimWater(material) ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
+            if (!scenePrimTranslucent(material)) tex.a = 1.0;
         }
         tint = unpackUnorm4x8(material).rgb;
         emit = unpackScenePrimEmission(material);

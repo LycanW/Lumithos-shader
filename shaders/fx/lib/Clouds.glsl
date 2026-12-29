@@ -62,7 +62,7 @@ float sampleQuinticOccupancy(vec2 cellPos) {
     vec2 i = floor(cellPos);
     vec2 f = fract(cellPos);
     vec2 s = clamp((f - 0.5) * CLOUD_FILTER_GAIN + 0.5, 0.0, 1.0);
-    vec2 q = s * s * s * (s * (s * 6.0 - 15.0) + 10.0);
+    vec2 q = quinticFade(s);
     vec2 masks = textureLod(colortex11, cloudCellToAtlasUV(i + q), 0.0).rg;
     return mix(masks.r, masks.g, rainStrength);
 }
@@ -87,10 +87,16 @@ float evalCloudSDF(vec3 worldPos, float cloudAlt, float halfH, vec2 wind) {
     return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - bevel;
 }
 
+// Dual-lobe Beer-Lambert attenuation and the height-dependent rim response.
+float cloudRimScatter(float opticalDepth, float heightCurve, out float beer) {
+    beer = 0.72 * exp(-opticalDepth * 3.4) + 0.28 * exp(-opticalDepth * 0.65);
+    return mix(0.26 + 0.74 * beer, 1.0, heightCurve * 0.78);
+}
+
 // Normalized Cornette-Shanks Mie phase (1.0 at 90 degrees so side-lit clouds stay balanced).
 float cloudMiePhaseNorm(float cosTheta, float g) {
     float g2 = g * g;
-    float denom = max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4);
+    float denom = phaseAngularTerm(cosTheta, g);
     float p = (1.0 + cosTheta * cosTheta) / (denom * sqrt(denom));
     float p90 = 1.0 / pow(1.0 + g2, 1.5);
     return p / max(p90, 1e-5);
@@ -223,13 +229,9 @@ vec4 traceClouds(vec3 rayDir, float maxDist, int maxStepCap) {
     float sunOD  = (sunVis  > 1e-3) ? evalLightOpticalDepth(hitPos, sunDir,  cloudAlt, halfH, wind) : 0.0;
     float moonOD = (moonVis > 1e-3) ? evalLightOpticalDepth(hitPos, moonDir, cloudAlt, halfH, wind) : 0.0;
 
-    // Dual-lobe multi-scattering Beer-Lambert transmittance.
-    float sunBeer  = 0.72 * exp(-sunOD  * 3.4) + 0.28 * exp(-sunOD  * 0.65);
-    float moonBeer = 0.72 * exp(-moonOD * 3.4) + 0.28 * exp(-moonOD * 0.65);
-
-    // Thin cloud rims glow brightly while thick flat undersides deepen gracefully into cool sky shadow.
-    float rimScatter = mix(0.26 + 0.74 * sunBeer,  1.0, heightCurve * 0.78);
-    float moonScatter = mix(0.26 + 0.74 * moonBeer, 1.0, heightCurve * 0.78);
+    float sunBeer, moonBeer;
+    float rimScatter = cloudRimScatter(sunOD, heightCurve, sunBeer);
+    float moonScatter = cloudRimScatter(moonOD, heightCurve, moonBeer);
 
     // Normalized Cornette-Shanks forward Mie halo (dreamy golden/silver rim toward the sun).
     float cosTheta   = dot(rayDir, sunDir);

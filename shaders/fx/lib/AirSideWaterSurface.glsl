@@ -1,5 +1,6 @@
 #ifndef LIB_AIR_SIDE_WATER_SURFACE_GLSL
 #define LIB_AIR_SIDE_WATER_SURFACE_GLSL
+#include "/fx/lib/TranslucentLayer.glsl"
 
 void shadeAirSideWater(vec3 worldPosition, vec3 viewPosition, vec3 N, vec3 geoNormal, vec3 toEye,
                        float distanceToEye, float thickness, vec3 biomeColor, vec3 albedo,
@@ -28,10 +29,10 @@ void shadeAirSideWater(vec3 worldPosition, vec3 viewPosition, vec3 N, vec3 geoNo
     if (isEyeInWater == 0) {
         vec3 apTrans, apInscatter;
         evalAerialPerspective(worldPosition, -toEye, skyLight, apTrans, apInscatter);
-        L = L * apTrans + apInscatter * (1.0 - T);
+        L = layerAerialPerspective(L, T, apTrans, apInscatter);
     }
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
-    radiance = vec4(L, saturate(1.0 - luma(T)));
+    radiance = packLayerRadiance(L, T);
     transmission = vec4(T, 0.0);
 }
 

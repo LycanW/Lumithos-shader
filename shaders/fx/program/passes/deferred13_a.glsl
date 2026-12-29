@@ -4,6 +4,9 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(8, 8, 1);
 
 #ifdef LUMI_FOG_TERRAIN_GRID
+#define WRITE_FRAME_ATLAS
+#include "/fx/lib/FrameAtlas.glsl"
+
 int groundAt(ivec2 cell) {
     if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(fogGridSide)))) return fogMissing;
     int y = FOG_HEIGHT(fogCellIndex(cell));
@@ -13,14 +16,13 @@ int groundAt(ivec2 cell) {
 float fogRandom(ivec2 cell, int mask) {
     uvec2 p = uvec2(cell & mask);
     uint h = p.x * 0x9e3779b9u ^ p.y * 0x85ebca6bu;
-    h = (h ^ (h >> 16u)) * 0x21f0aaadu;
-    return float(h ^ (h >> 15u)) * (1.0 / 4294967296.0);
+    return float(terrainHashMix(h)) * (1.0 / 4294967296.0);
 }
 
 float fogPatch(vec2 p, int mask) {
     ivec2 i = ivec2(floor(p));
     vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
+    f = smoothstep(0.0, 1.0, f);
     return mix(mix(fogRandom(i, mask), fogRandom(i + ivec2(1, 0), mask), f.x),
                mix(fogRandom(i + ivec2(0, 1), mask), fogRandom(i + 1, mask), f.x), f.y);
 }
@@ -29,10 +31,10 @@ float fogPatch(vec2 p, int mask) {
 void main() {
     #ifdef LUMI_FOG_TERRAIN_GRID
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
-    int index = fogCellIndex(cell);
+    ivec2 fogTexel = fogLayerOrigin + cell;
     int ground = groundAt(cell);
     if (ground == fogMissing) {
-        writeFogLayer(index, vec4(0.0));
+        imageStore(exposureImg, fogTexel, vec4(0.0));
         return;
     }
     // Opposing banks distinguish a depression from a single hillside or ridge.
@@ -76,7 +78,7 @@ void main() {
     float extinction = cover * persistence * diurnalScale * float(FOG_DENSITY)
                      * (0.0012 + 0.005 * moist + 0.0114 * basin * retention);
     float floorY = float(ground) / 16.0 - cameraPositionFract.y;
-    writeFogLayer(index, vec4(floorY, thickness, extinction, 1.0));
+    imageStore(exposureImg, fogTexel, vec4(floorY, thickness, extinction, 1.0));
     if (extinction > 0.0) {
         atomicMin(FOG_BOTTOM, int(floor(floorY)) - 3);
         atomicMax(FOG_TOP, int(ceil(floorY + thickness)) + 2);

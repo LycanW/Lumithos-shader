@@ -1,6 +1,11 @@
 #ifndef LIB_TERRAIN_GRID_GLSL
 #define LIB_TERRAIN_GRID_GLSL
-#include "/fx/lib/FrameControl.glsl"
+#include "/lib/Resources.glsl"
+
+uint terrainHashMix(uint h) {
+    h = (h ^ (h >> 16u)) * 0x21f0aaadu;
+    return h ^ (h >> 15u);
+}
 
 // Existing hosts keep terrain fog unless they explicitly select the haze-only path.
 #if defined(TERRAIN_FOG) && !defined(LUMI_FOG_NO_TERRAIN_MEDIUM)
@@ -31,20 +36,10 @@ const int fogHeightWord = int(lodLightSlots + lodRegionWords);
 #else
 const int fogHeightWord = 0;
 #endif
-const int fogLayerRecord = (fogHeightWord + fogCellCount) / 4;
-const int fogBoundsRecord = fogLayerRecord + fogCellCount;
+const int fogBoundsRecord = (fogHeightWord + fogCellCount) / 4;
 #define FOG_HEIGHT(i) TERRAIN_WORD(fogHeightWord + int(i))
 #define FOG_BOTTOM lumiFrame.terrainRecords[fogBoundsRecord].x
 #define FOG_TOP    lumiFrame.terrainRecords[fogBoundsRecord].y
-
-// Layer components: camera-relative ground height, thickness, extinction and valid weight.
-vec4 readFogLayer(int cell) {
-    return intBitsToFloat(lumiFrame.terrainRecords[fogLayerRecord + cell]);
-}
-
-void writeFogLayer(int cell, vec4 layer) {
-    lumiFrame.terrainRecords[fogLayerRecord + cell] = floatBitsToInt(layer);
-}
 
 vec2 fogGridPosition(vec2 relativeXZ) {
     return (vec2(cameraPositionInt.xz & 7) + cameraPositionFract.xz + relativeXZ) * 0.125 + 32.0;

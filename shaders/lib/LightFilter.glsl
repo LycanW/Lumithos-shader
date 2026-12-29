@@ -1,7 +1,9 @@
 #ifndef LIB_LIGHT_FILTER_GLSL
 #define LIB_LIGHT_FILTER_GLSL
 
-#include "/lib/Resources.glsl"
+#include "/lib/DiffuseSampling.glsl"
+#include "/lib/SpecularSampling.glsl"
+#include "/lib/SurfaceGuide.glsl"
 
 uniform sampler2D lightGuideTex;
 uniform sampler2D diffuseWorkTex;
@@ -20,8 +22,12 @@ bool inFrame(ivec2 p) {
     return all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, ivec2(screenSize())));
 }
 
+vec3 filterViewPosition(ivec2 p) {
+    return screenToView(vec3((vec2(p) + 0.5) * texelSize(), texelFetch(depthtex1, p, 0).r));
+}
+
 FilterSurface decodeFilterSurface(vec4 guide) {
-    return FilterSurface(unpackNormal16(uint(guide.x)), unpackNormal16(uint(guide.y)), guide.z, guide.w);
+    return FilterSurface(filterNormal(guide.x), filterNormal(guide.y), guide.z, guide.w);
 }
 
 FilterSurface filterSurface(ivec2 p) {
@@ -31,25 +37,6 @@ FilterSurface filterSurface(ivec2 p) {
 // Four full-resolution tiles: slow/intermediate, fast, prepared sample, spatial result.
 ivec2 workPixel(ivec2 p, int tile) {
     return p + ivec2(tile & 1, tile >> 1) * ivec2(screenSize());
-}
-
-bool diffuseTraced(ivec2 p) {
-    #if DIFFUSE_TRACE_RES == 0
-        int y = frameCounter & 1;
-        return all(equal(p & 1, ivec2(((frameCounter >> 1) ^ y) & 1, y)));
-    #elif DIFFUSE_TRACE_RES == 1
-        return ((p.x ^ p.y ^ frameCounter) & 1) == 0;
-    #else
-        return true;
-    #endif
-}
-
-bool glossTraced(ivec2 p) {
-    #ifdef SPECULAR_CHECKERBOARD
-        return ((p.x ^ p.y ^ frameCounter) & 1) == 0;
-    #else
-        return true;
-    #endif
 }
 
 // Dot the difference between the two perspective view positions with the receiver plane normal.
@@ -71,7 +58,10 @@ bool sameFilterPlane(float depth, vec3 receiverFace, vec3 sampleFace) {
 float weightOnFilterPlane(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta) {
     float gap = (b.z - a.z) * plane.incidence + b.z * dot(vec2(delta), plane.pixelSlope);
     float dz = max(0.008, a.z * texelSize().y * 2.0);
-    return exp(-abs(gap) / dz) * pow(max(dot(a.normal, b.normal), 0.0), 8.0);
+    float cosine = max(dot(a.normal, b.normal), 0.0);
+    float cos2 = cosine * cosine;
+    float cos4 = cos2 * cos2;
+    return exp(-abs(gap) / dz) * (cos4 * cos4);
 }
 
 float surfaceWeight(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta) {
@@ -85,19 +75,16 @@ float glossWeight(float a, float b, float cosine) {
     return exp(-abs(a-b) / width - max(1.0-cosine, 0.0) / (width*width));
 }
 
+float filterTapWeight(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta, bool glossy) {
+    float weight = surfaceWeight(a, b, plane, delta);
+    if (glossy) weight *= glossWeight(a.rough, b.rough, dot(a.normal, b.normal));
+    return weight;
+}
+
 // Fraction of the optical path beyond the reflector, bounded even for sky hits.
 float reflectionFraction(float distance, float eyeDistance) {
     if (distance >= 65504.0) return 1.0;
     return distance / max(distance + eyeDistance, 1e-5);
-}
-
-// Checkerboard reconstruction and temporal history have different clocks.
-bool diffuseField(ivec2 p) {
-    #if DIFFUSE_TRACE_RES == 0
-        return ((p.x ^ p.y ^ (frameCounter >> 1)) & 1) == 0;
-    #else
-        return diffuseTraced(p);
-    #endif
 }
 
 float nextHistoryAge(float previousAge, float coverage, float maxAge) {

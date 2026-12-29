@@ -28,7 +28,7 @@ void main() {
     vTangent = vec4(mat3(gbufferModelViewInverse) * (gl_NormalMatrix * at_tangent.xyz), at_tangent.w);
     vTexCoord  = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
     vColor     = gl_Color;
-    vSkyLight  = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
+    vSkyLight  = decodeLightmapChannel(gl_MultiTexCoord1.y);
 
     #ifndef TRANSLUCENT_ENTITY
         if (renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT) vColor.a = 1.0;

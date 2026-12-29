@@ -7,6 +7,7 @@
 // - DilateMotionVector (official FSR 3.1 sign: mv = prevUV - currUV) -> lightGuideImg (rgba32f).
 // - ReconstructPrevDepth via atomicMax into binding 7 SSBO.
 // - Writes raw reactive / transparency-composition masks + farthestDepthInMeters -> scratchImg tile (1, 0).
+#include "/fx/lib/Bilinear.glsl"
 #include "/fx/lib/CompositeDepth.glsl"
 #include "/fx/lib/WaterVolume.glsl"
 #include "/fx/lib/TerrainFog.glsl"
@@ -112,7 +113,7 @@ vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth
         if (depth == vec2(0.0)) {
             transMask = clamp(1.0 - tMin, 0.25, 0.85);
         } else if (nativeTransmission.a < 0.5) {
-            float dist = linearizeDepth((depth.x + depth.y) / 2048.0);
+            float dist = linearizeDepth(unpackLayerDepth(depth));
             transMask = mix(0.35, 0.08, smoothstep(32.0, 128.0, dist));
         }
     }
@@ -139,23 +140,13 @@ void reconstructPrevDepth(ivec2 px, ivec2 rRes, float nearestDepth, vec2 mv) {
     mv *= float(moving);
 
     vec2 uv = (vec2(px) + 0.5) / vec2(rRes);
-    vec2 reprojectedUv = uv + mv;
-    vec2 pxSample = reprojectedUv * vec2(rRes) - 0.5;
-    ivec2 basePos = ivec2(floor(pxSample));
-    vec2 frac = pxSample - vec2(basePos);
-
-    ivec2 offsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
-    float weights[4] = float[4](
-        (1.0 - frac.x) * (1.0 - frac.y),
-        frac.x * (1.0 - frac.y),
-        (1.0 - frac.x) * frac.y,
-        frac.x * frac.y
-    );
+    ivec2 basePos;
+    vec4 weights = fsr3ReconDepthFootprint(uv, mv, rRes, basePos);
 
     uint enc = fsr3EncodeDepth(nearestDepth);
     for (int i = 0; i < 4; ++i) {
         if (weights[i] > FSR3_RECON_DEPTH_BILINEAR_THRESH) {
-            ivec2 storePos = basePos + offsets[i];
+            ivec2 storePos = basePos + bilinearCorner(i);
             if (fsr3IsOnScreen(storePos, rRes)) {
                 atomicMax(fsr3ReconDepth.depthEnc[fsr3ReconDepthIndex(storePos, rRes)], enc);
             }
@@ -266,7 +257,7 @@ void prepareFsrInputs() {
         } else
     #endif
     if (sceneSkyDepth(nearestDepth)) {
-        vec3 skyDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
+        vec3 skyDir = screenSkyDirection(uv);
         vec4 currClip = gbufferProjection * vec4(mat3(gbufferModelView) * skyDir, 1.0);
         vec4 prevClip = gbufferPreviousProjection * vec4(mat3(gbufferPreviousModelView) * skyDir, 1.0);
         if (currClip.w > 0.0 && prevClip.w > 0.0) {
@@ -279,18 +270,20 @@ void prepareFsrInputs() {
         vec3 reprojTarget = viewToWorld(screenToSceneView(nearestUV, nearestDepth));
         vec2 refUV = nearestUV;
 
-        // Metal-only planar mirror virtual reflection reprojection.
-        if (!isTranslucent && !centerEntity && centerDepth < 0.999999 && abs(opaqueTemporalDepth - nearestDepth) < 0.002
-            && centerRough < 0.08 && dot(centerShadeN, centerGeoN) > 0.998 && isLabPBRMetal(centerF0)) {
-            vec3 centerView = screenToView(vec3(uv, centerDepth));
-            vec3 centerWorld = viewToWorld(centerView);
-            float hitDist = texelFetch(colortex4, px, 0).a;
-            if (hitDist > 0.05 && hitDist < 256.0) {
-                vec3 eyeRayDir = normalize(mat3(gbufferModelViewInverse) * centerView);
-                reprojTarget = centerWorld + eyeRayDir * hitDist;
-                refUV = uv;
+        #ifdef SPECULAR_REFLECTIONS
+            // Metal-only planar mirror virtual reflection reprojection.
+            if (!isTranslucent && !centerEntity && centerDepth < 0.999999 && abs(opaqueTemporalDepth - nearestDepth) < 0.002
+                && centerRough < 0.08 && dot(centerShadeN, centerGeoN) > 0.998 && isLabPBRMetal(centerF0)) {
+                vec3 centerView = screenToView(vec3(uv, centerDepth));
+                vec3 centerWorld = viewToWorld(centerView);
+                float hitDist = texelFetch(colortex4, px, 0).a;
+                if (hitDist > 0.05 && hitDist < 256.0) {
+                    vec3 eyeRayDir = normalize(mat3(gbufferModelViewInverse) * centerView);
+                    reprojTarget = centerWorld + eyeRayDir * hitDist;
+                    refUV = uv;
+                }
             }
-        }
+        #endif
 
         vec2 prevAtRef = reprojectScreenUV(refUV, reprojTarget);
         if (prevAtRef.x >= 0.0) {
@@ -299,11 +292,12 @@ void prepareFsrInputs() {
         }
     }
 
-    reconstructPrevDepth(px, rRes, nearestDepth, mv);
+    vec4 motionGuide = vec4(mv, nearestDepth, float(validMotion));
+    if (validMotion) reconstructPrevDepth(px, rRes, nearestDepth, mv);
 
     float prevHandOrMirrorFlag = 0.0;
     vec2 prevUV = uv + mv;
-    if (frameCounter > 1 && validMotion && fsr3IsUvInside(prevUV)) {
+    if (fsr3CanReproject(motionGuide, prevUV)) {
         ivec2 prevGuidePx = clamp(ivec2(prevUV * vec2(rRes)), ivec2(0), rRes - 1);
         if (texelFetch(prevGuideTex, prevGuidePx + prevGuideOffset(frameCounter - 1), 0).w < 0.0) {
             prevHandOrMirrorFlag = 1.0;
@@ -333,5 +327,5 @@ void prepareFsrInputs() {
 
     imageStore(scratchImg, px, roundHalf(vec4(currHdr, currLuma)));
     imageStore(scratchImg, px + rawMaskOff, roundHalf(vec4(reactiveMask, transCompMask, farthestDepthInMeters, prevHandOrMirrorFlag)));
-    imageStore(lightGuideImg, px, vec4(mv.x, mv.y, nearestDepth, validMotion ? 1.0 : 0.0));
+    imageStore(lightGuideImg, px, motionGuide);
 }

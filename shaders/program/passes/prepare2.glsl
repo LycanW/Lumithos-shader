@@ -1,177 +1,319 @@
-
-// Resolve the material emission of the voxel lights registered by shadow.gsh and bin them for NEE.
+// Resolve unified emission (Track 1 cubes + Track 2 non-cubes, including pure LabPBR material emitters)
+// for the voxel candidates registered during scene capture.
 #include "/lib/EmitterGeometry.glsl"
 #include "/lib/EmitterAtlas.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(64, 1, 1); // 64 * 64 = 4,096 = MAX_SCENE_LIGHTS
 
-float lightTexelEmission(vec2 uv, ivec2 specSize, float blockEmit, vec3 albedo, out bool authored) {
-    ivec2 px = clamp(ivec2(uv * vec2(specSize)), ivec2(0), specSize - 1);
-    vec2 ga = texelFetch(colortex15, px, 0).ga;
-    float pbr = decodeLabPBREmission(ga.y);
-    authored = pbr > 0.0;
-    return surfaceEmission(pbr, blockEmit, ga.x, albedo);
+#include "/lib/EmitterBuild.glsl"
+
+uint packFaceWeights(float faceFlux[6], uint emittingFaces) {
+    float maxW = 0.0;
+    for (uint f = 0u; f < 6u; ++f) {
+        if ((emittingFaces & (1u << f)) != 0u) maxW = max(maxW, faceFlux[f]);
+    }
+    if (maxW <= 0.0) return 0u;
+    uint packedWeights = 0u;
+    for (uint f = 0u; f < 6u; ++f) {
+        if ((emittingFaces & (1u << f)) == 0u) continue;
+        uint q = uint(clamp(round(31.0 * faceFlux[f] / maxW), 1.0, 31.0));
+        packedWeights |= q << (5u * f);
+    }
+    return packedWeights;
 }
 
-void binLight(ivec3 voxel, uint head, uint idx, float strength, vec3 color) {
-    if (strength <= 1e-4 || maxOf(color) <= 0.0) return;
-    uint address = voxelLinearIndex(voxel);
-    if (atomicCompSwap(surfacePool.surfaces[address].primHead, head, head | 0x80000000u) != head) return;
-    ivec3 cell = voxel / 32;
-    uint id = uint(cell.x + LIGHT_CELL_XZ * (cell.z + LIGHT_CELL_XZ * cell.y));
-    uint slot = atomicAdd(lightList.cellCount[id], 1u);
-    if (slot < LIGHT_CELL_CAP) {
-        lightList.cellLights[id * LIGHT_CELL_CAP + slot] = idx;
+// Both capture representations use the same six integration points on
+// each source triangle. Merging a quad cannot remove an emissive sprite.
+void integrateEmitterTriangle(vec2 a, vec2 b, vec2 c, vec3 origin, vec3 e1, vec3 e2,
+                              vec3 tintSrgb, float primEmit, bool primTrans, ivec2 specSize,
+                              inout vec3 rgbSum, inout vec3 posSum, inout float weight, inout bool material) {
+    const vec2 baryUV[6] = vec2[6](
+        vec2(0.333333, 0.333333),
+        vec2(0.60, 0.20),
+        vec2(0.20, 0.60),
+        vec2(0.20, 0.20),
+        vec2(0.76, 0.12),
+        vec2(0.12, 0.76)
+    );
+
+    for (int s = 0; s < 6; ++s) {
+        vec2 uv = baryUV[s];
+        vec2 atlasUV = a * (1.0 - uv.x - uv.y) + b * uv.x + c * uv.y;
+        vec4 tex = textureLod(colortex14, atlasUV, 0.0);
+        if (tex.a < 0.1) continue;
+        vec3 albedo = srgbToLinear(tex.rgb * tintSrgb);
+        bool authored;
+        float emission = lightTexelEmission(atlasUV, specSize,
+            primEmit * (primTrans ? tex.a : 1.0), albedo, authored);
+        if (emission <= 0.0) continue;
+        vec3 radiance = albedo * emission;
+        float w = luma(radiance);
+        vec3 p = origin + e1 * uv.x + e2 * uv.y;
+        rgbSum += radiance;
+        posSum += clamp(p, vec3(0.02), vec3(0.98)) * w;
+        weight += w;
+        material = material || authored;
     }
-    surfacePool.surfaces[address].primHead = head | ((slot < LIGHT_CELL_CAP ? slot + 1u : 0u) << 21u);
+}
+
+// Test the reversed winding on the captured SNORM grid, including
+// both anchors rather than the AABB of a rotated rectangle.
+bool reversedEmitterQuad(ScenePrim a, ScenePrim b) {
+    if (!isSceneQuad(a.traversal.x) || !isSceneQuad(b.traversal.x)) return false;
+    if (any(notEqual(a.material, b.material))) return false;
+    vec3 a0, ae, ad, b0, be, bd;
+    unpackScenePrimGeo(a.geo, a.traversal.x, a0, ae, ad);
+    unpackScenePrimGeo(b.geo, b.traversal.x, b0, be, bd);
+    vec3 a2 = quadAnchor(a.geo, a.traversal.x);
+    vec3 b2 = quadAnchor(b.geo, b.traversal.x);
+    // Mirroring along the first edge or across it swaps each opposite corner pair.
+    bool along = all(equal(ae, -be));
+    if (!along && any(notEqual(ae, be))) return false;
+    vec3 otherStart = along ? b0 : b2;
+    vec3 otherEnd = along ? b2 : b0;
+    vec3 delta = sceneSnorm(ae);
+    vec3 err = max(abs(sceneSnorm(a0) + delta - sceneSnorm(otherStart)),
+                   abs(sceneSnorm(a2) - delta - sceneSnorm(otherEnd)));
+    // Each starting position and edge was rounded independently.
+    // An exact sum may differ by one lattice unit after capture.
+    vec3 na = cross(ae, ad);
+    vec3 nb = cross(be, bd);
+    float orientation = dot(na, nb);
+    return all(lessThanEqual(err, vec3(1.0))) && orientation < 0.0
+        && orientation * orientation >= 0.99999 * dot(na, na) * dot(nb, nb);
 }
 
 void main() {
     uint idx = gl_GlobalInvocationID.x;
-    uint lCount = min(lightList.lightCount, MAX_SCENE_LIGHTS);
-    if (idx < lCount) {
-        lightList.shapes[idx] = uvec2(0u);
-        vec4 pAndP = lightList.lights[idx].posAndPower;
-        ivec3 v = ivec3(floor(pAndP.xyz));
-        if (!inVoxelBounds(v)) {
-            lightList.lights[idx].posAndPower.w = 0.0;
-            return;
-        }
-        uint slot = voxelLinearIndex(v);
-        SurfaceVoxel sv = readSurface(slot);
-        ivec2 atlasTexSize = max(textureSize(colortex14, 0), ivec2(1));
-        vec2  invAtlasSize = 1.0 / vec2(atlasTexSize);
-        ivec2 specSize = textureSize(colortex15, 0);
+    uint lCount = emitterCandidateCount();
+    if (idx >= lCount) return;
 
-        // 1) Track 1 full-cube emitters
-        uint bestDesc = 0u;
-        uint bestFace = 0u;
-        uint bestEmit4 = 0u;
-        uint emittingFaces = 0u;
-        for (uint f = 0u; f < 6u; ++f) {
-            uint d = sv.face[f];
-            if (d == 0u) continue;
-            uint e4 = (d >> 27u) & 15u;
-            if (e4 > 0u) emittingFaces |= 1u << f;
-            if (e4 > bestEmit4) {
-                bestEmit4 = e4;
-                bestDesc = d;
-                bestFace = f;
-            }
-        }
-        if (bestEmit4 > 0u) {
-            bool isTinted, isTrans;
-            float blockEmit;
-            vec2 uv = decodeFaceAtlasUV(bestDesc, bestFace, vec3(0.5), invAtlasSize, isTinted, isTrans, blockEmit);
-            vec4 tex = textureLod(colortex14, uv, 2.0);
-            vec3 tintSrgb = isTinted ? unpackTint(sv.tintAndSky) : vec3(1.0);
-            vec3 albLin = srgbToLinear(tex.rgb * tintSrgb);
-            bool authored;
-            float emitStr = lightTexelEmission(uv, specSize, blockEmit * (isTrans ? tex.a : 1.0), albLin, authored);
-            vec3 finalPos = vec3(v) + 0.5;
-            lightList.lights[idx].posAndPower  = vec4(finalPos, emitStr);
-            lightList.lights[idx].colorAndMeta = vec4(albLin, 0.5);
-            lightList.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 0u);
-            binLight(v, sv.primHead, idx, emitStr, albLin);
-            return;
-        }
+    lightList.pending[idx] = 0u;
+    lightList.shapes[idx] = uvec4(0u);
+    vec4 pAndP = lightList.lights[idx].posAndPower;
+    ivec3 v = ivec3(floor(pAndP.xyz));
+    if (!inVoxelBounds(v)) {
+        writeEmitterLight(idx, pAndP.xyz, 0.0, vec3(0.0), 0.0);
+        return;
+    }
 
-        // A non-vanilla emissive sprite can turn a formerly dark full cube
-        // into a light. Integrate every emitting face, not just its center.
-        vec4 cubeMoment = vec4(0.0);
-        for (uint f = 0u; f < 6u; ++f) {
-            uint face = sv.face[f];
-            if (face == 0u) continue;
-            vec4 moment = cubeEmitterMoment(face, atlasTexSize);
-            if ((face & (1u << 25u)) != 0u)
-                moment.rgb *= srgbToLinear(unpackTint(sv.tintAndSky));
-            if (maxOf(moment.rgb) <= 0.0) continue;
-            cubeMoment += moment;
-            emittingFaces |= 1u << f;
-        }
-        if (emittingFaces != 0u) {
-            // RIS sees total emitting power; the sampling radius reflects the
-            // strength of the luminous portion rather than the dark area.
-            float strength = maxOf(cubeMoment.rgb) / cubeMoment.a;
-            vec3 color = cubeMoment.rgb / strength;
-            lightList.lights[idx].posAndPower = vec4(vec3(v) + 0.5, strength);
-            lightList.lights[idx].colorAndMeta = vec4(color, 0.5);
-            lightList.shapes[idx] = uvec2(EMITTER_CUBE | emittingFaces, 1u);
-            if (strength > 1e-4) atomicOr(lightList.hasMaterialLight, 1u);
-            binLight(v, sv.primHead, idx, strength, color);
-            return;
-        }
+    uint slot = voxelLinearIndex(v);
+    SurfaceVoxel sv = readSurface(slot);
+    ivec2 atlasTexSize = sceneAtlasSize();
+    vec2  invAtlasSize = 1.0 / vec2(atlasTexSize);
+    ivec2 specSize = textureSize(colortex15, 0);
 
-        // 2) Track 2 non-cube emitters (torches, lanterns, candles, end rods):
-        // Sample 4 barycentric points per emissive triangle and average the hottest core texels
-        // so tall thin meshes (like torch sticks + tiny top flame) always extract the true flame color & centroid!
-        uint primIdx = sv.primHead;
-        vec3  sumCol  = vec3(0.0);
-        vec3  sumPos  = vec3(0.0);
-        float sumW    = 0.0;
-        float bestStr = 0.0;
-        bool hasAuthored = false;
-        uint triangleCount = 0u;
-        float totalArea = 0.0;
-        const vec3 baryPts[4] = vec3[4](
-            vec3(0.3333, 0.3333, 0.3334),
-            vec3(0.6666, 0.1667, 0.1667),
-            vec3(0.1667, 0.6666, 0.1667),
-            vec3(0.1667, 0.1667, 0.6666)
-        );
-        for (int guard = 0; guard < EMITTER_TRIANGLE_LIMIT && primIdx != PRIM_END; ++guard) {
-            ScenePrim pr = readScenePrimitive(primIdx);
-            uint nextIdx = pr.traversal.y;
-            uint materialFlags = pr.material.w;
-            uint e4 = (materialFlags >> 24u) & 15u;
-            if (e4 > 0u && (materialFlags & (1u << 29u)) == 0u) {
-                vec3 p0, e1, e2, tintSrgb;
-                vec2 uv0, uv1, uv2;
-                float primEmit;
-                bool primTrans;
-                uint dummyNext;
-                unpackScenePrim(pr, p0, e1, e2, uv0, uv1, uv2, tintSrgb, primEmit, primTrans, dummyNext);
-                float area = 0.5 * length(cross(e1, e2));
-                if (area > 0.0) {
-                    totalArea += area;
-                    uint entry = idx * EMITTER_TRIANGLE_LIMIT + triangleCount;
-                    emitterTriangleWrite(entry, uvec2(primIdx, floatBitsToUint(totalArea)));
-                    ++triangleCount;
-                }
-                for (int s = 0; s < 4; ++s) {
-                    vec3 b = baryPts[s];
-                    vec2 sUV = uv0 * b.x + uv1 * b.y + uv2 * b.z;
-                    vec4 tex = textureLod(colortex14, sUV, 0.0);
+    // 1) Track 1 full-cube emitters: integrate all 6 faces (both vanilla block emission and pure LabPBR emission).
+    float faceFlux[6];
+    for (uint f = 0u; f < 6u; ++f) faceFlux[f] = 0.0;
+    uint emittingFaces = 0u;
+    bool hasVanillaFace = false;
+    bool hasMaterialFace = false;
+    float bestBlockEmit = 0.0;
+    vec3 totalRgb = vec3(0.0);
+    float totalFlux = 0.0;
+    float unitEmitSum = 0.0;
+    float unitEmitCount = 0.0;
+    vec3 vanillaColorSum = vec3(0.0);
+    float vanillaColorW = 0.0;
+
+    for (uint f = 0u; f < 6u; ++f) {
+        uint d = sv.face[f];
+        if (d == 0u) continue;
+        uint e4 = faceEmissionLevel(d);
+        if (e4 > 0u) {
+            // 2x2 stratified sample per face captures partial emissive sprites better than 1 center tap.
+            vec3 faceSum = vec3(0.0);
+            float faceEmitSum = 0.0;
+            bool isTinted = false;
+            bool isTrans = false;
+            float blockEmit = 0.0;
+            vec3 tintSrgb = vec3(1.0);
+            vec3 faceNormal = faceIndexToNormal(f);
+            vec3 T, B;
+            faceBasis(f, T, B);
+            for (int sy = 0; sy < 2; ++sy) {
+                for (int sx = 0; sx < 2; ++sx) {
+                    vec3 local = 0.5 + 0.5 * faceNormal
+                               + T * ((float(sx) + 0.5) * 0.5 - 0.5)
+                               + B * ((float(sy) + 0.5) * 0.5 - 0.5);
+                    vec2 uv = decodeFaceAtlasUV(d, f, local, invAtlasSize, isTinted, isTrans, blockEmit);
+                    tintSrgb = unpackFaceTint(sv.tintAndSky, isTinted);
+                    vec4 tex = textureLod(colortex14, uv, 1.0);
                     if (tex.a < 0.1) continue;
                     vec3 albLin = srgbToLinear(tex.rgb * tintSrgb);
-                    float maxAlb = maxOf(albLin);
                     bool authored;
-                    float emitStr = lightTexelEmission(sUV, specSize, primEmit * (primTrans ? tex.a : 1.0), albLin, authored);
-                    if (hasAuthored && !authored) continue;
-                    if (authored && !hasAuthored) {
-                        // A material-authored emitter supersedes block-level estimates collected so far.
-                        hasAuthored = true;
-                        sumW = bestStr = 0.0;
-                        sumCol = sumPos = vec3(0.0);
-                    }
-                    float w = emitStr * maxAlb * maxAlb;
-                    vec3 sPos = vec3(v) + clamp(p0 + e1 * b.y + e2 * b.z, vec3(0.05), vec3(0.95));
-                    sumCol += albLin * w;
-                    sumPos += sPos * w;
-                    sumW   += w;
-                    bestStr = max(bestStr, emitStr);
+                    float e = lightTexelEmission(uv, specSize, blockEmit * (isTrans ? tex.a : 1.0), albLin, authored);
+                    faceSum += albLin * e;
+                    faceEmitSum += e;
                 }
             }
-            primIdx = nextIdx;
-        }
-        vec3 bestCol = (sumW > 0.0) ? (sumCol / sumW) : vec3(0.0);
-        vec3 bestPos = (sumW > 0.0) ? (sumPos / sumW) : (vec3(v) + 0.5);
-        lightList.lights[idx].posAndPower  = vec4(bestPos, bestStr);
-        lightList.lights[idx].colorAndMeta = vec4(bestCol, 0.18);
-        if (triangleCount > 0u) {
-            lightList.shapes[idx] = uvec2(triangleCount, floatBitsToUint(totalArea));
-            binLight(v, sv.primHead, idx, bestStr, bestCol);
+            vec3 faceRgb = faceSum * 0.25;
+            float ff = luma(faceRgb);
+            if (ff > 1e-5) {
+                emittingFaces |= 1u << f;
+                faceFlux[f] = ff;
+                totalRgb += faceRgb;
+                totalFlux += ff;
+                unitEmitSum += faceEmitSum * 0.25;
+                unitEmitCount += 1.0;
+                vanillaColorSum += faceRgb;
+                vanillaColorW += ff;
+                hasVanillaFace = true;
+                bestBlockEmit = max(bestBlockEmit, blockEmit);
+            }
+        } else {
+            vec4 moment = cubeEmitterMoment(d, atlasTexSize);
+            if (maxOf(moment.rgb) <= 0.0) continue;
+            if (faceIsTinted(d)) moment.rgb *= srgbToLinear(unpackTint(sv.tintAndSky));
+            float ff = luma(moment.rgb);
+            if (ff > 1e-5) {
+                emittingFaces |= 1u << f;
+                faceFlux[f] = ff;
+                totalRgb += moment.rgb;
+                totalFlux += ff;
+                unitEmitSum += maxOf(moment.rgb) / max(moment.a, 1e-4);
+                unitEmitCount += 1.0;
+                hasMaterialFace = true;
+            }
         }
     }
+
+    if (emittingFaces != 0u && totalFlux > 1e-5) {
+        float avgUnitEmit = unitEmitSum / max(unitEmitCount, 1.0);
+        float reach = hasVanillaFace
+            ? clamp(bestBlockEmit * LOCAL_LIGHT_MAX_REACH, 4.0, LOCAL_LIGHT_MAX_REACH)
+            : clamp(sqrt(max(maxOf(totalRgb) * 2.0, 0.0)) * LOCAL_LIGHT_MAX_REACH, 4.0, LOCAL_LIGHT_MAX_REACH);
+        vec3 color = (hasVanillaFace && vanillaColorW > 0.0)
+            ? (vanillaColorSum / max(unitEmitSum, 1e-4))
+            : (totalRgb / max(avgUnitEmit, 1e-4));
+        // A pure material emitter exposes its integrated flux to the camera probe.
+        vec3 storeColor = hasVanillaFace ? color : totalRgb;
+        uint flags = EMITTER_CUBE | emittingFaces | ((hasMaterialFace && !hasVanillaFace) ? EMITTER_MATERIAL_BIT : 0u);
+        uint packedWeights = packFaceWeights(faceFlux, emittingFaces);
+        writeEmitterLight(idx, vec3(v) + 0.5, reach, storeColor, totalFlux);
+        lightList.shapes[idx] = uvec4(flags, floatBitsToUint(totalFlux), packedWeights, floatBitsToUint(avgUnitEmit));
+        binLight(v, sv.primHead, idx, reach, totalFlux);
+        return;
+    }
+
+    // 2) Track 2 non-cube emitters: include BOTH vanilla (e4 > 0) and pure LabPBR material-emissive triangles.
+    // Integrate flux per triangle and exclude non-emitting parts (such as dark torch sticks) from emitterTris[].
+    uint primIdx = sv.primHead;
+    vec3 sumPos = vec3(0.0);
+    vec3 totalTriRgb = vec3(0.0);
+    float totalTriFlux = 0.0;
+    float totalArea = 0.0;
+    float bestTriBlockEmit = 0.0;
+    bool hasVanillaTri = false;
+    bool hasMaterialTri = false;
+
+    const int MAX_LOCAL_TRIS = 64;
+    uint localPrims[MAX_LOCAL_TRIS];
+    float localFlux[MAX_LOCAL_TRIS];
+    uint localCount = 0u;
+
+    for (int guard = 0; guard < EMITTER_TRIANGLE_LIMIT && primIdx != PRIM_END; ++guard) {
+        ScenePrim pr = readScenePrimitive(primIdx);
+        uint nextIdx = pr.traversal.y;
+        uint materialFlags = pr.material.w;
+        if (!scenePrimWater(materialFlags)) {
+            uint e4 = scenePrimEmissionLevel(materialFlags);
+            vec3 p0, e1, e2, tintSrgb;
+            vec2 uv0, uv1, uv2;
+            float primEmit;
+            bool primTrans;
+            uint dummyNext;
+            unpackScenePrim(pr, p0, e1, e2, uv0, uv1, uv2, tintSrgb, primEmit, primTrans, dummyNext);
+            bool isQuad = isSceneQuad(pr.traversal.x);
+            bool maybeEmit = (e4 > 0u) || triAtlasMayEmit(uv0, uv1, uv2, atlasTexSize)
+                          || (isQuad && triAtlasMayEmit(uv0, uv2, uv0 + uv2 - uv1, atlasTexSize));
+            if (maybeEmit) {
+                float area = emitterPrimitiveArea(length(cross(e1, e2)), isQuad);
+                if (area > 1e-6) {
+                    vec3 triRgbSum = vec3(0.0);
+                    vec3 triPosSum = vec3(0.0);
+                    float triWSum = 0.0;
+                    bool triAuthored = false;
+                    integrateEmitterTriangle(uv0, uv1, uv2, p0, e1, e2,
+                        tintSrgb, primEmit, primTrans, specSize, triRgbSum, triPosSum, triWSum, triAuthored);
+                    if (isQuad) {
+                        vec3 opposite = quadAnchor(pr.geo, pr.traversal.x);
+                        integrateEmitterTriangle(uv2, uv0 + uv2 - uv1, uv0, opposite, -e1, -e2,
+                            tintSrgb, primEmit, primTrans, specSize, triRgbSum, triPosSum, triWSum, triAuthored);
+                    }
+                    vec3 triRgb = triRgbSum * (area / (isQuad ? 12.0 : 6.0));
+                    float triFlux = luma(triRgb);
+                    if (triFlux > 1e-6 && localCount < uint(MAX_LOCAL_TRIS)) {
+                        localPrims[localCount] = primIdx;
+                        localFlux[localCount] = triFlux;
+                        localCount++;
+                        totalTriRgb += triRgb;
+                        totalTriFlux += triFlux;
+                        totalArea += area;
+                        if (triWSum > 0.0) sumPos += (triPosSum / triWSum) * triFlux;
+                        if (e4 > 0u) {
+                            hasVanillaTri = true;
+                            bestTriBlockEmit = max(bestTriBlockEmit, primEmit);
+                        } else if (triAuthored) {
+                            hasMaterialTri = true;
+                        }
+                    }
+                }
+            }
+        }
+        primIdx = nextIdx;
+    }
+
+    if (localCount == 0u || totalTriFlux <= 1e-6) {
+        writeEmitterLight(idx, pAndP.xyz, 0.0, vec3(0.0), 0.0);
+        return;
+    }
+
+    uint triStart = atomicAdd(lightList.triCount, localCount);
+    if (triStart + localCount > MAX_EMITTER_TRIANGLES) {
+        writeEmitterLight(idx, pAndP.xyz, 0.0, vec3(0.0), 0.0);
+        return;
+    }
+    // A mirrored cutout has two authored sides but only one area from a
+    // receiver. Merge the proposal mass and choose the facing UVs at draw time.
+    uint count = 0u, tail = localCount;
+    float running = 0.0;
+    for (uint k = 0u; k < localCount; ++k) {
+        uint front = localPrims[k];
+        if (front == PRIM_END) continue;
+        uint ref = front;
+        float flux = localFlux[k];
+        ScenePrim pr = readScenePrimitive(front);
+        if (isSceneQuad(pr.traversal.x)) {
+            for (uint j = k + 1u; j < localCount; ++j) {
+                uint back = localPrims[j];
+                if (back == PRIM_END) continue;
+                if (!reversedEmitterQuad(pr, readScenePrimitive(back))) continue;
+                // These records are private to this voxel, with one emitter writer.
+                PRIM_TRAVERSAL(front).x |= PRIM_HAS_REVERSE;
+                PRIM_TRAVERSAL(back).x |= PRIM_HAS_REVERSE;
+                --tail;
+                EMITTER_TRI(triStart + tail) = uvec2(back, 0u);
+                ref |= tail << EMITTER_REVERSE_SHIFT;
+                flux += localFlux[j];
+                localPrims[j] = PRIM_END;
+                break;
+            }
+        }
+        running += flux;
+        EMITTER_TRI(triStart + count) = uvec2(ref, floatBitsToUint(running));
+        ++count;
+    }
+
+    vec3 bestPos = vec3(v) + sumPos / totalTriFlux;
+    vec3 avgColor = totalTriRgb / max(totalArea, 1e-4);
+    float reach = hasVanillaTri
+        ? clamp(bestTriBlockEmit * LOCAL_LIGHT_MAX_REACH, 4.0, LOCAL_LIGHT_MAX_REACH)
+        : clamp(sqrt(max(maxOf(totalTriRgb) * 4.0, 0.0)) * LOCAL_LIGHT_MAX_REACH, 4.0, LOCAL_LIGHT_MAX_REACH);
+    writeEmitterLight(idx, bestPos, reach, avgColor, totalTriFlux);
+    uint triFlags = count | ((hasMaterialTri && !hasVanillaTri) ? EMITTER_MATERIAL_BIT : 0u);
+    lightList.shapes[idx] = uvec4(triFlags, triStart, floatBitsToUint(running), floatBitsToUint(totalArea));
+    binLight(v, sv.primHead, idx, reach, totalTriFlux);
 }

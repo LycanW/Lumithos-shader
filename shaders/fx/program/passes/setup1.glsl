@@ -27,16 +27,25 @@ vec2 cloudHash22(ivec2 cell, uint seed) {
     return vec2(float(h1 & 0x00ffffffu), float(h2 & 0x00ffffffu)) * (1.0 / 16777216.0);
 }
 
-float tileValueNoise2D(vec2 uv, int pxPeriod, int pyPeriod, uint seed) {
-    vec2 p = vec2(uv.x * float(pxPeriod), uv.y * float(pyPeriod));
-    ivec2 i0 = ivec2(floor(p));
-    vec2 f = p - vec2(i0);
-    // C2-continuous quintic interpolation
-    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+vec2 cloudNoiseCell(vec2 uv, int pxPeriod, int pyPeriod, out ivec2 cell) {
+    vec2 p = uv * vec2(pxPeriod, pyPeriod);
+    cell = ivec2(floor(p));
+    return p - vec2(cell);
+}
 
-    ivec2 c00 = ivec2((i0.x % pxPeriod + pxPeriod) % pxPeriod, (i0.y % pyPeriod + pyPeriod) % pyPeriod);
-    ivec2 c10 = ivec2(((i0.x + 1) % pxPeriod + pxPeriod) % pxPeriod, c00.y);
-    ivec2 c01 = ivec2(c00.x, ((i0.y + 1) % pyPeriod + pyPeriod) % pyPeriod);
+int wrapCloudCell(int index, int period) {
+    return (index % period + period) % period;
+}
+
+float tileValueNoise2D(vec2 uv, int pxPeriod, int pyPeriod, uint seed) {
+    ivec2 i0;
+    vec2 f = cloudNoiseCell(uv, pxPeriod, pyPeriod, i0);
+    // C2-continuous quintic interpolation
+    vec2 u = quinticFade(f);
+
+    ivec2 c00 = ivec2(wrapCloudCell(i0.x, pxPeriod), wrapCloudCell(i0.y, pyPeriod));
+    ivec2 c10 = ivec2(wrapCloudCell(i0.x + 1, pxPeriod), c00.y);
+    ivec2 c01 = ivec2(c00.x, wrapCloudCell(i0.y + 1, pyPeriod));
     ivec2 c11 = ivec2(c10.x, c01.y);
 
     float v00 = cloudHash22(c00, seed).x;
@@ -48,16 +57,15 @@ float tileValueNoise2D(vec2 uv, int pxPeriod, int pyPeriod, uint seed) {
 
 // Periodic Worley F1 island kernel (1 - distance) breaks up connected noise ridges into distinct clouds.
 float tileWorley2D(vec2 uv, int pxPeriod, int pyPeriod, uint seed) {
-    vec2 p = vec2(uv.x * float(pxPeriod), uv.y * float(pyPeriod));
-    ivec2 i0 = ivec2(floor(p));
-    vec2 f = p - vec2(i0);
+    ivec2 i0;
+    vec2 f = cloudNoiseCell(uv, pxPeriod, pyPeriod, i0);
 
     float minD2 = 10.0;
     for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {
             ivec2 cc = ivec2(
-                ((i0.x + dx) % pxPeriod + pxPeriod) % pxPeriod,
-                ((i0.y + dy) % pyPeriod + pyPeriod) % pyPeriod
+                wrapCloudCell(i0.x + dx, pxPeriod),
+                wrapCloudCell(i0.y + dy, pyPeriod)
             );
             vec2 r = cloudHash22(cc, seed);
             vec2 o = vec2(float(dx), float(dy)) + (0.12 + 0.76 * r) - f;

@@ -72,8 +72,7 @@ vec4 nubisGroupMarch(vec3 origin, vec3 ray, vec2 span, int cap, float jitter) {
             for (int j = 1; j < teamSize; ++j) sum += partialSun[lane + j];
             #ifdef NUBIS_CONTINUOUS_TRANSPORT
             // Same Nubis scattering lobes, with the view phase deferred to resolve.
-            scattering[sampleId] = lightSites[sampleId].y * vec3(exp(-sum), 0.09 * exp(-0.24 * sum),
-                                                               mix(0.38, 1.05, exp(-0.32 * sum)));
+            scattering[sampleId] = lightSites[sampleId].y * nubisScatteringLobes(sum);
             #else
             scattering[sampleId] = lightSites[sampleId].y * nubisScattering(phase, sum);
             #endif

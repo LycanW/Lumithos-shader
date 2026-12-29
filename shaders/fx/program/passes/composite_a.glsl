@@ -87,35 +87,33 @@ void main() {
         float farDepth = texelFetch(scratchTex, rp + rawMaskOff, 0).b;
         vec2 scVal = vec2(0.0);
 
-        if (frameCounter > 1) {
-            vec2 mv = texelFetch(lightGuideTex, rp, 0).rg;
-            vec2 invR = 1.0 / vec2(rRes);
-            vec2 uv = (vec2(rp) + 0.5) * invR;
-            vec2 prevReprojUv = uv + getTaaJitterPx(max(frameCounter - 1, 0)) * invR + mv;
+        vec4 guide = texelFetch(lightGuideTex, rp, 0);
+        vec2 invR = 1.0 / vec2(rRes);
+        vec2 uv = (vec2(rp) + 0.5) * invR;
+        vec2 prevReprojUv = uv + prevTaaJitterPx() * invR + guide.xy;
 
-            if (fsr3IsUvInside(prevReprojUv)) {
-                int prevSide = (frameCounter & 1) ^ 1;
-                ivec2 prevStateOff = fsr3StateTileOff(prevSide, dRes);
-                float exposure = fsr3Exposure(exposureTex);
-                ivec2 maxR = rRes - 1;
-                ivec2 currBase = ivec2(floor((uv + getTaaJitterPx(frameCounter) * invR) * vec2(rRes)));
-                ivec2 prevBase = ivec2(floor(prevReprojUv * vec2(rRes)));
+        if (fsr3CanReproject(guide, prevReprojUv)) {
+            int prevSide = (frameCounter & 1) ^ 1;
+            ivec2 prevStateOff = fsr3StateTileOff(prevSide, dRes);
+            float exposure = fsr3Exposure(exposureTex);
+            ivec2 maxR = rRes - 1;
+            ivec2 currBase = ivec2(floor((uv + currentTaaJitterPx() * invR) * vec2(rRes)));
+            ivec2 prevBase = ivec2(floor(prevReprojUv * vec2(rRes)));
 
-                float a0 = loadCurrLumaClamped(currBase, ivec2( 0,  0), maxR, exposure);
-                float a1 = loadCurrLumaClamped(currBase, ivec2(-1,  0), maxR, exposure);
-                float a2 = loadCurrLumaClamped(currBase, ivec2( 1,  0), maxR, exposure);
-                float a3 = loadCurrLumaClamped(currBase, ivec2( 0, -1), maxR, exposure);
-                float a4 = loadCurrLumaClamped(currBase, ivec2( 0,  1), maxR, exposure);
+            float a0 = loadCurrLumaClamped(currBase, ivec2( 0,  0), maxR, exposure);
+            float a1 = loadCurrLumaClamped(currBase, ivec2(-1,  0), maxR, exposure);
+            float a2 = loadCurrLumaClamped(currBase, ivec2( 1,  0), maxR, exposure);
+            float a3 = loadCurrLumaClamped(currBase, ivec2( 0, -1), maxR, exposure);
+            float a4 = loadCurrLumaClamped(currBase, ivec2( 0,  1), maxR, exposure);
 
-                float b0 = loadPrevLumaClamped(prevBase, ivec2( 0,  0), maxR, prevStateOff, exposure);
-                float b1 = loadPrevLumaClamped(prevBase, ivec2(-1,  0), maxR, prevStateOff, exposure);
-                float b2 = loadPrevLumaClamped(prevBase, ivec2( 1,  0), maxR, prevStateOff, exposure);
-                float b3 = loadPrevLumaClamped(prevBase, ivec2( 0, -1), maxR, prevStateOff, exposure);
-                float b4 = loadPrevLumaClamped(prevBase, ivec2( 0,  1), maxR, prevStateOff, exposure);
+            float b0 = loadPrevLumaClamped(prevBase, ivec2( 0,  0), maxR, prevStateOff, exposure);
+            float b1 = loadPrevLumaClamped(prevBase, ivec2(-1,  0), maxR, prevStateOff, exposure);
+            float b2 = loadPrevLumaClamped(prevBase, ivec2( 1,  0), maxR, prevStateOff, exposure);
+            float b3 = loadPrevLumaClamped(prevBase, ivec2( 0, -1), maxR, prevStateOff, exposure);
+            float b4 = loadPrevLumaClamped(prevBase, ivec2( 0,  1), maxR, prevStateOff, exposure);
 
-                float diff = computeMinimumDifference(a0, a1, a2, a3, a4, b0, b1, b2, b3, b4);
-                scVal = vec2(diff, (diff != 0.0) ? sign(diff) : 0.0);
-            }
+            float diff = computeMinimumDifference(a0, a1, a2, a3, a4, b0, b1, b2, b3, b4);
+            scVal = vec2(diff, (diff != 0.0) ? sign(diff) : 0.0);
         }
         srcVal = vec3(scVal, farDepth);
     }

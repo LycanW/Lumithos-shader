@@ -1,5 +1,6 @@
 #ifndef LIB_WATER_VOLUME_GLSL
 #define LIB_WATER_VOLUME_GLSL
+#include "/fx/lib/Math.glsl"
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/SkyShadow.glsl"
@@ -17,18 +18,18 @@ struct WaterMedium {
 };
 
 WaterMedium waterMedium(vec3 biomeSrgb, float skyAccess) {
-    vec3 ambient = texelFetch(handSkyIrradianceTex, ivec2(2, 1), 0).rgb * skyAccess;
+    vec3 ambient = frameIrradiance(2, 1).rgb * skyAccess;
     return WaterMedium(waterExtinction(biomeSrgb), ambient, getDirectLightColor(), getShadowLightDir(), skyAccess);
 }
 
 WaterMedium cameraWaterMedium() {
     // The engine's underwater fog colour supplies the local biome hue, not radiance.
     vec3 tint = maxOf(fogColor) > 0.001 ? fogColor / maxOf(fogColor) : vec3(0.25, 0.46, 0.89);
-    WaterMedium medium = waterMedium(tint, saturate(float(eyeBrightnessSmooth.y) / 240.0));
+    WaterMedium medium = waterMedium(tint, smoothedEyeLightmap().y);
     #ifdef DIFFUSE_PATH_TRACING
         // The camera already has a visibility-traced sky hemisphere. A roof
         // should also remove that incident light from the surrounding water.
-        medium.ambient = texelFetch(handSkyIrradianceTex, ivec2(2, 0), 0).rgb;
+        medium.ambient = frameIrradiance(2, 0).rgb;
     #endif
     return medium;
 }
@@ -42,7 +43,7 @@ vec4 waterShadowWeights(vec2 uv, out vec2 gatherUV) {
     vec2 p = uv * float(shadowMapResolution) - 0.5;
     vec2 f = fract(p);
     gatherUV = (floor(p) + 1.0) / float(shadowMapResolution);
-    return vec4(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4(f.y, f.y, 1.0 - f.y, 1.0 - f.y);
+    return bilinearWeights(f).zwyx; // textureGather order
 }
 
 #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
@@ -52,18 +53,8 @@ float sampleWaterSurfaceY(vec2 xz, float posY, out float surfaceY) {
     vec2 column = xz + cameraPositionFract.xz + 31.5;
     ivec2 c = ivec2(floor(column));
     vec2 f = fract(column);
-    vec4 w = vec4(
-        (1.0 - f.x) * (1.0 - f.y),
-        f.x * (1.0 - f.y),
-        (1.0 - f.x) * f.y,
-        f.x * f.y
-    );
-    vec4 h = vec4(
-        waterColumnHeight(c),
-        waterColumnHeight(c + ivec2(1, 0)),
-        waterColumnHeight(c + ivec2(0, 1)),
-        waterColumnHeight(c + ivec2(1, 1))
-    );
+    vec4 w = bilinearWeights(f);
+    vec4 h = waterHeightQuad(c);
     vec4 valid = step(vec4(noWaterHeight + 1.0), h) * step(vec4(posY - 0.15), h);
     float mask = dot(w, valid);
     surfaceY = mask > 1e-4 ? dot(w * valid, h) / mask : noWaterHeight;
@@ -91,6 +82,11 @@ void waterSegment(vec3 origin, vec3 dir, float distanceInWater, float entryDepth
     vec3 ambientTerm = medium.ambient * (INV_PI * verticalGrad);
     vec3 directTerm = medium.direct * (dirScatter * medium.skyAccess * rainDamp * max(medium.lightDir.y, 0.0) * 0.24);
     scatter = scatterAlbedo * depthAtten * (ambientTerm + directTerm) * (1.0 - transmission);
+}
+
+vec2 waterLightEntryXZ(vec3 pos, vec3 sun, float surfaceY, out float depth) {
+    depth = max(surfaceY - pos.y, 0.0);
+    return pos.xz + sun.xz * (depth / max(sun.y, 0.2));
 }
 
 // Dedicated short-range underwater light shafts driven by refracted sunlight entering
@@ -149,14 +145,12 @@ vec3 traceUnderwaterGodrays(vec3 origin, vec3 dir, float maxDist, ivec2 px) {
             // Trace back along the refracted sun ray to the water entry point so surface
             // shadows (shorelines, bridges, trees, clouds) and wave caustics share the
             // exact same refracted direction coming from the water surface.
-            depth = max(estSurfaceY - pos.y, 0.0);
-            vec2 entryXZ = pos.xz + sun.xz * (depth / max(sun.y, 0.2));
+            vec2 entryXZ = waterLightEntryXZ(pos, sun, estSurfaceY, depth);
             float entryY;
             float entryMask = sampleWaterSurfaceY(entryXZ, pos.y, entryY);
             if (entryMask <= 1e-4) continue;
 
-            depth = max(entryY - pos.y, 0.0);
-            entryXZ = pos.xz + sun.xz * (depth / max(sun.y, 0.2));
+            entryXZ = waterLightEntryXZ(pos, sun, entryY, depth);
             vec3 entryPos = vec3(entryXZ.x, entryY + 0.06, entryXZ.y);
             cloudQueryPos = entryPos;
 

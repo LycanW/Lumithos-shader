@@ -1,11 +1,13 @@
 #include "/lib/LightFilter.glsl"
+#include "/lib/SurfaceGuide.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
 
+#if defined(DIFFUSE_PATH_TRACING) && DIFFUSE_MODE != 2
 layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
 
-// The upstream input accepts a full or horizontal checkerboard field. For 1/4
+// Only reduced-rate modes need to construct a checkerboard field. For 1/4
 // tracing, fill the missing row from the four true samples across that row.
 vec4 diffuseInput(ivec2 p, uint normals, float z) {
     if (z <= 0.0 || !diffuseField(p)) return vec4(0,0,0,-1);
@@ -31,16 +33,15 @@ vec4 diffuseInput(ivec2 p, uint normals, float z) {
     return total > 0.0 ? sum/total : vec4(0,0,0,-1);
 }
 
+#endif
+
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (!inFrame(p)) return;
-    float rough, f0;
-    bool hand;
-    readGBufferSpecMask(p, rough, f0, hand);
-    float depth = texelFetch(depthtex1, p, 0).r;
-    uint normals = texelFetch(colortex2, p, 0).r;
-    float z = hand || depth >= 0.999999 ? 0.0 : linearizeDepth(depth);
-    float gloss = hasSpecularTrace(rough, f0, hand) && !usesMirrorDirection(rough) ? rough : -1.0;
-    imageStore(diffuseWorkImg, p, diffuseInput(p,normals,z));
-    imageStore(lightGuideImg, p, vec4(float(normals & 65535u), float(normals >> 16u), gloss, z));
+    uint normals;
+    vec4 guide = readCurrentFilterGuide(p, normals);
+    #if defined(DIFFUSE_PATH_TRACING) && DIFFUSE_MODE != 2
+        imageStore(diffuseWorkImg, p, diffuseInput(p, normals, guide.w));
+    #endif
+    imageStore(lightGuideImg, p, guide);
 }

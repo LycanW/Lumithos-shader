@@ -16,10 +16,8 @@ float sampleValleyMedium(vec3 relPos, out float groundRelY, out float groundWeig
     vec2 grid = fogGridPosition(relPos.xz) - 0.5;
     ivec2 i = ivec2(floor(grid));
     if (any(lessThan(i, ivec2(0))) || any(greaterThanEqual(i, ivec2(fogGridSide - 1)))) return 0.0;
-    vec2 f = fract(grid);
-    int k = fogCellIndex(i);
-    vec4 field = mix(mix(readFogLayer(k), readFogLayer(k + 1), f.x),
-                     mix(readFogLayer(k + fogGridSide), readFogLayer(k + fogGridSide + 1), f.x), f.y);
+    vec2 fogUV = (grid + (vec2(fogLayerOrigin) + 0.5)) / vec2(frameAtlasSize);
+    vec4 field = textureLod(exposureTex, fogUV, 0.0);
     if (field.w < 0.01) return 0.0;
     groundRelY = field.x / field.w;
     groundWeight = saturate(field.w);
@@ -44,7 +42,7 @@ vec3 fogShadowVisibility(vec3 relPos, vec3 rawShadowClip, float distFromCam, vec
             vec2 gatherUV = (floor(p) + 1.0) * invShadowRes;
             vec4 opaque4 = textureGather(shadowtex1, gatherUV, 0);
             vec4 lit4 = step(vec4(ref), opaque4);
-            float opaqueVis = mix(mix(lit4.w, lit4.z, f.x), mix(lit4.x, lit4.y, f.x), f.y);
+            float opaqueVis = shadowGatherBilinear(lit4, f);
             vec3 shadowCol = vec3(opaqueVis);
             if (opaqueVis > 1e-4) {
                 vec4 all4 = textureGather(shadowtex0, gatherUV, 0);
@@ -53,9 +51,9 @@ vec3 fogShadowVisibility(vec3 relPos, vec3 rawShadowClip, float distFromCam, vec
                     // Water is tagged with alpha == 0.0; only stained glass tints air light shafts.
                     if (sc.a >= 0.05) {
                         vec4 hitTrans4 = step(all4, vec4(ref)) * lit4;
-                        float transCov = mix(mix(hitTrans4.w, hitTrans4.z, f.x), mix(hitTrans4.x, hitTrans4.y, f.x), f.y);
+                        float transCov = shadowGatherBilinear(hitTrans4, f);
                         vec3 tint = evalGlassTransmittance(sc.rgb, sc.a);
-                        shadowCol = mix(shadowCol, tint * opaqueVis, saturate(transCov / max(opaqueVis, 1e-4)));
+                        shadowCol = shadowTransmission(opaqueVis, transCov, tint);
                     }
                 }
             }
@@ -92,8 +90,8 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
     vec3 directCol = getDirectLightColor();
     bool hasDirect = maxOf(directCol) > 1e-5;
 
-    float eyeSky = saturate(float(eyeBrightnessSmooth.y) / 240.0);
-    float eyeSkySmooth = eyeSky * eyeSky * (3.0 - 2.0 * eyeSky);
+    float eyeSky = smoothedEyeLightmap().y;
+    float eyeSkySmooth = smoothstep(0.0, 1.0, eyeSky);
 
     // Natural diurnal aerosol rhythm: peaks from pre-dawn through early morning (~04:00-07:00),
     // clears to crisp dry air through afternoon (~12:00-15:00), adds a lighter evening haze at
@@ -120,7 +118,7 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
     vec3 eyePos = gbufferModelViewInverse[3].xyz;
     vec3 shadowOrigin = (shadowProjection * (shadowModelView * vec4(eyePos, 1.0))).xyz;
     vec3 shadowRayDir = mat3(shadowProjection) * (mat3(shadowModelView) * rayDir);
-    float shadowBias = max(0.015 * shadowScreenZPerBlock(), 2e-5);
+    float shadowBias = shadowTapBias();
     float invShadowRes = 1.0 / float(shadowMapResolution);
     float maxFogDist = maxVolumetricFogDistance();
     float defaultBaseRelY = ATMO_SEA_LEVEL_Y - cameraPosition.y;
@@ -171,7 +169,7 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
 
     // Ambient fog radiance follows the precomputed sky hemisphere; direct shafts remain visible
     // even when viewing sunlit openings from inside shaded arches or caves.
-    vec3 skyAmbient = texelFetch(handSkyIrradianceTex, ivec2(2, 1), 0).rgb * (INV_PI * 0.85);
+    vec3 skyAmbient = frameIrradiance(2, 1).rgb * (INV_PI * 0.85);
     float weatherSunFade = 1.0 - smoothstep(0.35, 1.0, rainStrength) * 0.85;
     vec3 inScatterAmbient = skyAmbient * (ambientIntegral * eyeSkySmooth);
     vec3 inScatterDirect  = directCol * directIntegral * (directPhase * 1.15 * weatherSunFade);

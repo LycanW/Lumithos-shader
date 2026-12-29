@@ -17,7 +17,7 @@ void main() {
     // Convert DH's normalized texel centers back to the 0..240 coordinates
     // used by the native terrain before applying the pack's lightmap curve.
     vec2 nativeLight = (gl_MultiTexCoord1.xy * 16.0 - 0.5) * 16.0;
-    lodLight = saturate((nativeLight - 8.0) / 232.0);
+    lodLight = vec2(decodeLightmapChannel(nativeLight.x), decodeLightmapChannel(nativeLight.y));
     lodMaterial = dhMaterialId;
     #ifdef LOD_OPAQUE_PASS
         uint level = uint(round(clamp(nativeLight.x / 16.0, 0.0, 15.0)));

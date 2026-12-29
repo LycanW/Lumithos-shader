@@ -13,18 +13,19 @@ uint endSkyHash(ivec2 cell) {
     return h;
 }
 
+float endSkySlice(ivec2 c, vec2 f) {
+    float a = mix(float(endSkyHash(c) >> 8), float(endSkyHash(c + ivec2(1,0)) >> 8), f.x);
+    float b = mix(float(endSkyHash(c + ivec2(0,1)) >> 8), float(endSkyHash(c + ivec2(1,1)) >> 8), f.x);
+    return mix(a, b, f.y);
+}
+
 float endSkyNoise(vec3 p) {
     ivec3 cell = ivec3(floor(p));
     const ivec2 slice = ivec2(37, 113);
     ivec2 c = cell.xy + cell.z * slice;
     vec3 f = fract(p);
     f = f*f*(3. - 2.*f);
-    float a = mix(float(endSkyHash(c) >> 8), float(endSkyHash(c + ivec2(1,0)) >> 8), f.x);
-    float b = mix(float(endSkyHash(c + ivec2(0,1)) >> 8), float(endSkyHash(c + ivec2(1,1)) >> 8), f.x);
-    c += slice;
-    float d = mix(float(endSkyHash(c) >> 8), float(endSkyHash(c + ivec2(1,0)) >> 8), f.x);
-    float e = mix(float(endSkyHash(c + ivec2(0,1)) >> 8), float(endSkyHash(c + ivec2(1,1)) >> 8), f.x);
-    return mix(mix(a, b, f.y), mix(d, e, f.y), f.z) / 16777216.;
+    return mix(endSkySlice(c, f.xy), endSkySlice(c + slice, f.xy), f.z) / 16777216.;
 }
 
 float endSkyCloud(vec3 p) {

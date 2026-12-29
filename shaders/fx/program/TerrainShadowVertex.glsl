@@ -1,6 +1,8 @@
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_shuffle : require
 #extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#define LUMI_TERRAIN_QUADS
 
 #define STAGE_VOXEL_GRID_WRITE
 #include "/fx/lib/SceneGeo.glsl"

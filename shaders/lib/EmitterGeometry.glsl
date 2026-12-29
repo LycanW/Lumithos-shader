@@ -3,8 +3,17 @@
 
 #include "/fx/lib/SceneGeo.glsl"
 
-const uint EMITTER_CUBE = 0x80000000u;
 const float EMITTER_CELL_EPSILON = 1e-4;
+
+float emitterPrimitiveArea(float crossLength, bool isQuad) {
+    return (isQuad ? 1.0 : 0.5) * crossLength;
+}
+
+// A CDF interval selects a single primitive, then a uniform point on it.
+float emitterPrimitiveInversePdf(float area, float totalFlux, float primitiveFlux) {
+    if (area <= 1e-7 || primitiveFlux <= 0.0) return 0.0;
+    return area * (totalFlux / primitiveFlux);
+}
 
 bool beyondEmitterRange(float distance) {
     return EMITTER_RANGE > 0 && distance > float(EMITTER_RANGE);

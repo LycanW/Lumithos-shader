@@ -27,25 +27,15 @@ float computeDisocclusions(vec2 uv, vec2 mv, float currentDepthViewSpace, ivec2 
     float reconMvThresh = fsr3ReconDepthMvPxThreshold(nearestDepthInMeters);
     mv *= float(fsr3Get4KVelocity(mv) > reconMvThresh);
 
-    vec2 reprojectedUv = uv + mv;
-    vec2 pxSample = reprojectedUv * vec2(rRes) - 0.5;
-    ivec2 basePos = ivec2(floor(pxSample));
-    vec2 frac = pxSample - vec2(basePos);
-
-    ivec2 offsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
-    float weights[4] = float[4](
-        (1.0 - frac.x) * (1.0 - frac.y),
-        frac.x * (1.0 - frac.y),
-        (1.0 - frac.x) * frac.y,
-        frac.x * frac.y
-    );
+    ivec2 basePos;
+    vec4 weights = fsr3ReconDepthFootprint(uv, mv, rRes, basePos);
 
     float fDisocclusion = 0.0;
     float fWeightSum = 0.0;
     bool bPotentialDisocclusion = true;
 
     for (int i = 0; i < 4 && bPotentialDisocclusion; ++i) {
-        ivec2 samplePos = clamp(basePos + offsets[i], ivec2(0), rRes - 1);
+        ivec2 samplePos = clamp(basePos + bilinearCorner(i), ivec2(0), rRes - 1);
         float w = weights[i];
         if (w > FSR3_RECON_DEPTH_BILINEAR_THRESH) {
             float prevRawDepth = fsr3DecodeDepth(fsr3ReconDepth.depthEnc[fsr3ReconDepthIndex(samplePos, rRes)]);
@@ -89,9 +79,9 @@ float computeMotionDivergence(vec2 uv, vec2 mv, float currentDepthSample, ivec2 
 
 // Official AMD FSR 3.1.4 ShadingChange (ffx_fsr3upscaler_shading_change.h).
 float computeShadingChange(vec2 uv, ivec2 dRes, ivec2 rRes) {
-    vec2 s0 = fsr3SampleRectBilinear(diffuseWorkTex, uv, fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).rg;
-    vec2 s1 = fsr3SampleRectBilinear(diffuseWorkTex, uv, fsr3ScMip1Off(dRes, rRes), fsr3ScMip1Size(rRes)).rg;
-    vec2 s2 = fsr3SampleRectBilinear(diffuseWorkTex, uv, fsr3ScMip2Off(dRes, rRes), fsr3ScMip2Size(rRes)).rg;
+    vec2 s0 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).rg;
+    vec2 s1 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip1Off(dRes, rRes), fsr3ScMip1Size(rRes)).rg;
+    vec2 s2 = fsr3SamplePyramid(diffuseWorkTex, uv, fsr3ScMip2Off(dRes, rRes), fsr3ScMip2Size(rRes)).rg;
 
     float sc = max(abs(s0.x * s0.y), max(abs(s1.x * s1.y), abs(s2.x * s2.y)));
     return saturate(sc);
@@ -183,7 +173,9 @@ void main() {
     float dilatedDepth = mvAndDepth.b;
     vec4 rawMasks = texelFetch(scratchTex, px + rawMaskOff, 0);
 
-    float fDisocclusion = computeDisocclusions(uv, mv, sceneViewDepth(dilatedDepth), rRes);
+    vec2 reprojectedUv = uv + mv;
+    bool hasHistory = fsr3CanReproject(mvAndDepth, reprojectedUv);
+    float fDisocclusion = hasHistory ? computeDisocclusions(uv, mv, sceneViewDepth(dilatedDepth), rRes) : 1.0;
     fDisocclusion = max(fDisocclusion, rawMasks.a); // Include prev-hand & entity-reflection pose invalidation.
 
     float fShadingChange = computeShadingChange(uv, dRes, rRes);
@@ -199,14 +191,13 @@ void main() {
         }
         fShadingChange = max(dilatedReactive, fShadingChange);
     #endif
-    float fMotionDivergence = computeMotionDivergence(uv, mv, dilatedDepth, rRes);
-    float fDilatedTransComp = fsr3SampleRectBilinear(scratchTex, uv, rawMaskOff, rRes).g;
+    float fMotionDivergence = hasHistory ? computeMotionDivergence(uv, mv, dilatedDepth, rRes) : 0.0;
+    float fDilatedTransComp = rawMasks.g;
     float fFinalReactiveness = max(fMotionDivergence, fDilatedTransComp);
 
     // Official AMD FSR 3.1.4 UpdateAccumulation (ffx_fsr3upscaler_prepare_reactivity.h).
-    vec2 reprojectedUv = uv + mv;
     float fAccumulation = 0.0;
-    if (frameCounter > 1 && fsr3IsUvInside(reprojectedUv)) {
+    if (hasHistory) {
         fAccumulation = saturate(fsr3SampleRectBilinear(taaHistTex, reprojectedUv, prevStateOff, rRes).g);
     }
     fAccumulation = mix(fAccumulation, 0.0, fShadingChange);
@@ -227,7 +218,7 @@ void main() {
         imageStore(taaHistImg, px + currStateOff, roundHalf(vec4(currLuma, nextAccumulation, 0.0, 0.0)));
         // Official AMD FSR 3.1.4 Thin-Feature NewLocks scatter.
         if (lockStrength > (1.0 / 100.0)) {
-            ivec2 hrPos = fsr3ComputeHrPosFromLrPos(px, getTaaJitterPx(frameCounter), rRes, dRes);
+            ivec2 hrPos = fsr3ComputeHrPosFromLrPos(px, currentTaaJitterPx(), rRes, dRes);
             if (fsr3IsOnScreen(hrPos, dRes)) {
                 imageStore(taaHistImg, hrPos + fsr3NewLocksTileOff(dRes), roundHalf(vec4(lockStrength, 0.0, 0.0, 0.0)));
             }
