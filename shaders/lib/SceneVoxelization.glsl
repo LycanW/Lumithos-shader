@@ -2,6 +2,7 @@
 #include "/lib/EmitterAtlas.glsl"
 #endif
 #ifdef VOXEL_EMITTER_LIST
+#include "/lib/EmitterStorage.glsl"
 const uint EMISSIVE_VOXEL_FLAG = 0x10000000u;
 
 void registerEmissiveVoxel(uint slot, ivec3 vCoord) {

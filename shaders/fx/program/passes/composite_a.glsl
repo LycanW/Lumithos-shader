@@ -91,14 +91,14 @@ void main() {
             vec2 mv = texelFetch(lightGuideTex, rp, 0).rg;
             vec2 invR = 1.0 / vec2(rRes);
             vec2 uv = (vec2(rp) + 0.5) * invR;
-            vec2 prevReprojUv = uv + getTaaJitterPx(max(frameCounter - 1, 0)) * invR + mv;
+            vec2 prevReprojUv = uv + prevTaaJitterPx() * invR + mv;
 
             if (fsr3IsUvInside(prevReprojUv)) {
                 int prevSide = (frameCounter & 1) ^ 1;
                 ivec2 prevStateOff = fsr3StateTileOff(prevSide, dRes);
                 float exposure = fsr3Exposure(exposureTex);
                 ivec2 maxR = rRes - 1;
-                ivec2 currBase = ivec2(floor((uv + getTaaJitterPx(frameCounter) * invR) * vec2(rRes)));
+                ivec2 currBase = ivec2(floor((uv + currentTaaJitterPx() * invR) * vec2(rRes)));
                 ivec2 prevBase = ivec2(floor(prevReprojUv * vec2(rRes)));
 
                 float a0 = loadCurrLumaClamped(currBase, ivec2( 0,  0), maxR, exposure);

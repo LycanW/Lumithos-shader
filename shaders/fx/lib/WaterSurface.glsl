@@ -19,7 +19,7 @@ vec3 waterSamplePosition(vec3 pos, out float detailWeight) {
     vec4 dx = dFdx(plane);
     vec4 dy = dFdy(plane);
     #ifdef TAA_ENABLED
-        vec2 jitter = getTaaJitterPx(frameCounter);
+        vec2 jitter = currentTaaJitterPx();
         vec4 delta = dx * jitter.x + dy * jitter.y;
         // A pixel intersecting the horizon can have its centre above the plane.
         if (delta.w < -0.75 * plane.w) delta *= -0.75 * plane.w / delta.w;

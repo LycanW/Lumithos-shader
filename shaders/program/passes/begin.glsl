@@ -5,6 +5,7 @@
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/LumistralSamplingStorage.glsl"
 #include "/lib/SceneReset.glsl"
+#include "/lib/EmitterStorage.glsl"
 #include "/fx/lib/RenderScale.glsl"
 #include "/fx/lib/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS

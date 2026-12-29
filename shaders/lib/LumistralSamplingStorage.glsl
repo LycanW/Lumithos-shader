@@ -133,29 +133,10 @@ vec3 lumCellMinRel(ivec3 cell, uint lod) {
     return vec3(rel) - cameraPositionFract;
 }
 
-uint lumNormalToFace(vec3 n) {
-    vec3 a = abs(n);
-    if (a.x >= a.y && a.x >= a.z) return n.x >= 0.0 ? 0u : 1u;
-    if (a.y >= a.z) return n.y >= 0.0 ? 2u : 3u;
-    return n.z >= 0.0 ? 4u : 5u;
-}
-
-vec3 lumFaceToNormal(uint face) {
-    if (face == 0u) return vec3( 1.0,  0.0,  0.0);
-    if (face == 1u) return vec3(-1.0,  0.0,  0.0);
-    if (face == 2u) return vec3( 0.0,  1.0,  0.0);
-    if (face == 3u) return vec3( 0.0, -1.0,  0.0);
-    if (face == 4u) return vec3( 0.0,  0.0,  1.0);
-    return vec3(0.0, 0.0, -1.0);
-}
-
+// Cache and guide queries use the same dominant-axis and zero-sign rule.
 void lumFaceBasis(uint face, out vec3 T, out vec3 B, out vec3 N) {
-    if (face == 0u)      { N = vec3( 1.0,  0.0,  0.0); T = vec3( 0.0, 1.0, 0.0); B = vec3(0.0, 0.0,  1.0); }
-    else if (face == 1u) { N = vec3(-1.0,  0.0,  0.0); T = vec3( 0.0, 1.0, 0.0); B = vec3(0.0, 0.0, -1.0); }
-    else if (face == 2u) { N = vec3( 0.0,  1.0,  0.0); T = vec3( 1.0, 0.0, 0.0); B = vec3(0.0, 0.0,  1.0); }
-    else if (face == 3u) { N = vec3( 0.0, -1.0,  0.0); T = vec3( 1.0, 0.0, 0.0); B = vec3(0.0, 0.0, -1.0); }
-    else if (face == 4u) { N = vec3( 0.0,  0.0,  1.0); T = vec3( 1.0, 0.0, 0.0); B = vec3(0.0, 1.0,  0.0); }
-    else                 { N = vec3( 0.0,  0.0, -1.0); T = vec3(-1.0, 0.0, 0.0); B = vec3(0.0, 1.0,  0.0); }
+    N = faceIndexToNormal(face);
+    voxelSamplingAxes(face, false, T, B);
 }
 
 uvec2 lumPackLodKey(ivec3 cell, uint face, uint lod) {

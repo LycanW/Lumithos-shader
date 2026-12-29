@@ -10,6 +10,8 @@ const ivec3 workGroups = ivec3(256, 1, 1);
 
 void main() {
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
+    if (gl_GlobalInvocationID.x == 0u)
+        lumiFrame.cloudAmbient = vec4(diffuseAtmosphere(vec3(0.0, 1.0, 0.0)), 0.0);
     // The weather field advects rigidly. Only newly exposed columns and rows need filling.
     const int side = nubisWeatherSide;
     ivec2 delta = clamp(nubisWeatherShift, ivec2(-side), ivec2(side));

@@ -5,9 +5,23 @@
 uint voxelFaceIndex(vec3 n, bool positiveZero) {
     vec3 a = abs(n);
     bvec3 positive = positiveZero ? greaterThanEqual(n, vec3(0.0)) : greaterThan(n, vec3(0.0));
-    if (a.x >= a.y && a.x >= a.z) return positive.x ? 0u : 1u;
-    if (a.y >= a.z)               return positive.y ? 2u : 3u;
-    return positive.z ? 4u : 5u;
+    uint y = positive.y ? 2u : 3u;
+    uint z = positive.z ? 4u : 5u;
+    uint yz = a.y >= a.z ? y : z;
+    return a.x >= max(a.y, a.z) ? (positive.x ? 0u : 1u) : yz;
+}
+
+vec3 faceIndexToNormal(uint faceIdx) {
+    vec3 n = vec3((faceIdx & 1u) == 0u ? 1.0 : -1.0);
+    return mix(vec3(0.0), n, equal(uvec3(faceIdx >> 1u), uvec3(0u, 1u, 2u)));
+}
+
+// Both sampling frames use Y as tangent on X faces. On +/-Y the guide
+// points its bitangent along +/-Z, the cache uses the opposite handedness.
+void voxelSamplingAxes(uint face, bool cacheFrame, out vec3 T, out vec3 B) {
+    T = face < 2u ? vec3(0, 1, 0) : vec3(face == 5u ? -1 : 1, 0, 0);
+    bool negate = ((face & 1u) != 0u) != (cacheFrame && (face >> 1u) == 1u);
+    B = face >= 4u ? vec3(0, 1, 0) : vec3(0, 0, negate ? -1 : 1);
 }
 
 // Canonical 6-face indexing:

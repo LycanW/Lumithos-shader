@@ -183,7 +183,7 @@ bool lumLookupCell(vec3 p, vec3 ng, bool allowEnqueue, out uint slotIdx, out uin
     if (emitterCandidateCount() == 0u) return false;
     uint lod = uint(lumSelectLod(p));
     ivec3 cell = lumCellCoords(p, lod);
-    uint face = lumNormalToFace(ng);
+    uint face = voxelFaceIndex(ng, true);
     uvec2 key = lumPackLodKey(cell, face, lod);
     uint bucket = lumHashKey(key) & (LUM_GRID_BUCKETS - 1u);
     uint base = bucket * LUM_GRID_WAYS;
@@ -229,7 +229,7 @@ void lumScanPrimaryGridPixel(ivec2 px) {
     if (mat.isHand) return;
     uint lod = uint(lumSelectLod(worldPos));
     ivec3 cell = lumCellCoords(worldPos, lod);
-    uvec2 key = lumPackLodKey(cell, lumNormalToFace(mat.geoNormal), lod);
+    uvec2 key = lumPackLodKey(cell, voxelFaceIndex(mat.geoNormal, true), lod);
     lumEnsureKeyQueued(key, uint(frameCounter) + 1u, LUM_MAX_BUILD_BATCH, 0u, 1u, worldPos);
 }
 
@@ -237,7 +237,7 @@ void lumRequestCellDirect(vec3 p, vec3 ng, uint jobFlags, vec3 anchor) {
     if (emitterCandidateCount() == 0u) return;
     uint lod = uint(lumSelectLod(p));
     ivec3 cell = lumCellCoords(p, lod);
-    uvec2 key = lumPackLodKey(cell, lumNormalToFace(ng), lod);
+    uvec2 key = lumPackLodKey(cell, voxelFaceIndex(ng, true), lod);
     lumEnsureKeyQueued(key, uint(frameCounter) + 1u, LUM_MAX_BUILD_BATCH, 0u, jobFlags, anchor);
 }
 
@@ -349,15 +349,23 @@ float lumConnectionPdf(LumConnection c, float p) {
     return qArea * (c.r2 / max(c.cosY, 1e-6));
 }
 
+// A local emitter is sampled in solid angle. A directional sun has a
+// distinct MIS density and selection probability, but competes against
+// the same cosine/guide mixture as the other incident directions.
+vec3 lumDiffuseEstimate(vec3 incident, vec3 dir, float nl, float density, float denominator,
+                        uint pgSlot, uint face, uint root, float guide) {
+    float pCos = nl * INV_PI;
+    float cont = (guide > 0.0 && root > 0u)
+        ? mix(pCos, lumPgEvalQuad8Pdf(pgSlot, face, root, dir), guide) : pCos;
+    return incident * (pCos * (lumMisPowerWeight(density, cont) / denominator));
+}
+
 vec3 lumDiffuseConnection(LumConnection c, float p, vec3 n,
                           uint pgSlot, uint face, uint root, float guide) {
     float nl = dot(n, c.dir);
     if (nl <= 0.0) return vec3(0.0);
     float q = lumConnectionPdf(c, p);
-    float pCos = nl * INV_PI;
-    float cont = (guide > 0.0 && root > 0u)
-        ? mix(pCos, lumPgEvalQuad8Pdf(pgSlot, face, root, c.dir), guide) : pCos;
-    return c.Le * (pCos * (lumMisPowerWeight(q, cont) / max(q, 1e-20)));
+    return lumDiffuseEstimate(c.Le, c.dir, nl, q, max(q, 1e-20), pgSlot, face, root, guide);
 }
 
 vec3 lumGlossyConnection(LumConnection c, float p, vec3 n, vec3 V, vec3 f0, float alpha, vec3 env) {
@@ -411,44 +419,28 @@ float lumMaterialFaceInversePdfAt(uint desc, vec2 st) {
     if ((xf & 1u) != 0u) uv.y = 1.0 - uv.y;
     vec2 px = vec2(lo) + clamp(uv, vec2(0.0), vec2(0.999999)) * vec2(span);
 
-    if (all(equal(lo % cell, ivec2(0))) && all(equal(hi % cell, ivec2(0)))) {
-        ivec2 start = lo / cell, end = hi / cell, dims = end - start;
-        float sum = emitterMaterialMass(start, end, 0.0);
-        if (sum <= 0.0) return 1.0;
-        float prior = sum / (32.0 * float(dims.x * dims.y));
-        float total = emitterMaterialMass(start, end, prior);
+    bool aligned = all(equal(lo % cell, ivec2(0))) && all(equal(hi % cell, ivec2(0)));
+    ivec2 a = lo, b = hi;
+    float cellProbability = 1.0, cells = 1.0;
+    if (aligned) {
+        ivec2 start = lo / cell, end = hi / cell;
+        float prior;
+        float root = emitterCellMass(start, end, prior, cells);
+        if (root <= 0.0) return 1.0;
         ivec2 chosen = clamp(ivec2(floor(px / vec2(cell))), start, end - ivec2(1));
-        float cellMass = emitterMaterialMass(chosen, chosen + ivec2(1), prior);
-        ivec2 a = chosen * cell;
-        ivec2 b = min((chosen + ivec2(1)) * cell, hi);
-        ivec2 extent = b - a;
-        float n = float(extent.x * extent.y);
-        float flux = 0.0;
-        for (int y = a.y; y < b.y; ++y)
-            for (int x = a.x; x < b.x; ++x)
-                flux += luma(emissiveAtlasTexel(ivec2(x, y)).rgb);
-        if (flux <= 0.0) return 1.0;
-        float prior2 = flux / (32.0 * n);
-        float total2 = flux + prior2 * n;
-        ivec2 texel = clamp(ivec2(floor(px)), a, b - ivec2(1));
-        float weight = prior2 + luma(emissiveAtlasTexel(texel).rgb);
-        float density = (cellMass / total) * (weight / total2) * float(dims.x * dims.y) * n;
-        return 1.0 / max(density, 1e-20);
-    } else {
-        ivec2 a = lo, b = hi;
-        ivec2 extent = b - a;
-        float n = float(extent.x * extent.y);
-        float flux = 0.0;
-        for (int y = a.y; y < b.y; ++y)
-            for (int x = a.x; x < b.x; ++x)
-                flux += luma(emissiveAtlasTexel(ivec2(x, y)).rgb);
-        ivec2 texel = clamp(ivec2(floor(px)), a, b - ivec2(1));
-        if (flux <= 0.0) return 1.0;
-        float prior = flux / (32.0 * n);
-        float total = flux + prior * n;
-        float weight = prior + luma(emissiveAtlasTexel(texel).rgb);
-        return total / max(weight * n, 1e-20);
+        cellProbability = emitterMaterialMass(chosen, chosen + ivec2(1), prior) / root;
+        a = chosen * cell;
+        b = min((chosen + ivec2(1)) * cell, hi);
     }
+
+    float prior, n;
+    float total = emitterTexelMass(a, b, prior, n);
+    if (total <= 0.0) return 1.0;
+    ivec2 texel = clamp(ivec2(floor(px)), a, b - ivec2(1));
+    float weight = prior + luma(emissiveAtlasTexel(texel).rgb);
+    if (!aligned) return total / max(weight * n, 1e-20);
+    float density = cellProbability * (weight / total) * cells * n;
+    return 1.0 / max(density, 1e-20);
 }
 
 float lumReverseInverseAreaPdf(uint rawIdx, TraceHit hit, vec3 receiverWorld) {
@@ -528,7 +520,7 @@ vec3 lumHitEmission(TraceHit hit) {
 // NEE and continuation MIS evaluate the same guide cell.
 uint lumPrimaryGuideSlot(vec3 xRel, vec3 ng, ivec2 px, int frame, bool allowAlloc,
                          out uint outFace, out uint outRoot, out float outAlpha) {
-    outFace = lumNormalToFace(ng);
+    outFace = voxelFaceIndex(ng, true);
     outRoot = 0u; outAlpha = 0.0;
     vec2 jitter = sampleBlueNoiseRG(px, frame);
     uint slot = lumPgLookupOrAllocSlot(xRel, outFace, jitter, allowAlloc);

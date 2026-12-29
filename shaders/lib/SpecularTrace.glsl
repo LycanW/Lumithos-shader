@@ -2,7 +2,9 @@
 #define LIB_SPECULAR_TRACE_GLSL
 
 #define VOXEL_TRACE_ALLOW_ENTITIES
-#define TRACE_LOCAL_LIGHTS
+#if defined(LUMI_SPECULAR_NEE)
+    #define TRACE_LOCAL_LIGHTS
+#endif
 #include "/lib/Raytrace.glsl"
 #undef TRACE_LOCAL_LIGHTS
 #undef VOXEL_TRACE_ALLOW_ENTITIES
@@ -34,7 +36,9 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
                             float lumPdfSpec, bool useLumNee) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
-    float bounceSkyLight = 0.0;
+    #if SPECULAR_BOUNCES > 1
+        float bounceSkyLight = 0.0;
+    #endif
     hitDist = 0.0; // No measured geometry distance for a cache fallback.
     entityPose = 0u;
     skyThroughput = vec3(0.0);
@@ -48,20 +52,40 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
         throughput *= hit.throughput;
         // The spatial filter reconstructs the first hit position along the original ray.
         if (bounce == 0) hitDist = hit.hit ? hit.dist : (hit.exitedGrid ? 65504.0 : 0.0);
-        if (!hit.hit) {
-            // Only an unobstructed first ray can reuse the visible sky. Keep
-            // any glass/water transmission it accumulated on the way out.
-            if (!hit.exitedGrid)
-                radiance += throughput * readRadianceCache(hit.worldPos, -rayDir);
-            else if (bounce == 0)
-                skyThroughput = throughput;
+        if (hit.exitedGrid && !hit.hit) {
+            if (bounce == 0) skyThroughput = throughput;
+            #if SPECULAR_BOUNCES > 1
             else {
                 float visibility = reflectionSkyVisibility(bounceSkyLight);
-                if (visibility > 0.0) radiance += throughput * visibility * evalSky(rayDir, false);
+                if (visibility > 0.0) radiance += throughput * visibility * diffuseSky(rayDir);
             }
+            #endif
             break;
         }
-        if (hit.dist <= 0.0) break;
+        if (hit.hit && hit.dist <= 0.0) break;
+
+        bool metal = hit.hit && isLabPBRMetal(hit.f0);
+        #if SPECULAR_BOUNCES > 1
+            vec3 view = -rayDir;
+            float noV = dot(hit.normal, view);
+            float share = hit.hit && bounce + 1 < SPECULAR_BOUNCES && noV > 1e-4
+                ? specularTraceWeight(hit.roughness, metal) : 0.0;
+        #else
+            const float share = 0.0;
+        #endif
+        vec3 cached = vec3(0.0);
+        // Interior misses read full irradiance. Only a surface hit queues
+        // a seed and excludes direct sunlight, evaluated separately below.
+        if (!metal || (share <= 0.0 && !usesMirrorDirection(hit.roughness))) {
+            uint seed = !hit.hit || roughness < 0.25
+                ? sharcPositionSeed(hit.worldPos)
+                : sharcNoiseSeed(stbn2D(bnPx, frameCounter, 6u));
+            cached = sampleSurfaceCache(hit.worldPos, hit.hit ? hit.normal : -rayDir, seed, hit.hit, hit.hit);
+        }
+        if (!hit.hit) {
+            radiance += throughput * cached;
+            break;
+        }
 
         float emission = specularHitEmission(hit, rayOrig, roughness);
         #if defined(LUMI_SPECULAR_NEE)
@@ -80,25 +104,6 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
 
         vec3 direct = evaluateHitDirect(hit, rayDir, lightDir);
 
-        bool metal = isLabPBRMetal(hit.f0);
-        #if SPECULAR_BOUNCES > 1
-            vec3 view = -rayDir;
-            float noV = dot(hit.normal, view);
-            float share = bounce + 1 < SPECULAR_BOUNCES && noV > 1e-4
-                ? specularTraceWeight(hit.roughness, metal) : 0.0;
-        #else
-            const float share = 0.0;
-        #endif
-        vec3 cached = vec3(0.0);
-        // The diffuse cache can close a broad lobe. A mirror needs directional incident radiance.
-        if (!metal || (share <= 0.0 && !usesMirrorDirection(hit.roughness))) {
-            if (roughness < 0.25) {
-                cached = sampleBounceCacheSmooth(hit.worldPos, hit.normal);
-            } else {
-                vec2 noise = stbn2D(bnPx, frameCounter, 6u);
-                cached = sampleBounceCacheStochastic(hit.worldPos, hit.normal, noise);
-            }
-        }
         vec3 local = secondaryHitLighting(hit, rayDir, lightDir, direct, cached, usesMirrorDirection(roughness));
         if (share <= 0.0) {
             radiance += throughput * local;

@@ -1,6 +1,7 @@
 // Each active page nominates itself for one free build slot. The oldest
 // publication wins there, even while animated emitters change every frame.
 #include "/lib/LumistralSamplingStorage.glsl"
+#include "/lib/EmitterStorage.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(256, 1, 1);

@@ -8,6 +8,27 @@ float emitterMaterialMass(ivec2 lo, ivec2 hi, float prior) {
          + prior * float((hi.x - lo.x) * (hi.y - lo.y));
 }
 
+// The forward sampler and reverse MIS use the same mass, including the
+// prior. The summed-area rectangle is immutable, so fetch its four corners once.
+float emitterCellMass(ivec2 start, ivec2 end, out float prior, out float count) {
+    ivec2 dims = end - start;
+    count = float(dims.x * dims.y);
+    float flux = emitterMaterialMass(start, end, 0.0);
+    prior = flux / (32.0 * count);
+    return flux + prior * count;
+}
+
+float emitterTexelMass(ivec2 a, ivec2 b, out float prior, out float count) {
+    ivec2 extent = b - a;
+    count = float(extent.x * extent.y);
+    float flux = 0.0;
+    for (int y = a.y; y < b.y; ++y)
+        for (int x = a.x; x < b.x; ++x)
+            flux += luma(emissiveAtlasTexel(ivec2(x, y)).rgb);
+    prior = flux / (32.0 * count);
+    return flux + prior * count;
+}
+
 // Bisect a scalar interval. Dynamic vector subscripts in the loop condition
 // can keep a 1-cell interval alive on the NVIDIA OpenGL compiler.
 int sampleEmitterAxis(ivec2 start, ivec2 end, bool splitX, float prior,
@@ -48,34 +69,26 @@ vec2 sampleMaterialFace(uint desc, vec2 random, out float inversePdf) {
     if (any(lessThanEqual(span, ivec2(0)))) return random;
 
     if (all(equal(lo % cell, ivec2(0))) && all(equal(hi % cell, ivec2(0)))) {
-        ivec2 start = lo / cell, end = hi / cell, dims = end - start;
-        float sum = emitterMaterialMass(start, end, 0.0);
-        if (sum <= 0.0) return random;
-        // Full support for an emitting texel that has changed since the
-        // integral was built (and for quantization of weak emitters).
-        float prior = sum / (32.0 * float(dims.x * dims.y));
-        float total = emitterMaterialMass(start, end, prior), root = total;
+        ivec2 start = lo / cell, end = hi / cell;
+        float prior, cells;
+        float root = emitterCellMass(start, end, prior, cells);
+        if (root <= 0.0) return random;
+        float total = root;
         start.x = sampleEmitterAxis(start, end, true, prior, total, random.x);
         end.x = start.x + 1;
         start.y = sampleEmitterAxis(start, end, false, prior, total, random.y);
         end.y = start.y + 1;
         a = start * cell;
         b = end * cell;
-        inversePdf = root / (total * float(dims.x * dims.y));
+        inversePdf = root / (total * cells);
     }
 
     // Condition on the *current level-zero* texels within the chosen cell.
     // A small, unaligned sprite is handled here without leaking neighbors.
-    ivec2 extent = b - a;
-    float n = float(extent.x * extent.y);
-    float flux = 0.0;
-    for (int y = a.y; y < b.y; ++y)
-        for (int x = a.x; x < b.x; ++x)
-            flux += luma(emissiveAtlasTexel(ivec2(x, y)).rgb);
+    float prior, n;
+    float total = emitterTexelMass(a, b, prior, n);
     vec2 pixel;
-    if (flux > 0.0) {
-        float prior = flux / (32.0 * n);
-        float total = flux + prior * n;
+    if (total > 0.0) {
         float draw = random.x * total;
         ivec2 chosen = b - 1;
         float weight = prior;
@@ -94,7 +107,7 @@ vec2 sampleMaterialFace(uint desc, vec2 random, out float inversePdf) {
         pixel = vec2(chosen) + vec2(clamp(draw / weight, 0.0, 0.99999994), random.y);
         inversePdf *= total / (weight * n);
     } else {
-        pixel = vec2(a) + random * vec2(extent);
+        pixel = vec2(a) + random * vec2(b - a);
     }
     vec2 uv = (pixel - vec2(lo)) / vec2(span);
     uint xf = faceUVTransform(desc);

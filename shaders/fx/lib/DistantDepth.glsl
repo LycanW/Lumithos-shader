@@ -52,7 +52,7 @@ bool distantViewAt(sampler2D depthMap, ivec2 px, out vec3 viewPos) {
         float depth = texelFetch(depthMap, px, 0).r;
         if (depth <= 0.0 || depth >= 1.0) return false;
         vec2 invLodSize = 1.0 / vec2(lodSize);
-        vec2 xy = (vec2(px) + 0.5) * (2.0 * invLodSize) - 1.0 - getTaaJitterPx(frameCounter) * (2.0 * invLodSize);
+        vec2 xy = (vec2(px) + 0.5) * (2.0 * invLodSize) - 1.0 - currentTaaJitterPx() * (2.0 * invLodSize);
         vec4 view = vxProjInv * vec4(xy, depth * 2.0 - 1.0, 1.0);
         if (view.w <= 0.0) return false;
         viewPos = view.xyz / view.w;

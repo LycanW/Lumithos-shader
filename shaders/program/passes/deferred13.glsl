@@ -311,9 +311,9 @@ vec3 untracedSpecular(vec3 direction, float roughness, vec3 local, float skyLigh
     float skyWeight = skyVisibility * (1.0 - roughness * roughness);
     if (skyWeight <= 0.0) return local;
     #ifdef LUMITHOS_END
-        vec3 sky = evalSky(direction, true);
+        vec3 sky = detailedSky(direction);
     #else
-        vec3 sky = evalSky(direction, false);
+        vec3 sky = diffuseSky(direction);
     #endif
     return mix(local, sky, skyWeight);
 }

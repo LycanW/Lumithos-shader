@@ -12,9 +12,9 @@ void main() {
     uvec2 cube;
     uint first = classifyVoxel(voxel, cell, cube);
     if (first != PRIM_END) {
-        voxelCellBounds.cells[voxelLinearIndex(voxel)] = buildVoxelPrimitiveBounds(first, cell);
+        voxelCellBounds.records[voxelLinearIndex(voxel)] = buildVoxelPrimitiveBounds(first, cell);
         imageStore(voxelGridImg, voxel, uvec4(cell));
     } else if ((cell & CELL_UNIFORM_CUBE) != 0u) {
-        voxelCellBounds.cells[voxelLinearIndex(voxel)] = cube;
+        voxelCellBounds.records[voxelLinearIndex(voxel)] = cube;
     }
 }

@@ -1,6 +1,8 @@
 #ifndef LIB_EMITTER_STORAGE_GLSL
 #define LIB_EMITTER_STORAGE_GLSL
 
+#include "/lib/Resources.glsl"
+
 struct SceneLight {
     vec4 posAndPower;  // xyz: voxel-space emitter center/centroid, w: local sampling reach [4..16]
     vec4 colorAndMeta; // rgb: linear emission color (vanilla unit-face or total integrated flux RGB), w: scalar flux (luma)
@@ -34,20 +36,24 @@ layout(std430, binding = 3) buffer LightListBuffer {
     float compactCdf[MAX_SCENE_LIGHTS];     // cell-local inclusive flux prefix sum
     uint compactRawIdx[MAX_SCENE_LIGHTS];   // compact slot -> rawIdx
     uint emitMacroMask[128];                // 64x64 coarse L1 bitmask over the 512x512 atlas grid (512 B)
-    // Keep the large arrays in one unsized tail so Intel OpenGL links faster without hurting vec4/uvec4 loads.
+    // Keep scalar state out of the arena. A constant tail[655360] access is
+    // expensive to link in every program that checks emitter membership.
+    uint emitterSetSize;
+    uint membershipRevision;
+    // Only variable-length tables use the arena. buildGroups stays at byte 0.
     uvec2 tail[];
 } lightList;
 
 const uint LIGHT_TAIL_TRIS_BASE  = 0u;
 const uint LIGHT_TAIL_ATLAS_BASE = MAX_EMITTER_TRIANGLES; // each uvec4 atlas entry occupies 2 uvec2 slots
 const uint LIGHT_TAIL_HISTORY_BASE = LIGHT_TAIL_ATLAS_BASE + 2u * uint(EMITTER_ATLAS_GRID * EMITTER_ATLAS_GRID);
-const uint LIGHT_TAIL_GRID_BASE = LIGHT_TAIL_HISTORY_BASE + 1u + 2u * MAX_SCENE_LIGHTS;
+const uint LIGHT_TAIL_GRID_BASE = LIGHT_TAIL_HISTORY_BASE + 2u * MAX_SCENE_LIGHTS;
 
 #define EMITTER_TRI(i) lightList.tail[LIGHT_TAIL_TRIS_BASE + uint(i)]
-#define EMITTER_SET_SIZE lightList.tail[LIGHT_TAIL_HISTORY_BASE].x
-#define EMITTER_MEMBERSHIP_REVISION lightList.tail[LIGHT_TAIL_HISTORY_BASE].y
-#define EMITTER_HISTORY(i) lightList.tail[LIGHT_TAIL_HISTORY_BASE + 1u + 2u * uint(i)]
-#define EMITTER_HISTORY_SHAPE(i) lightList.tail[LIGHT_TAIL_HISTORY_BASE + 2u + 2u * uint(i)]
+#define EMITTER_SET_SIZE lightList.emitterSetSize
+#define EMITTER_MEMBERSHIP_REVISION lightList.membershipRevision
+#define EMITTER_HISTORY(i) lightList.tail[LIGHT_TAIL_HISTORY_BASE + 2u * uint(i)]
+#define EMITTER_HISTORY_SHAPE(i) lightList.tail[LIGHT_TAIL_HISTORY_BASE + 2u * uint(i) + 1u]
 
 void writeEmitterLight(uint index, vec3 position, float reach, vec3 color, float flux) {
     lightList.lights[index].posAndPower = vec4(position, reach);

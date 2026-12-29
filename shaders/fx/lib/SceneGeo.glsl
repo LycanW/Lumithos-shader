@@ -12,11 +12,6 @@ vec4 fetchSceneSpecular(vec2 uv, ivec2 specSize) {
     return texelFetch(colortex15, px, 0);
 }
 
-vec3 faceIndexToNormal(uint faceIdx) {
-    vec3 n = vec3((faceIdx & 1u) == 0u ? 1.0 : -1.0);
-    return mix(vec3(0.0), n, equal(uvec3(faceIdx >> 1u), uvec3(0u, 1u, 2u)));
-}
-
 void faceBasis(uint faceIdx, out vec3 tangent, out vec3 bitangent) {
     const vec3 T[6] = vec3[6](
         vec3( 0.0,  0.0, -1.0), // +X

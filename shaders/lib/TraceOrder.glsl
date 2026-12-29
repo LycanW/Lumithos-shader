@@ -27,12 +27,12 @@ void prepareTraceOrder() {
     barrier();
     uint rank = 0u;
     for (int i = 0; i < 64; ++i) rank += uint(rayKeys[i] < key);
-    scCache.traceOrder[tile * 64u + rank] = lane;
+    SC_TRACE_ORDER(tile * 64u + rank) = lane;
 }
 #else
 ivec2 orderedTracePixel() {
     uint tile = (gl_WorkGroupID.x & 15u) + ((gl_WorkGroupID.y & 15u) << 4u);
-    uint lane = scCache.traceOrder[tile * 64u + gl_LocalInvocationIndex];
+    uint lane = SC_TRACE_ORDER(tile * 64u + gl_LocalInvocationIndex);
     return ivec2(gl_WorkGroupID.xy * 8u + uvec2(lane & 7u, lane >> 3u));
 }
 #endif

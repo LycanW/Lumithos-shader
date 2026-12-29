@@ -1,7 +1,7 @@
 #ifndef LIB_EMITTER_BUILD_GLSL
 #define LIB_EMITTER_BUILD_GLSL
 
-#include "/lib/Resources.glsl"
+#include "/lib/EmitterStorage.glsl"
 
 void binLight(ivec3 voxel, uint head, uint idx, float reach, float flux) {
     if (flux <= 1e-5 || reach <= 0.0) return;

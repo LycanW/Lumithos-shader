@@ -18,11 +18,11 @@ void main() {
 
     ivec2 scratchPx = px + ivec2(res.x, 0);
     if (any(greaterThanEqual(scratchPx, textureSize(scratchTex, 0))) ||
-        cloudTiles.fullCommand.w != cloudFrameStamp()) return;
+        cloudTiles.command.w != cloudFrameStamp()) return;
     uint route = uint(texelFetch(scratchTex, scratchPx, 0).r);
     if (route != cloudOverSky && route != cloudOverGeometry) return;
     vec3 ray = screenCloudRay(px);
     vec2 uv = cloudDomeDirToUV(ray, cloudDomeIncludesLowerHemisphere());
-    compositeScreenCloud(px, cloudAtlasResolve(uv, ray), route == cloudOverSky);
+    compositeScreenCloud(px, cloudAtlasResolve(uv, ray, diffuseAtmosphere(ray)), route == cloudOverSky);
     #endif
 }

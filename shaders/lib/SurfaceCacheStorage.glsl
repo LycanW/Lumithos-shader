@@ -6,11 +6,6 @@
 // Only the first reservation of a slot can publish a job. Thus the queue
 // needs at most SC_TOTAL_SLOTS entries, even at higher render resolutions.
 layout(std430, binding = 2) coherent buffer SurfaceCacheBuffer {
-    uint requests[SC_TOTAL_SLOTS];
-#ifdef TRACK2_RAY_ORDER
-    // The guide and cache still need their own queues after prepare4.
-    uint traceOrder[128 * 128];
-#endif
     uint jobCount;
     uvec4 records[];
 } scCache;
@@ -25,6 +20,16 @@ layout(std430, binding = 2) coherent buffer SurfaceCacheBuffer {
 // surfaces. Reconstructing a voxel face centre would move it across walls.
 #define SC_JOB_HIT(i) scCache.records[3u * SC_TOTAL_SLOTS + 2u * (i)]
 #define SC_JOB_NORMAL(i) scCache.records[3u * SC_TOTAL_SLOTS + 2u * (i) + 1u]
+// The reservation plane follows the five records per slot. Keep scalar
+// atomics on the addressed uint; no read-modify-write of adjacent slots.
+#define SC_REQUEST(slot) scCache.records[5u * SC_TOTAL_SLOTS + ((slot) >> 2u)][(slot) & 3u]
+
+#ifdef TRACK2_RAY_ORDER
+// One 128x128 permutation after the cache. Access one uint per lane,
+// just as in the preceding request plane.
+const uint SC_ORDER_BASE = 5u * SC_TOTAL_SLOTS + SC_TOTAL_SLOTS / 4u;
+#define SC_TRACE_ORDER(i) scCache.records[SC_ORDER_BASE + ((i) >> 2u)][(i) & 3u]
+#endif
 
 uint scReadKey(uint slot) { return SC_ENTRY(slot).x; }
 uint scReadMeta(uint slot) { return SC_ENTRY(slot).y; }

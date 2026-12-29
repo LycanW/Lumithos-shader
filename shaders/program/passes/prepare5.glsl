@@ -27,6 +27,46 @@ void accumulateAxes(vec3 dir, vec3 flux, inout vec3 axes[6]) {
 }
 
 #ifdef DIFFUSE_PATH_TRACING
+// All lanes sample from the same camera point. Build its rank intervals
+// once, in the original Z/Y/X order. A point query spans at most
+// ceil(2 * reach / cellSize) + 1 cells on each axis, including both ends.
+const int cameraSpan = 1 + int(ceil(2.0 * LOCAL_LIGHT_MAX_REACH / float(LIGHT_CELL_SIZE)));
+shared uvec2 cameraRanges[cameraSpan * cameraSpan * cameraSpan]; // exclusive rank / compact ends
+shared uint cameraRangeCount;
+shared uint cameraLightCount;
+
+void gatherCameraEmitters(vec3 vPos) {
+    uint count = 0u;
+    uint total = 0u;
+    if (hasActiveEmitters()) {
+        ivec3 lo, hi;
+        emitterCellBounds(vPos, vPos, lo, hi);
+        uint columns = emitterColumns(lo.x, hi.x);
+        for (int z = lo.z; z <= hi.z; ++z) {
+            for (int y = lo.y; y <= hi.y; ++y) {
+                uint mask = emitterRow(y, z, columns);
+                while (mask != 0u) {
+                    int x = findLSB(mask);
+                    mask &= mask - 1u;
+                    uvec2 range = lightList.cellMeta[emitterCellId(ivec3(x, y, z))].xy;
+                    total += range.y;
+                    cameraRanges[count++] = uvec2(total, range.x + range.y);
+                }
+            }
+        }
+    }
+    cameraRangeCount = count;
+    cameraLightCount = total;
+}
+
+uint cameraEmitterAtRank(uint rank) {
+    for (uint i = 0u; i < cameraRangeCount; ++i) {
+        uvec2 ends = cameraRanges[i];
+        if (rank < ends.x) return lightList.compactRawIdx[ends.y - (ends.x - rank)];
+    }
+    return EMITTER_INVALID_INDEX;
+}
+
 float cameraEmitterGeometry(float emitterCos, float d2) {
     return emitterCos * INV_PI / max(d2, 0.35);
 }
@@ -42,58 +82,63 @@ void evalCameraDirectLight(uint idx, vec3 vPos, float strideWeight, inout vec3 d
     if ((shape.x & 0x00FFFFFFu) == 0u) return;
     ivec3 voxel = ivec3(floor(light.posAndPower.xyz));
 
-    if ((shape.x & EMITTER_CUBE) != 0u) {
-        uint faces = frontEmitterFaces(shape.x & 63u, vPos - vec3(voxel));
-        if (faces == 0u) return;
+    // A cube contributes once per front face. Irregular emitters share one
+    // centre visibility test across their four surface samples.
+    bool cube = (shape.x & EMITTER_CUBE) != 0u;
+    uint faces = cube ? frontEmitterFaces(shape.x & 63u, vPos - vec3(voxel)) : 1u;
+    vec3 faceEmission = vec3(0.0);
+    if (cube) {
         float emitFaceCount = max(float(bitCount(shape.x & 63u)), 1.0);
         float avgUnitEmit = uintBitsToFloat(shape.w);
-        vec3 faceEmission = ((shape.x & EMITTER_MATERIAL_BIT) != 0u)
+        faceEmission = ((shape.x & EMITTER_MATERIAL_BIT) != 0u)
             ? (light.colorAndMeta.rgb * (EMISSIVE_SCALE / emitFaceCount))
             : (light.colorAndMeta.rgb * (avgUnitEmit * EMISSIVE_SCALE));
-        while (faces != 0u) {
-            uint f = uint(findLSB(faces));
-            faces &= faces - 1u;
-            vec3 faceN = faceIndexToNormal(f);
-            vec3 pt = vec3(voxel) + 0.5 + 0.5 * faceN;
-            vec3 delta = pt - vPos;
-            float d2 = dot(delta, delta);
+    }
+    while (faces != 0u) {
+        uint face = uint(findLSB(faces));
+        faces &= faces - 1u;
+        vec3 delta = rawDelta;
+        float d2 = max(rawDist2, 1e-6);
+        vec3 faceN = vec3(0.0);
+        if (cube) {
+            faceN = faceIndexToNormal(face);
+            delta = vec3(voxel) + 0.5 + 0.5 * faceN - vPos;
+            d2 = dot(delta, delta);
             if (d2 <= 1e-6) continue;
-            float dist = sqrt(d2);
-            vec3 dir = delta / dist;
-            float emitterCos = dot(faceN, -dir);
-            if (emitterCos <= 0.0) continue;
-            vec3 vis = traceVisibility(vPos, dir, dist);
-            if (maxOf(vis) <= 1e-4) continue;
+        }
+        float dist = sqrt(d2);
+        vec3 dir = delta / dist;
+        float emitterCos = dot(faceN, -dir);
+        if (cube && emitterCos <= 0.0) continue;
+        vec3 vis = traceVisibility(vPos, dir, dist);
+        if (maxOf(vis) <= 1e-4) continue;
+        if (cube) {
             float geom = cameraEmitterGeometry(emitterCos, d2);
             vec3 flux = faceEmission * vis * (geom * share * strideWeight);
             accumulateAxes(dir, flux, directAxis);
+            continue;
         }
-    } else {
-        float dCen = sqrt(max(rawDist2, 1e-6));
-        vec3 cenDir = rawDelta / dCen;
-        vec3 vis = traceVisibility(vPos, cenDir, dCen);
-        if (maxOf(vis) <= 1e-4) return;
 
         ivec2 specSize = textureSize(colortex15, 0);
         vec3 sumFlux = vec3(0.0);
         for (int s = 0; s < 4; ++s) {
             vec2 u = vec2((float(s) + 0.5) * 0.25, fract((float(s) + 0.5) * 0.61803399));
-            EmitterSample pt = sampleEmitterSurface(idx, voxel, vPos, u);
+            EmitterSample pt = sampleEmitterPrimitive(shape, vec3(voxel), u);
             if (pt.inverseAreaPdf <= 0.0) continue;
-            vec3 delta = pt.position - vPos;
-            float d2 = dot(delta, delta);
-            if (d2 <= 1e-6) continue;
-            vec3 dir = delta * inversesqrt(d2);
-            float emitterCos = abs(dot(pt.normal, -dir));
-            if (emitterCos <= 0.0) continue;
+            vec3 sampleDelta = pt.position - vPos;
+            float sampleDist2 = dot(sampleDelta, sampleDelta);
+            if (sampleDist2 <= 1e-6) continue;
+            vec3 sampleDir = sampleDelta * inversesqrt(sampleDist2);
+            float sampleCos = abs(dot(pt.normal, -sampleDir));
+            if (sampleCos <= 0.0) continue;
             vec3 albedo;
             float emission;
             if (!evaluateEmitterMaterial(pt, specSize, albedo, emission)) continue;
-            float geom = cameraEmitterGeometry(emitterCos, d2);
+            float geom = cameraEmitterGeometry(sampleCos, sampleDist2);
             sumFlux += albedo * (emission * EMISSIVE_SCALE * geom * pt.inverseAreaPdf * share);
         }
         if (maxOf(sumFlux) > 0.0) {
-            accumulateAxes(cenDir, sumFlux * (vis * (0.25 * strideWeight)), directAxis);
+            accumulateAxes(dir, sumFlux * (vis * (0.25 * strideWeight)), directAxis);
         }
     }
 }
@@ -109,7 +154,7 @@ void main() {
     float radius = sqrt(max(1.0 - y * y, 0.0));
     vec3 direction = vec3(radius * cos(azimuth), y, radius * sin(azimuth));
     skyDirections[index] = direction;
-    openSky[index] = evalSky(direction, false);
+    openSky[index] = diffuseSky(direction);
     skyRadiance[index] = vec4(0.0);
     handRadiance[index] = vec3(0.0);
 
@@ -119,11 +164,15 @@ void main() {
     #ifdef DIFFUSE_PATH_TRACING
         TraceHit hit = traceScene(vec3(0.0), direction, 1.0, true);
         vec3 gi = vec3(0.0);
+        vec3 bounce = vec3(0.0);
+        if (hit.hit ? hit.dist > 0.0 : !hit.exitedGrid) {
+            bounce = sampleSurfaceCache(hit.worldPos, hit.hit ? hit.normal : -direction,
+                                        sharcPositionSeed(hit.worldPos), false, hit.hit);
+        }
         if (hit.hit) {
             vec3 emitted = lumHitEmission(hit);
             vec3 lightDir = getShadowLightDir();
             vec3 direct = evaluateHitDirect(hit, direction, lightDir);
-            vec3 bounce = (hit.dist > 0.0) ? readBounceCache(hit.worldPos, hit.normal) : vec3(0.0);
             gi = evaluateDiffuseHit(hit, direction, emitted, lightDir, direct, bounce);
             gi *= hit.throughput;
         } else if (hit.exitedGrid) {
@@ -140,43 +189,21 @@ void main() {
                     #endif
                 }
         } else {
-            gi = readRadianceCache(hit.worldPos, -direction) * hit.throughput;
+            gi = bounce * hit.throughput;
         }
         if (any(isnan(gi)) || any(isinf(gi))) gi = vec3(0.0);
         handRadiance[index] = clamp(gi, vec3(0.0), vec3(16.0));
 
-        // Deterministic direct illumination from nearby local emitters around the camera.
-        if (hasActiveEmitters()) {
-            vec3 vPos = worldToVoxelPos(vec3(0.0));
-            ivec3 cMin, cMax;
-            emitterCellBounds(vPos, vPos, cMin, cMax);
-            uint totalLights = 0u;
-            for (int z = cMin.z; z <= cMax.z; ++z)
-                for (int y = cMin.y; y <= cMax.y; ++y)
-                    for (int x = cMin.x; x <= cMax.x; ++x)
-                        totalLights += lightList.cellMeta[emitterCellId(ivec3(x, y, z))].y;
-            if (totalLights > 0u) {
-                uint nCand = min(totalLights, 256u);
-                float stride = float(totalLights) / float(nCand);
-                for (uint i = index; i < nCand; i += gl_WorkGroupSize.x) {
-                    uint rank = min(uint(float(i) * stride), totalLights - 1u);
-                    uint chosenRaw = EMITTER_INVALID_INDEX;
-                    for (int z = cMin.z; z <= cMax.z && chosenRaw == EMITTER_INVALID_INDEX; ++z) {
-                        for (int y = cMin.y; y <= cMax.y && chosenRaw == EMITTER_INVALID_INDEX; ++y) {
-                            for (int x = cMin.x; x <= cMax.x; ++x) {
-                                uvec4 meta = lightList.cellMeta[emitterCellId(ivec3(x, y, z))];
-                                if (rank < meta.y) {
-                                    chosenRaw = lightList.compactRawIdx[meta.x + rank];
-                                    break;
-                                }
-                                rank -= meta.y;
-                            }
-                        }
-                    }
-                    if (chosenRaw != EMITTER_INVALID_INDEX) {
-                        evalCameraDirectLight(chosenRaw, vPos, stride, directAxis);
-                    }
-                }
+        vec3 vPos = worldToVoxelPos(vec3(0.0));
+        if (index == 0u) gatherCameraEmitters(vPos);
+        barrier();
+        if (cameraLightCount > 0u) {
+            uint nCand = min(cameraLightCount, 256u);
+            float stride = float(cameraLightCount) / float(nCand);
+            for (uint i = index; i < nCand; i += gl_WorkGroupSize.x) {
+                uint rank = min(uint(float(i) * stride), cameraLightCount - 1u);
+                uint raw = cameraEmitterAtRank(rank);
+                if (raw != EMITTER_INVALID_INDEX) evalCameraDirectLight(raw, vPos, stride, directAxis);
             }
         }
     #endif

@@ -298,7 +298,7 @@ vec3 spatialUpscale(ivec2 renderBase, vec2 renderCenter, ivec2 rRes, bool handOn
 }
 
 void main() {
-    vec2 jitterPx = getTaaJitterPx(frameCounter);
+    vec2 jitterPx = currentTaaJitterPx();
     #ifdef LUMI_FSR_NATIVE_AA
         prepareNativeAaWeights(jitterPx);
     #endif

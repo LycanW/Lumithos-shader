@@ -217,7 +217,7 @@ void main() {
         imageStore(taaHistImg, px + currStateOff, roundHalf(vec4(currLuma, nextAccumulation, 0.0, 0.0)));
         // Official AMD FSR 3.1.4 Thin-Feature NewLocks scatter.
         if (lockStrength > (1.0 / 100.0)) {
-            ivec2 hrPos = fsr3ComputeHrPosFromLrPos(px, getTaaJitterPx(frameCounter), rRes, dRes);
+            ivec2 hrPos = fsr3ComputeHrPosFromLrPos(px, currentTaaJitterPx(), rRes, dRes);
             if (fsr3IsOnScreen(hrPos, dRes)) {
                 imageStore(taaHistImg, hrPos + fsr3NewLocksTileOff(dRes), roundHalf(vec4(lockStrength, 0.0, 0.0, 0.0)));
             }

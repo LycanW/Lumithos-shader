@@ -22,6 +22,25 @@ const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 
 
 #include "/fx/lib/VoxelOccupancy.glsl"
 
+#define WRITE_FRAME_ATLAS
+#include "/fx/lib/FrameAtlas.glsl"
+
+float waterHash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+// Wave coordinates repeat after WATER_NOISE_CELLS in each direction.
+// One texel per cell, independent of the camera, time and wave octave.
+void initWaveLattice(ivec2 cell) {
+    vec2 lo = vec2(cell);
+    vec2 hi = vec2((cell + 1) & (WATER_NOISE_CELLS - 1));
+    vec4 h = vec4(waterHash12(lo), waterHash12(vec2(hi.x, lo.y)),
+                  waterHash12(vec2(lo.x, hi.y)), waterHash12(hi));
+    imageStore(exposureImg, waveLatticeOrigin + cell, h);
+}
+
 void main() {
     if (all(equal(gl_GlobalInvocationID, uvec3(0)))) {
         lightList.atlasLayout = ivec4(0);
@@ -31,6 +50,7 @@ void main() {
         scCache.jobCount = 0u;
     }
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
+    if (v.y == 0 && all(lessThan(v.xz, ivec2(WATER_NOISE_CELLS)))) initWaveLattice(v.xz);
     if (!inVoxelBounds(v)) return;
 
     imageStore(voxelGridImg, v, uvec4(0u));
@@ -62,7 +82,7 @@ void main() {
     if (slot < SC_TOTAL_SLOTS) {
         scClearEntry(slot);
         SC_ACCUM(slot) = uvec4(0u);
-        scCache.requests[slot] = 0u;
+        SC_REQUEST(slot) = 0u;
     }
     {
         uint linear = voxelLinearIndex(v);
@@ -71,8 +91,9 @@ void main() {
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
     if (slot < 2u * cloudPageCount) cloudTiles.words[slot] = 0u;
     if (slot == 0u) {
-        cloudTiles.fullCommand = uvec4(0u);
-        cloudTiles.partialCommand = uvec4(0u);
+        cloudTiles.command = uvec4(0u);
+        cloudTiles.fullCount = 0u;
+        cloudTiles.partialCount = 0u;
     }
     #endif
     if (slot == 0u) {

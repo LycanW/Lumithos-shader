@@ -64,7 +64,7 @@ void lumPlaceGridProbes(uint jobIndex) {
     float cSize = lumCellSize(lod);
     vec3 cmin = lumCellMinRel(cell, lod);
     vec3 anchor = cmin + uintBitsToFloat(lumSampling.gridAnchor[slotIdx].xyz);
-    vec3 faceN = lumFaceToNormal(face);
+    vec3 faceN = faceIndexToNormal(face);
 
 
     uint nVisProbes = lumVisibilityProbeCount(lod, (flags & 1u) != 0u);
@@ -109,7 +109,7 @@ void lumScoreGridLight(uint jobIndex, uint compact) {
     float cSize = lumCellSize(lod);
     vec3 cmin = lumCellMinRel(cell, lod);
     vec3 cmax = cmin + cSize;
-    vec3 faceN = lumFaceToNormal(face);
+    vec3 faceN = faceIndexToNormal(face);
 
     uint nVisProbes = lumVisibilityProbeCount(lod, (flags & 1u) != 0u);
     const float rayLim = 128.0;
@@ -161,7 +161,7 @@ void lumBuildGridCell(uint jobIndex) {
     float cSize = lumCellSize(lod);
     vec3 cmin = lumCellMinRel(cell, lod);
     vec3 cmax = cmin + cSize;
-    vec3 faceN = lumFaceToNormal(face);
+    vec3 faceN = faceIndexToNormal(face);
 
     for (uint i = lane; i < 128u; i += 64u) {
         lumCandIds[i] = 0u;

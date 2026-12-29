@@ -9,8 +9,8 @@ void main() {
     uint budget = lumSharcBudget(tileCount);
     uint lanes = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
     uint group = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
-    uint stride = gl_NumWorkGroups.x * gl_NumWorkGroups.y * lanes;
-    // One batch for screen tiles and at most one for secondary hits.
-    for (uint job = group * lanes + gl_LocalInvocationIndex; job < 2u * budget; job += stride)
-        lumSharcUpdate(job, tileCount, budget);
+    // A group covers a 128x128 display region. Each region contains at
+    // most 26x26 tiles. Two batches of ceil(26*26/32) fit in its 64 lanes.
+    uint job = group * lanes + gl_LocalInvocationIndex;
+    if (job < 2u * budget) lumSharcUpdate(job, tileCount, budget);
 }

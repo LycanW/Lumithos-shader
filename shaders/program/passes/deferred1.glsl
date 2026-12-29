@@ -15,7 +15,7 @@ layout(rgba32f) uniform readonly image2D lightGuideImg;
 
 // Lumithos' original diffuse bounce count: one traced continuation hit, with
 // remaining multi-bounce energy supplied by the radiance cache.
-const uint LUM_PATH_MAX_BOUNCES = 1u;
+#define LUM_PATH_MAX_BOUNCES 1
 
 void main() {
     ivec2 px = diffusePixel(ivec2(gl_GlobalInvocationID.xy));
@@ -42,7 +42,7 @@ void main() {
     vec3 directNee = light.rgb;
     float pNeePrim = light.a;
     PrimarySample proposal = unpackPrimarySample(imageLoad(scratchImg, px));
-    uint pgFace = lumNormalToFace(geoNormal), pgRoot = 0u;
+    uint pgFace = voxelFaceIndex(geoNormal, true), pgRoot = 0u;
     float pGuidePrim = 0.0;
     uint pgSlot = proposal.guide;
     if (pgSlot != 0xffffffffu) lumPgReadSlotState(pgSlot, pgRoot, pGuidePrim);
@@ -60,13 +60,8 @@ void main() {
             s0, shadeNormal, viewDir, 0.04,
             pgSlot, pgFace, pgRoot, pGuidePrim,
             0.0, pCosBr0, pGuideBr0,
-            rng, w, pCont0, fD0, fS0, pCos0, branch0)) {
-        vec3 outR = max(directNee, vec3(0.0));
-        if (any(isnan(outR)) || any(isinf(outR))) outR = vec3(0.0);
-        imageStore(colorimg3, px, vec4(outR, 64.0));
-        return;
-    }
-    if (dot(w, shadeNormal) <= 1e-4 || dot(w, geoNormal) <= 1e-4) {
+            rng, w, pCont0, fD0, fS0, pCos0, branch0) ||
+        dot(w, shadeNormal) <= 1e-4 || dot(w, geoNormal) <= 1e-4) {
         vec3 outR = max(directNee, vec3(0.0));
         if (any(isnan(outR)) || any(isinf(outR))) outR = vec3(0.0);
         imageStore(colorimg3, px, vec4(outR, 64.0));
@@ -79,9 +74,13 @@ void main() {
     float hitDist = 64.0;
 
     uint trSlot0 = 0xffffffffu, trLeaf0 = 0u;
+    float trScale0 = 0.0, trY0 = 0.0;
+    bool hasTr0 = false;
+    #if LUM_PATH_MAX_BOUNCES > 1
     uint trSlot1 = 0xffffffffu, trLeaf1 = 0u;
-    float trScale0 = 0.0, trY0 = 0.0, trScale1 = 0.0, trY1 = 0.0;
-    bool hasTr0 = false, hasTr1 = false;
+    float trScale1 = 0.0, trY1 = 0.0;
+    bool hasTr1 = false;
+    #endif
 
     // Primary-vertex guide training (beta after primary weight, L prefix = 0).
     // A new cell learns from the same cosine continuation that seeded the path.
@@ -103,7 +102,7 @@ void main() {
     TraceHit hit = lumTraceFrom(worldPos, geoNormal, w);
     beta *= hit.throughput;
     if (!hit.hit) {
-        if (hit.exitedGrid) L += beta * evalSky(w, false);
+        if (hit.exitedGrid) L += beta * diffuseSky(w);
     } else {
         hitDist = hit.dist;
         if (hit.dist > 0.0) {
@@ -112,32 +111,29 @@ void main() {
             vec3 ng = s.geometric;
             vec3 n = s.n;
             vec3 V = -w;
-            float accR = 1.0; // primary continuation is cosine/guide diffuse
             // Reverse MIS against primary NEE record.
             float cosY = dot(n, -w);
             if (cosY > 0.0) {
-                vec3 hitEmit = lumHitEmission(hit);
+                vec3 hitEmit = s.emission;
                 if (maxOf(hitEmit) > 0.0) {
                     float misW = lumReverseMisWeight(worldPos, hit, cosY, pCont0,
                                                      proposal.slot, proposal.count, pNeePrim);
                     L += beta * hitEmit * misW;
                 }
             }
+            #if LUM_PATH_MAX_BOUNCES <= 1
+            const bool usedSharc = true;
+            float sharcQDist = hit.dist >= scCellSize(scSelectLod(x)) * 0.5 ? 4.0 : 0.1;
+            #else
+            float accR = 1.0; // primary continuation is cosine/guide diffuse
             bool usedSharc = false;
             float sharcQDist = 0.1;
-            float curDist = hit.dist;
-            if (LUM_PATH_MAX_BOUNCES <= 1u) {
-                float cSizeHit = scCellSize(scSelectLod(x));
-                usedSharc = true;
-                sharcQDist = (hit.dist >= cSizeHit * 0.5) ? 4.0 : 0.1;
-            }
-
-            for (uint depth = 1u; depth < LUM_PATH_MAX_BOUNCES; ++depth) {
+            for (uint depth = 1u; depth < uint(LUM_PATH_MAX_BOUNCES); ++depth) {
                 uint lslot = 0u, lcount = 0u;
                 float ci = 0.0, csf = 0.0;
                 bool lready = lumLookupCell(x, ng, depth >= 1u && depth <= 2u,
                                             lslot, lcount, ci, csf);
-                uint gSlot = 0xffffffffu, gFace = lumNormalToFace(ng);
+                uint gSlot = 0xffffffffu, gFace = voxelFaceIndex(ng, true);
                 uint gRoot = 0u;
                 float gAlpha = 0.0;
                 if (depth <= 1u) {
@@ -222,7 +218,7 @@ void main() {
                     // Step-limit misses (exitedGrid == false) are not sky escapes;
                     // treating them as open sky injects sun-disc fireflies.
                     if (next.exitedGrid) {
-                        L += beta * evalSky(wNew, false);
+                        L += beta * diffuseSky(wNew);
                         vec3 sun3 = getShadowLightDir();
                         vec3 energy3 = getDirectLightColor();
                         if (maxOf(energy3) > 1e-5 && dot(wNew, sun3) >= LUM_SUN_COS_MAX) {
@@ -249,11 +245,10 @@ void main() {
                 ng = s.geometric;
                 n = s.n;
                 V = -wNew;
-                curDist = next.dist;
 
                 float cSize = scCellSize(scSelectLod(x));
                 bool coneWide = (accR >= 0.30) && ((s.rough >= 0.25) || (accR >= 0.50));
-                bool stopForSharc = (depth == (LUM_PATH_MAX_BOUNCES - 1u)) || (coneWide && next.dist >= cSize);
+                bool stopForSharc = (depth == (uint(LUM_PATH_MAX_BOUNCES) - 1u)) || (coneWide && next.dist >= cSize);
                 if (stopForSharc) {
                     usedSharc = true;
                     sharcQDist = (next.dist >= cSize * 0.5) ? 4.0 : 0.1;
@@ -261,6 +256,7 @@ void main() {
                 }
             }
 
+            #endif
             if (usedSharc) {
                 vec3 phi;
                 if (lumSharcQuerySurface(x, ng, sharcQDist, rng, phi)) {
@@ -273,7 +269,9 @@ void main() {
     // MIS-aware online Plan B training splats (mirror live.slang post-loop).
     float finalLuma = luma(L);
     if (hasTr0) lumPgSplatSample(trSlot0, trLeaf0, max(0.0, finalLuma - trY0) * trScale0);
+    #if LUM_PATH_MAX_BOUNCES > 1
     if (hasTr1) lumPgSplatSample(trSlot1, trLeaf1, max(0.0, finalLuma - trY1) * trScale1);
+    #endif
 
     vec3 radiance = max(directNee + L, vec3(0.0)) * (traceWeights.x / traceWeights.y);
     if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);

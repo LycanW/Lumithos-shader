@@ -5,6 +5,15 @@
 const uint PACKET_HIGH_BITS = 0x80808080u;
 const uint PACKET_SPLAT = 0x01010101u;
 
+// 48 bytes per packet: lower.xyz + next, upper.xyz + active mask, four
+// primitive indices. Index reads stay behind the projected bounds test.
+const uint PACKET_RECORDS = 6u;
+uint packetBase(uint packet) {
+    return TOTAL_VOXELS + packet * PACKET_RECORDS;
+}
+
+#define PACKET_PRIMITIVE(packet, lane) voxelCellBounds.records[packetBase(packet) + 4u + ((lane) >> 1u)][(lane) & 1u]
+
 // A cell with crossed cards gets two diagonal axes. This is just an affine
 // projection for rejection; neither intersection coordinates nor UVs change.
 vec3 packetProject(vec3 p, uint basis) {
@@ -20,6 +29,18 @@ uvec3 packetQuantize(vec3 p) {
 }
 
 #ifdef STAGE_VOXEL_CELL_BOUNDS
+uint packetCapacity() {
+    return min((uint(voxelCellBounds.records.length()) - TOTAL_VOXELS) / PACKET_RECORDS, PRIM_END);
+}
+
+void storePacketBounds(uint packet, uvec4 lower, uvec4 upper) {
+    uint base = packetBase(packet);
+    voxelCellBounds.records[base] = lower.xy;
+    voxelCellBounds.records[base + 1u] = lower.zw;
+    voxelCellBounds.records[base + 2u] = upper.xy;
+    voxelCellBounds.records[base + 3u] = upper.zw;
+}
+
 uint packetBasis(uvec4 geo, uint edgeZ) {
     // Compare the products in the captured lattice. A fused multiply-add
     // can give a tiny nonzero cross component on an exactly diagonal card.
@@ -72,8 +93,9 @@ void shortenPacketRay(inout PacketQuery query, vec3 point, ivec3 stepPos) {
 }
 
 uint packetCandidates(uint address, PacketQuery query, out uint next) {
-    uvec4 lo = voxelCellBounds.packets[address].lower;
-    uvec4 hi = voxelCellBounds.packets[address].upper;
+    uint base = packetBase(address);
+    uvec4 lo = uvec4(voxelCellBounds.records[base], voxelCellBounds.records[base + 1u]);
+    uvec4 hi = uvec4(voxelCellBounds.records[base + 2u], voxelCellBounds.records[base + 3u]);
     next = lo.w;
     // Every minuend byte is >= 128 and every subtrahend byte is <= 127.
     // Its high bit survives exactly when the two 7-bit values are ordered.

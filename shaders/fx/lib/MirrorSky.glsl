@@ -15,13 +15,14 @@
 // resident, falling back seamlessly to the 128x64 cloud dome elsewhere.
 vec3 evalMirrorSkyEx(vec3 dir, bool useMirrorCache, bool includeDisc) {
     vec3 d = normalize(dir);
-    vec3 sky = evalSkyAtmosphere(d, includeDisc);
+    vec3 airlight;
+    vec3 sky = evalSkyAtmosphere(d, includeDisc, airlight);
     #if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
         vec2 uv;
         if (cloudDomeUV(d, uv)) {
             vec4 cloud;
             #if CLOUD_MODE == 1 && DEBUG_VIEW == 0
-                if (useMirrorCache) cloud = cloudAtlasResolve(uv, d);
+                if (useMirrorCache) cloud = cloudAtlasResolve(uv, d, airlight);
                 else
             #endif
                 cloud = sampleCloudDome(uv);
@@ -91,7 +92,7 @@ float ambientReflectionWeight(float skyLight) {
 vec3 ambientReflectionSky(vec3 normal, float skyLight) {
     float weight = ambientReflectionWeight(skyLight);
     if (weight <= 0.0) return vec3(0.0);
-    return weight * evalSky(normal, false);
+    return weight * diffuseSky(normal);
 }
 
 #endif

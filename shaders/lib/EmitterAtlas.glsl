@@ -2,6 +2,7 @@
 #define LIB_EMITTER_ATLAS_GLSL
 
 #include "/fx/lib/SceneGeo.glsl"
+#include "/lib/EmitterStorage.glsl"
 
 // A shared summed-area table over the block atlas. One material distribution
 // serves every voxel that uses the same sprite (including rotated faces).

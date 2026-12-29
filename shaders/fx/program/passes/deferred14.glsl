@@ -58,8 +58,9 @@ void main() {
     uint lane = gl_LocalInvocationIndex;
     if (lane == 0u && all(equal(gl_WorkGroupID, uvec3(0u)))) {
         uint now = cloudFrameStamp();
-        cloudTiles.fullCommand = uvec4(cloudSitesPerPage, 0u, 1u, now);
-        cloudTiles.partialCommand = uvec4(cloudPartialSites, 0u, 1u, now);
+        cloudTiles.command = uvec4(cloudRowWidth, 0u, 1u, now);
+        cloudTiles.fullCount = 0u;
+        cloudTiles.partialCount = 0u;
     }
     uvec4 request = uvec4(cloudNoPage);
     if (all(lessThan(px, res))) {

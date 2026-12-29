@@ -44,8 +44,8 @@ void main() {
 
     vec2 fDilatedMotionVector = texelFetch(lightGuideTex, px, 0).rg;
     vec2 fUv = (vec2(px) + 0.5) / vec2(rRes);
-    vec2 fUvCurrFrameJittered = fUv + getTaaJitterPx(frameCounter) / vec2(rRes);
-    vec2 fUvPrevFrameJittered = fUv + getTaaJitterPx(max(frameCounter - 1, 0)) / vec2(rRes);
+    vec2 fUvCurrFrameJittered = fUv + currentTaaJitterPx() / vec2(rRes);
+    vec2 fUvPrevFrameJittered = fUv + prevTaaJitterPx() / vec2(rRes);
     vec2 fReprojectedUv = fUvPrevFrameJittered + fDilatedMotionVector;
 
     if (frameCounter > 1 && fsr3IsUvInside(fReprojectedUv)) {

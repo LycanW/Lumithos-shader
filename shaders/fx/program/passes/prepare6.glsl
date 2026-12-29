@@ -1,4 +1,5 @@
 #define WRITE_WATER_BEAMS
+#define UPDATE_WATER_HEIGHT
 #include "/fx/lib/Math.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/Water.glsl"
@@ -7,8 +8,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(48, 48, 1);
 
 #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
-#define WRITE_FRAME_ATLAS
-#include "/fx/lib/FrameAtlas.glsl"
 void depositWaterFlux(ivec2 cell, int layer, float weight) {
     if (all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, ivec2(160))))
         atomicAdd(WATER_FLUX(cell, layer), int(round(weight * (0.25 * waterFluxUnit))));

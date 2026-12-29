@@ -17,9 +17,26 @@ vec3 skyLightScatter(AtmoSegment segment, vec2 phase, float radius, float mu) {
     return atmoLightScatter(segment, phase, radius, mu, mu, visibility);
 }
 
+// The camera radius, celestial direction and transmittance table are frame inputs.
+// Publish the direct irradiance once, before prepare and all material passes.
+vec3 cameraSunlight() {
+    vec3 sunDir = getSunDir();
+    float camR = atmoCameraRadius();
+    float rainAtten = 1.0 - 0.84 * rainStrength;
+
+    bool night = isNight();
+    float mu = night ? -sunDir.y : sunDir.y;
+    float horizonFade = smoothstep(0.0, night ? 0.06 : 0.045, mu);
+    if (horizonFade <= 1e-4) return vec3(0.0);
+    vec3 trans = sampleAtmoTransmittance(camR, max(mu, 0.0));
+    vec3 irradiance = night ? ATMO_MOON_IRRADIANCE : ATMO_SUN_IRRADIANCE;
+    return irradiance * trans * (horizonFade * rainAtten);
+}
+
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(px, ATMO_SKY_RES))) return;
+    if (all(equal(px, ivec2(0)))) lumiFrame.sunlight = vec4(cameraSunlight(), 0.0);
 
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
     if (all(equal(px, ivec2(0)))) {

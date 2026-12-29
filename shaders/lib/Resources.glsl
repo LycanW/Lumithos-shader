@@ -5,6 +5,7 @@
 #include "/fx/lib/Common.glsl"
 #include "/fx/lib/GBufferEncoding.glsl"
 #include "/fx/lib/FsrHistoryLayout.glsl"
+#include "/fx/lib/FrameControl.glsl"
 
 // ---- Standard Iris Uniforms ----
 uniform int   frameCounter;
@@ -215,8 +216,6 @@ uint terrainPrimitiveCapacity() {
 #endif
 }
 
-#include "/lib/EmitterStorage.glsl"
-
 // ---- Coordinate Space & Render-Scale Helpers ----
 ivec2 displayRes()       { return ivec2(viewWidth, viewHeight); }
 vec2  displaySize()      { return vec2(viewWidth, viewHeight); }
@@ -252,32 +251,11 @@ ivec2 cameraHdrTileOffset(ivec2 res) {
     #endif
 }
 
-// The FSR 3.1 presets use at most 32 phases. Reverse the binary digits
-// directly. The base-3 recurrence retains the original GPU rounding.
-vec2 getTaaJitterPx(int frame) {
-    #ifdef TAA_ENABLED
-        int n = fsrJitterPhaseCount;
-        uint k = uint((frame % n + n) % n) + 1u;
-        float x = float(bitfieldReverse(k) >> 24u) * (1.0 / 256.0);
-        float y = 0.0, f = 1.0;
-        while (k > 0u) {
-            f /= 3.0;
-            y += f * float(k % 3u);
-            k /= 3u;
-        }
-        return vec2(x, y) - 0.5;
-    #else
-        return vec2(0.0);
-    #endif
-}
-
-// Subpixel jitter in render-space NDC ([-1/rw, +1/rw]).
-vec2 getTaaJitterNdc(int frame) {
-    return getTaaJitterPx(frame) * (2.0 * texelSize());
-}
-
-vec2 currentTaaJitterNdc() { return getTaaJitterNdc(frameCounter); }
-vec2 prevTaaJitterNdc()    { return getTaaJitterNdc(max(frameCounter - 1, 0)); }
+// All camera paths see the same two samples, including previous-frame reprojection.
+vec2 currentTaaJitterPx() { return lumiFrame.jitterPx.xy; }
+vec2 prevTaaJitterPx()    { return lumiFrame.jitterPx.zw; }
+vec2 currentTaaJitterNdc() { return currentTaaJitterPx() * (2.0 * texelSize()); }
+vec2 prevTaaJitterNdc()    { return prevTaaJitterPx() * (2.0 * texelSize()); }
 
 // Clip-safe render sub-rectangle + subpixel jitter transform (never divides by clipPos.w).
 vec4 applyRenderScaleClip(vec4 clipPos, bool applyJitter) {

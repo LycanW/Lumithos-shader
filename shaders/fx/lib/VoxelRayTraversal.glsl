@@ -243,7 +243,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                             }
                             if (candidates == 0u) break;
                             uint lane = uint(findLSB(candidates)) >> 3u;
-                            curIdx = voxelCellBounds.packets[primIdx].indices[lane];
+                            curIdx = PACKET_PRIMITIVE(primIdx, lane);
                             candidates &= candidates - 1u;
                             if (candidates == 0u) primIdx = nextPacket;
                         }

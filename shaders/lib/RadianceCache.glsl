@@ -19,9 +19,6 @@ const float SHARC_MAX_ACCUM_NEAR  = 256.0;
 const float SHARC_MAX_ACCUM_MID   = 384.0;
 const float SHARC_MAX_ACCUM_FAR   = 512.0;
 const uint  SHARC_TILE_SIZE       = 5u;
-// Match Lumithos' original cache update: one bounce per sample, remaining
-// multi-bounce energy bootstrapped from the previously resolved SHaRC table.
-const uint  SHARC_UPDATE_BOUNCES  = 1u;
 
 uint scHashBucket(uint key) {
     uint h = key * 0x9E3779B9u;
@@ -53,16 +50,16 @@ uint scFindSlot(uint key) {
 uint scReserve(uint key, uint slot, uint emptyMask, out bool first) {
     first = false;
     if (slot != SC_TOTAL_SLOTS) {
-        if (scCache.requests[slot] == 0u)
-            first = atomicCompSwap(scCache.requests[slot], 0u, key) == 0u;
+        if (SC_REQUEST(slot) == 0u)
+            first = atomicCompSwap(SC_REQUEST(slot), 0u, key) == 0u;
         return slot;
     }
     uint base = scHashBucket(key) * SC_BUCKET_SIZE;
     while (emptyMask != 0u) {
         slot = base + uint(findLSB(emptyMask));
-        uint claimed = scCache.requests[slot];
+        uint claimed = SC_REQUEST(slot);
         if (claimed == 0u) {
-            claimed = atomicCompSwap(scCache.requests[slot], 0u, key);
+            claimed = atomicCompSwap(SC_REQUEST(slot), 0u, key);
             first = claimed == 0u;
         }
         if (first || claimed == key) return slot;
@@ -106,7 +103,7 @@ vec3 lumSharcSurfaceAlbedo(LumSurface s, float nv) {
 }
 
 uint scSurfaceKey(vec3 p, vec3 ng, uint lod) {
-    return scPackKey(scWorldCell(p, ng, lod), scNormalToFace(ng), lod);
+    return scPackKey(scWorldCell(p, ng, lod), voxelFaceIndex(ng, true), lod);
 }
 
 bool lumSharcReadSlot(uint slot, bool analyticSun, out vec3 outPhi, out uint outSamples) {
@@ -119,17 +116,13 @@ bool lumSharcReadSlot(uint slot, bool analyticSun, out vec3 outPhi, out uint out
     return outSamples > 0u;
 }
 
-bool lumSharcLookupExact(vec3 p, vec3 ng, uint lod, bool analyticSun, out vec3 outPhi, out uint outSamples) {
-    return lumSharcReadSlot(scFindSlot(scSurfaceKey(p, ng, lod)), analyticSun, outPhi, outSamples);
-}
-
-// D1 and D2 produce seeds. A continuation traced by composite must only
-// read the previous publication and cannot append to the queue it consumes.
-bool lumSharcQuery(vec3 p, vec3 ng, float rayDist, inout uint rng, bool enqueue, bool analyticSun, out vec3 outPhi) {
-    uint lod = scSelectLod(p);
-    float cs = scCellSize(lod);
-    uint samples = 0u;
-    uint exactKey = scSurfaceKey(p, ng, lod);
+// The table stays immutable while the frame is being shaded. Read a key
+// once even if the jitter lands back in the original cell. A reservation
+// publishes work for the next update, never a new value in this query.
+bool lumSharcQuery(vec3 p, vec3 ng, uint lod, bool jitter, bool allowCoarser,
+                   inout uint rng, bool enqueue, bool analyticSun, out vec3 phi) {
+    uint face = voxelFaceIndex(ng, true);
+    uint exactKey = scPackKey(scWorldCell(p, ng, lod), face, lod);
     uint exactSlot = SC_TOTAL_SLOTS;
     if (enqueue) {
         uint emptyMask;
@@ -143,44 +136,38 @@ bool lumSharcQuery(vec3 p, vec3 ng, float rayDist, inout uint rng, bool enqueue,
         }
     }
 
-    if (rayDist >= cs * 0.5) {
-        uint face = scNormalToFace(ng);
-        vec3 N, T, B;
-        scFaceBasis(face, N, T, B);
-        vec2 j = (vec2(lumRand(rng), lumRand(rng)) - 0.5) * (cs * 0.65);
+    uint samples;
+    if (jitter) {
+        vec3 T, B;
+        voxelSamplingAxes(face, true, T, B);
+        vec2 j = (vec2(lumRand(rng), lumRand(rng)) - 0.5) * (scCellSize(lod) * 0.65);
         vec3 jp = p + T * j.x + B * j.y;
-        if (lumSharcLookupExact(jp, ng, lod, analyticSun, outPhi, samples) && samples >= SHARC_MIN_SAMPLES) return true;
+        uint key = scPackKey(scWorldCell(jp, ng, lod), face, lod);
+        if (key != exactKey) {
+            lumSharcReadSlot(scFindSlot(key), analyticSun, phi, samples);
+            if (samples >= SHARC_MIN_SAMPLES) return true;
+        }
     }
     if (!enqueue) exactSlot = scFindSlot(exactKey);
-    vec3 exactPhi;
     uint exactSamples;
-    lumSharcReadSlot(exactSlot, analyticSun, exactPhi, exactSamples);
-    if (exactSamples >= SHARC_MIN_SAMPLES) {
-        outPhi = exactPhi;
-        return true;
+    lumSharcReadSlot(exactSlot, analyticSun, phi, exactSamples);
+    if (exactSamples >= SHARC_MIN_SAMPLES) return true;
+    if (allowCoarser && lod < 3u) {
+        uint key = scPackKey(scWorldCell(p, ng, lod + 1u), face, lod + 1u);
+        vec3 coarse;
+        lumSharcReadSlot(scFindSlot(key), analyticSun, coarse, samples);
+        if (samples >= SHARC_MIN_SAMPLES) {
+            phi = coarse;
+            return true;
+        }
     }
-    if (lod < 3u && rayDist >= scCellSize(lod + 1u)
-        && lumSharcLookupExact(p, ng, lod + 1u, analyticSun, outPhi, samples) && samples >= SHARC_MIN_SAMPLES) return true;
-    outPhi = exactPhi;
     return exactSamples > 0u;
 }
 
-bool lumSharcQueryRobust(vec3 p, vec3 ng, float rayDist, inout uint rng, out vec3 outPhi) {
-    return lumSharcQuery(p, ng, rayDist, rng, false, false, outPhi);
-}
-
 bool lumSharcQuerySurface(vec3 p, vec3 ng, float rayDist, inout uint rng, out vec3 outPhi) {
-    return lumSharcQuery(p, ng, rayDist, rng, true, false, outPhi);
-}
-
-bool lumSharcQuerySimple(vec3 p, vec3 ng, out vec3 outPhi) {
     uint lod = scSelectLod(p);
-    uint samples = 0u;
-    if (lumSharcLookupExact(p, ng, lod, false, outPhi, samples) && samples > 0u) return true;
-    if (lod < 3u && lumSharcLookupExact(p, ng, lod + 1u, false, outPhi, samples) && samples > 0u) return true;
-    if (lod > 0u && lumSharcLookupExact(p, ng, lod - 1u, false, outPhi, samples) && samples >= SHARC_MIN_SAMPLES) return true;
-    outPhi = vec3(0.0);
-    return false;
+    float cs = scCellSize(lod);
+    return lumSharcQuery(p, ng, lod, rayDist >= cs * 0.5, rayDist >= cs * 2.0, rng, true, false, outPhi);
 }
 
 uint lumSharcFindOrAlloc(vec3 p, vec3 ng, uint lod) {
@@ -214,10 +201,10 @@ void lumSharcDeposit(uint slot, vec3 phi, vec3 localSun, inout uint rng) {
 // deposit into its slot from any workgroup without racing a concurrent clear.
 void lumSharcResolveSlot(uint slot) {
     if (slot >= SC_TOTAL_SLOTS) return;
-    uint requested = scCache.requests[slot];
+    uint requested = SC_REQUEST(slot);
     uvec4 acc = SC_ACCUM(slot);
     uint key = scReadKey(slot);
-    if (requested != 0u) scCache.requests[slot] = 0u;
+    if (requested != 0u) SC_REQUEST(slot) = 0u;
 
     if (acc.w == 0u) {
         // A reservation is not a radiance sample. Only a real deposit
@@ -255,40 +242,25 @@ void lumSharcResolveSlot(uint slot) {
     SC_SUN(slot) = uvec4(0u, 0u, 0u, packHalf2x16(nextBounce.rg));
 }
 
-// ---- Public API consumed by shading passes ----
-vec3 lumSharcSmooth(vec3 worldPos, vec3 normal, bool enqueue, bool analyticSun) {
-    uint rng = lumMixBits(floatBitsToUint(worldPos.x) ^
-                          (floatBitsToUint(worldPos.y) * 0x9e3779b9u) ^
-                          (floatBitsToUint(worldPos.z) * 0x85ebca6bu) ^
-                          (uint(frameCounter) * 0xc2b2ae35u));
+// A smooth lookup uses a position seed. A rough reflection uses its noise
+// sample instead. The table lookup, LOD fallback and reservation are shared.
+uint sharcPositionSeed(vec3 p) {
+    return lumMixBits(floatBitsToUint(p.x) ^ (floatBitsToUint(p.y) * 0x9e3779b9u)
+                    ^ (floatBitsToUint(p.z) * 0x85ebca6bu) ^ (uint(frameCounter) * 0xc2b2ae35u));
+}
+
+uint sharcNoiseSeed(vec2 noise) {
+    return lumMixBits(floatBitsToUint(noise.x) ^ (floatBitsToUint(noise.y) * 0x9e3779b9u));
+}
+
+vec3 sampleSurfaceCache(vec3 p, vec3 normal, uint seed, bool enqueue, bool analyticSun) {
     vec3 phi;
-    uint lod = scSelectLod(worldPos);
-    float cs = scCellSize(lod);
-    lumSharcQuery(worldPos, normal, cs, rng, enqueue, analyticSun, phi);
+    lumSharcQuery(p, normal, scSelectLod(p), true, false, seed, enqueue, analyticSun, phi);
     return phi;
 }
 
-// Secondary surface lighting already evaluates the directional light at the
-// precise hit. Both filters must return only what remains of the irradiance.
-vec3 sampleBounceCacheSmooth(vec3 worldPos, vec3 normal) {
-    return lumSharcSmooth(worldPos, normal, true, true);
-}
-
-vec3 sampleBounceCacheStochastic(vec3 worldPos, vec3 normal, vec2 rand) {
-    uint rng = lumMixBits(floatBitsToUint(rand.x) ^ (floatBitsToUint(rand.y) * 0x9e3779b9u));
-    vec3 phi;
-    uint lod = scSelectLod(worldPos);
-    float cs = scCellSize(lod);
-    lumSharcQuery(worldPos, normal, cs, rng, true, true, phi);
-    return phi;
-}
-
-vec3 readBounceCache(vec3 worldPos, vec3 normal) {
-    return lumSharcSmooth(worldPos, normal, false, true);
-}
-
-vec3 readRadianceCache(vec3 worldPos, vec3 normal) {
-    return lumSharcSmooth(worldPos, normal, false, false);
+vec3 readRadianceCache(vec3 p, vec3 normal) {
+    return sampleSurfaceCache(p, normal, sharcPositionSeed(p), false, false);
 }
 
 #endif

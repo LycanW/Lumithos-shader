@@ -316,7 +316,7 @@ vec3 evalShadowSSS(vec3 worldPos, vec3 geoNormal, vec3 lightDir, bool isFoliage,
     const float GOLDEN_ANGLE = 2.39996323;
 
     float transSum = 0.0;
-    for (int i = min(frameCounter, 0); i < 4; ++i) {
+    for (int i = 0; i < 4; ++i) {
         float r = sqrt((float(i) + 0.5) * 0.25) * radiusUV;
         float a = float(i) * GOLDEN_ANGLE + angle;
         vec2 uv = sp.xy + vec2(cos(a), sin(a)) * r;

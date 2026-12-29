@@ -1,7 +1,7 @@
 #ifndef LIB_EMITTER_INDEX_GLSL
 #define LIB_EMITTER_INDEX_GLSL
 
-#include "/lib/Resources.glsl"
+#include "/lib/EmitterStorage.glsl"
 
 bool findEmitter(ivec3 voxel, out uint index) {
     uint ref = emitterReference(voxelLinearIndex(voxel));

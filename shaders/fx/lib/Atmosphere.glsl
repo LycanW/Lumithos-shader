@@ -434,37 +434,46 @@ vec3 evalStarfield(vec3 dir, vec3 sunDir) {
 
 #if !defined(STAGE_ATMO_TRANS_WRITE) && !defined(STAGE_ATMO_MULTI_WRITE) && !defined(STAGE_ATMO_SKY_WRITE)
 
-// Physical top-of-atmosphere solar/lunar irradiance attenuated by exact atmospheric transmittance LUT!
+// begin3 computes the same camera incident light for every receiver.
 vec3 getDirectLightColor() {
     #ifdef LUMITHOS_END
         return vec3(1.45, 0.83, 2.10) * endFlashIntensity;
     #elif defined(LUMITHOS_NETHER)
         return vec3(0.0);
     #else
-    vec3 sunDir = getSunDir();
-    float camR = atmoCameraRadius();
-    float rainAtten = 1.0 - 0.84 * rainStrength;
-
-    bool night = isNight();
-    float mu = night ? -sunDir.y : sunDir.y;
-    float horizonFade = smoothstep(0.0, night ? 0.06 : 0.045, mu);
-    if (horizonFade <= 1e-4) return vec3(0.0);
-    vec3 trans = sampleAtmoTransmittance(camR, max(mu, 0.0));
-    vec3 irradiance = night ? ATMO_MOON_IRRADIANCE : ATMO_SUN_IRRADIANCE;
-    return irradiance * trans * (horizonFade * rainAtten);
+        return lumiFrame.sunlight.rgb;
     #endif
 }
 
 // Physical Sky-View LUT evaluation + optional Sun Disc (limb darkening), Textured Moon Disc, and Stars.
-vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
+#ifdef LUMITHOS_OVERWORLD
+vec3 atmoSkyRadiance(vec3 d, vec3 sunDir) {
+    vec2 uv = atmoClampTexelUV(atmoDirToSkyUV(d, sunDir), ATMO_SKY_RES);
+    return max(textureLod(atmoSkyTex, uv, 0.0).rgb, vec3(0.0));
+}
+#endif
+
+// Diffuse light and fog sample the sky table without the sun, moon or star field.
+vec3 diffuseAtmosphere(vec3 dir) {
+    #ifdef LUMITHOS_OVERWORLD
+        return atmoSkyRadiance(normalize(dir), getSunDir());
+    #else
+        return evalDimensionSky(dir, skyPixelAngle(), false);
+    #endif
+}
+
+// Preserve the diffuse sky along this same ray for cloud in-scattering.
+// The celestial discs and stars are visible background, not incident airlight.
+vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc, out vec3 airlight) {
     #ifndef LUMITHOS_OVERWORLD
         float footprint = skyPixelAngle();
+        airlight = vec3(0.0); // Nubis is an overworld volume.
         return evalDimensionSky(dir, footprint, includeDisc);
     #else
     vec3 d = normalize(dir);
     vec3 sunDir = getSunDir();
-    vec2 uv = atmoClampTexelUV(atmoDirToSkyUV(d, sunDir), ATMO_SKY_RES);
-    vec3 sky = max(textureLod(atmoSkyTex, uv, 0.0).rgb, vec3(0.0));
+    airlight = atmoSkyRadiance(d, sunDir);
+    vec3 sky = airlight;
 
     if (includeDisc) {
         float camR = atmoCameraRadius();
@@ -515,6 +524,11 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
     #endif
 }
 
+vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc) {
+    vec3 airlight;
+    return evalSkyAtmosphere(dir, includeDisc, airlight);
+}
+
 #ifdef VOLUMETRIC_CLOUDS
 
 bool cloudDomeIncludesLowerHemisphere() {
@@ -559,13 +573,20 @@ vec3 compositeCloudDome(vec3 sky, vec4 cloud) {
 #endif
 
 // Sky evaluation with the precomputed cloud reflection dome.
-vec3 evalSky(vec3 dir, bool includeDisc) {
-    vec3 sky = evalSkyAtmosphere(dir, includeDisc);
+vec3 skyWithCloudDome(vec3 dir, vec3 sky) {
     #if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
         vec2 uv;
         if (cloudDomeUV(normalize(dir), uv)) sky = compositeCloudDome(sky, sampleCloudDome(uv));
     #endif
     return sky;
+}
+
+vec3 diffuseSky(vec3 dir) {
+    return skyWithCloudDome(dir, diffuseAtmosphere(dir));
+}
+
+vec3 detailedSky(vec3 dir) {
+    return skyWithCloudDome(dir, evalSkyAtmosphere(dir, true));
 }
 
 // A ray leaving the screen or voxel grid has unknown visibility beyond it.
@@ -708,7 +729,7 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
     vec3 horizonSky = vec3(0.0);
     if (path.blendSky) {
         vec3 fogDir = normalize(vec3(d.x, max(d.y, 0.0), d.z));
-        horizonSky = evalSkyAtmosphere(fogDir, false);
+        horizonSky = diffuseAtmosphere(fogDir);
     }
     outTransmittance = finishAerialPath(path, horizonSky, physInscatter);
     outInscatter = max(physInscatter, vec3(0.0));

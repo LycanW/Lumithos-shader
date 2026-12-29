@@ -18,19 +18,6 @@ float scCellSize(uint lod) {
     return 0.5 * float(1u << lod);
 }
 
-uint scNormalToFace(vec3 n) {
-    return voxelFaceIndex(n, true);
-}
-
-void scFaceBasis(uint faceIdx, out vec3 N, out vec3 T, out vec3 B) {
-    if (faceIdx == 0u)      { N = vec3( 1.0,  0.0,  0.0); T = vec3( 0.0,  1.0,  0.0); B = vec3( 0.0,  0.0,  1.0); }
-    else if (faceIdx == 1u) { N = vec3(-1.0,  0.0,  0.0); T = vec3( 0.0,  1.0,  0.0); B = vec3( 0.0,  0.0, -1.0); }
-    else if (faceIdx == 2u) { N = vec3( 0.0,  1.0,  0.0); T = vec3( 1.0,  0.0,  0.0); B = vec3( 0.0,  0.0, -1.0); }
-    else if (faceIdx == 3u) { N = vec3( 0.0, -1.0,  0.0); T = vec3( 1.0,  0.0,  0.0); B = vec3( 0.0,  0.0,  1.0); }
-    else if (faceIdx == 4u) { N = vec3( 0.0,  0.0,  1.0); T = vec3( 1.0,  0.0,  0.0); B = vec3( 0.0,  1.0,  0.0); }
-    else                    { N = vec3( 0.0,  0.0, -1.0); T = vec3(-1.0,  0.0,  0.0); B = vec3( 0.0,  1.0,  0.0); }
-}
-
 vec3 scShiftedPosition(vec3 worldPos, vec3 normal, float cellSize) {
     return worldPos + cameraPositionFract + normal * (0.04 * cellSize);
 }
