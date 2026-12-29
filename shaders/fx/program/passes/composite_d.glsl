@@ -36,7 +36,6 @@ struct AccumulationPassCommonParams {
     float fAccumulation;
     float fLumaInstabilityFactor;
     float fFarthestDepthInMeters;
-    bool  bIsExistingSample;
     bool  bIsNewSample;
 };
 
@@ -135,6 +134,9 @@ void ComputeUpsampledColorAndWeight(AccumulationPassCommonParams params, inout A
     const float fRectificationCurveBias = -2.3;
     #endif
     ivec2 maxR = rRes - 1;
+    // The first valid tap sets the actual bounds. Initialize the inout
+    // object before the first call, including when every tap is clipped.
+    data.clippingBox = RectificationBox(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0);
     bool hasInitial = false;
 
     for (int row = 0; row < 3; ++row) {
@@ -353,15 +355,15 @@ void main() {
     params.fLrUvJittered = fHrUv + jitterPx / vec2(rRes);
 
     ivec2 mvPos = clamp(ivec2(fHrUv * vec2(rRes)), ivec2(0), rRes - 1);
-    params.fMotionVector = texelFetch(lightGuideTex, mvPos, 0).rg;
+    vec4 guide = texelFetch(lightGuideTex, mvPos, 0);
+    params.fMotionVector = guide.xy;
     params.f4KVelocity = fsr3Get4KVelocity(params.fMotionVector);
     params.fReprojectedHrUv = params.fHrUv + params.fMotionVector;
-    params.bIsExistingSample = fsr3IsUvInside(params.fReprojectedHrUv);
+    params.bIsNewSample = !fsr3CanReproject(guide, params.fReprojectedHrUv);
 
     params.fLumaInstabilityFactor = fsr3SampleRectBilinear(diffuseWorkTex, fHrUv, fsr3LumaInstabTileOff(dRes), rRes).r;
     params.fFarthestDepthInMeters = fsr3SamplePyramid(diffuseWorkTex, params.fLrUvJittered,
                                                            fsr3ScMip0Off(dRes), fsr3ScMip0Size(rRes)).b;
-    params.bIsNewSample = (!params.bIsExistingSample) || (frameCounter <= 1);
 
     vec4 fDilatedReactiveMasks = fsr3SampleRectBilinear(diffuseWorkTex, params.fLrUvJittered, fsr3DilatedMasksTileOff(), rRes);
     params.fReactiveMask  = saturate(fDilatedReactiveMasks.r);
@@ -378,7 +380,7 @@ void main() {
     data.fLock = 0.0;
     data.fLockContributionThisFrame = 0.0;
 
-    if (params.bIsExistingSample && !params.bIsNewSample) {
+    if (!params.bIsNewSample) {
         bool validTap = true;
         vec4 history;
         #ifdef LUMI_FSR_NATIVE_AA
@@ -397,11 +399,12 @@ void main() {
             data.fHistoryColor = rgbToYCoCg(min(max(history.rgb, vec3(0.0)) * exposure, vec3(1e20)));
             data.fLock = max(history.a, 0.0);
         } else {
-            params.bIsExistingSample = false;
             params.bIsNewSample = true;
         }
     }
 
+    // The bilinear mask may include neighboring pixels with valid history.
+    if (params.bIsNewSample) params.fAccumulation = 0.0;
     UpdateLockStatus(params, data, newLockRaw);
     ComputeBaseAccumulationWeight(params, data);
     ComputeUpsampledColorAndWeight(params, data, downscaleFactor, rRes, jitterPx, exposure);

@@ -18,29 +18,25 @@ const uint EMITTER_MATERIAL_BIT = 0x40000000u;
 const uint EMITTER_INVALID_INDEX = 0xFFFFFFFFu;
 
 // Binding 3. The emitter snapshot and grid scratch follow the atlas.
-// buildGroups stays at byte 0 for indirect.prepare1_c / indirect.prepare1_d.
 layout(std430, binding = 3) buffer LightListBuffer {
-    uvec4 buildGroups;
+    uint refreshAtlas; // Both integral passes must see the same decision as the mask clear.
+    uint claimLimit, previousClaimLimit; // Inclusive end of each evaluated world-key prefix.
     ivec4 atlasLayout;
     uint lightCount;
-    uint hasMaterialLight; // Nonzero if this frame registered a material-only emitter.
     uint triCount;         // Compact bump allocator for emitterTris[].
     uint emitterRevision;  // changes only when the accepted world-space light set changes
-    uvec4 cellMeta[LIGHT_CELL_TOTAL];       // x = compact base, y = count, z = floatBitsToUint(cellFlux), w = nonempty X mask by row
-    uint pending[MAX_SCENE_LIGHTS];         // cell/rank ticket from prepare2, zero if rejected
-    uint lightToCompact[MAX_SCENE_LIGHTS];  // rawIdx -> compact slot (or EMITTER_INVALID_INDEX)
+    uvec4 cellMeta[LIGHT_CELL_TOTAL];       // x = compact base, y = count, z = unused, w = occupancy and local edit masks
+    uint pending[MAX_SCENE_LIGHTS];         // capture bucket counts -> starts, then per-candidate cell/rank tickets
     SceneLight lights[MAX_SCENE_LIGHTS];    // 4096 * 32B
     uvec4 shapes[MAX_SCENE_LIGHTS];         // cube: (flags|faceMask, fluxBits, packedFaceWeights, avgEmitBits)
                                             // tri:  (triCount, triStart, fluxBits, totalAreaBits)
-    vec4 compactLights[MAX_SCENE_LIGHTS];   // xyz = pos, w = uintBitsToFloat(packHalf2x16(flux, reach))
-    float compactCdf[MAX_SCENE_LIGHTS];     // cell-local inclusive flux prefix sum
     uint compactRawIdx[MAX_SCENE_LIGHTS];   // compact slot -> rawIdx
     uint emitMacroMask[128];                // 64x64 coarse L1 bitmask over the 512x512 atlas grid (512 B)
     // Keep scalar state out of the arena. A constant tail[655360] access is
     // expensive to link in every program that checks emitter membership.
     uint emitterSetSize;
     uint membershipRevision;
-    // Only variable-length tables use the arena. buildGroups stays at byte 0.
+    // Only variable-length tables use the arena.
     uvec2 tail[];
 } lightList;
 
@@ -50,6 +46,17 @@ const uint LIGHT_TAIL_HISTORY_BASE = LIGHT_TAIL_ATLAS_BASE + 2u * uint(EMITTER_A
 const uint LIGHT_TAIL_GRID_BASE = LIGHT_TAIL_HISTORY_BASE + 2u * MAX_SCENE_LIGHTS;
 
 #define EMITTER_TRI(i) lightList.tail[LIGHT_TAIL_TRIS_BASE + uint(i)]
+// A two-sided card occupies one CDF interval. Its other geometry ID
+// lives at the back of the same allocation. Offset zero means unpaired.
+// Low 21 bits are the same packed index as PRIM_END. Up to 64 source
+// records per cell keep every reverse offset in the unused high bits.
+const uint EMITTER_REVERSE_SHIFT = 21u;
+uint emitterFront(uint ref) { return ref & PRIM_END; }
+uint emitterReverse(uint start, uint ref) {
+    uint offset = ref >> EMITTER_REVERSE_SHIFT;
+    return offset == 0u ? PRIM_END : EMITTER_TRI(start + offset).x;
+}
+
 #define EMITTER_SET_SIZE lightList.emitterSetSize
 #define EMITTER_MEMBERSHIP_REVISION lightList.membershipRevision
 #define EMITTER_HISTORY(i) lightList.tail[LIGHT_TAIL_HISTORY_BASE + 2u * uint(i)]
@@ -58,13 +65,6 @@ const uint LIGHT_TAIL_GRID_BASE = LIGHT_TAIL_HISTORY_BASE + 2u * MAX_SCENE_LIGHT
 void writeEmitterLight(uint index, vec3 position, float reach, vec3 color, float flux) {
     lightList.lights[index].posAndPower = vec4(position, reach);
     lightList.lights[index].colorAndMeta = vec4(color, flux);
-}
-
-vec4 unpackCompactLight(vec4 packedLight, out float flux, out float reach) {
-    vec2 fr = unpackHalf2x16(floatBitsToUint(packedLight.w));
-    flux = max(fr.x, 0.0);
-    reach = fr.y;
-    return packedLight;
 }
 
 uint emitterCandidateCount() {
@@ -102,14 +102,13 @@ uint packEmitterFluxReach(SceneLight light) {
 
 uvec4 emitterGridRecord(uint index) {
     SceneLight light = lightList.lights[index];
-    return uvec4(emitterWorldKey(index), packEmitterFluxReach(light) & 65535u,
+    return uvec4(emitterWorldKey(index), packEmitterFluxReach(light),
                  lightList.shapes[index].x, packUnorm4x8(vec4(fract(light.posAndPower.xyz), 0.0)));
 }
 
 void resetEmitterIndex(uint slot) {
     if (slot == 0u) {
         lightList.lightCount = 0u;
-        lightList.hasMaterialLight = 0u;
         lightList.triCount = 0u;
     }
     if (slot < LIGHT_CELL_TOTAL) lightList.cellMeta[slot] = uvec4(0u);
@@ -120,7 +119,7 @@ uint emitterCellId(ivec3 cell) {
 }
 
 // The 21-bit primitive head leaves 11 bits. Use two spare tint flags
-// for the rest of the one-based global index. Bit 28 belongs to capture.
+// for the rest of the one-based global index. Bit 28 prioritizes base tint.
 uvec2 encodeEmitterReference(uint index) {
     uint ref = index + 1u;
     return uvec2(ref << 21u, (ref >> 11u) << 30u);

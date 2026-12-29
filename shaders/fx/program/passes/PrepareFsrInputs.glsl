@@ -270,18 +270,20 @@ void prepareFsrInputs() {
         vec3 reprojTarget = viewToWorld(screenToSceneView(nearestUV, nearestDepth));
         vec2 refUV = nearestUV;
 
-        // Metal-only planar mirror virtual reflection reprojection.
-        if (!isTranslucent && !centerEntity && centerDepth < 0.999999 && abs(opaqueTemporalDepth - nearestDepth) < 0.002
-            && centerRough < 0.08 && dot(centerShadeN, centerGeoN) > 0.998 && isLabPBRMetal(centerF0)) {
-            vec3 centerView = screenToView(vec3(uv, centerDepth));
-            vec3 centerWorld = viewToWorld(centerView);
-            float hitDist = texelFetch(colortex4, px, 0).a;
-            if (hitDist > 0.05 && hitDist < 256.0) {
-                vec3 eyeRayDir = normalize(mat3(gbufferModelViewInverse) * centerView);
-                reprojTarget = centerWorld + eyeRayDir * hitDist;
-                refUV = uv;
+        #ifdef SPECULAR_REFLECTIONS
+            // Metal-only planar mirror virtual reflection reprojection.
+            if (!isTranslucent && !centerEntity && centerDepth < 0.999999 && abs(opaqueTemporalDepth - nearestDepth) < 0.002
+                && centerRough < 0.08 && dot(centerShadeN, centerGeoN) > 0.998 && isLabPBRMetal(centerF0)) {
+                vec3 centerView = screenToView(vec3(uv, centerDepth));
+                vec3 centerWorld = viewToWorld(centerView);
+                float hitDist = texelFetch(colortex4, px, 0).a;
+                if (hitDist > 0.05 && hitDist < 256.0) {
+                    vec3 eyeRayDir = normalize(mat3(gbufferModelViewInverse) * centerView);
+                    reprojTarget = centerWorld + eyeRayDir * hitDist;
+                    refUV = uv;
+                }
             }
-        }
+        #endif
 
         vec2 prevAtRef = reprojectScreenUV(refUV, reprojTarget);
         if (prevAtRef.x >= 0.0) {
@@ -290,11 +292,12 @@ void prepareFsrInputs() {
         }
     }
 
-    reconstructPrevDepth(px, rRes, nearestDepth, mv);
+    vec4 motionGuide = vec4(mv, nearestDepth, float(validMotion));
+    if (validMotion) reconstructPrevDepth(px, rRes, nearestDepth, mv);
 
     float prevHandOrMirrorFlag = 0.0;
     vec2 prevUV = uv + mv;
-    if (frameCounter > 1 && validMotion && fsr3IsUvInside(prevUV)) {
+    if (fsr3CanReproject(motionGuide, prevUV)) {
         ivec2 prevGuidePx = clamp(ivec2(prevUV * vec2(rRes)), ivec2(0), rRes - 1);
         if (texelFetch(prevGuideTex, prevGuidePx + prevGuideOffset(frameCounter - 1), 0).w < 0.0) {
             prevHandOrMirrorFlag = 1.0;
@@ -324,5 +327,5 @@ void prepareFsrInputs() {
 
     imageStore(scratchImg, px, roundHalf(vec4(currHdr, currLuma)));
     imageStore(scratchImg, px + rawMaskOff, roundHalf(vec4(reactiveMask, transCompMask, farthestDepthInMeters, prevHandOrMirrorFlag)));
-    imageStore(lightGuideImg, px, vec4(mv.x, mv.y, nearestDepth, validMotion ? 1.0 : 0.0));
+    imageStore(lightGuideImg, px, motionGuide);
 }

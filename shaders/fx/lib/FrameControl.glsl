@@ -19,12 +19,11 @@ struct NubisViewFrame {
 
 // Shared Lumi-FX frame-control & terrain-grid SSBO (binding 8):
 //   [0..63]       64 B  : RenderDispatch indirect commands (full8 @0, halfX8 @16, half8 @32, full16 @48)
-//   [64..4495]  4432 B  : NubisDomain state & indirect command (nubisDomeDispatch @64)
-//   [4496..4543] 48 B  : current/previous pixel jitter, camera sunlight and cloud ambient
-//   [4544..]    dynamic : TerrainGrid ivec4 records[] (LOD block lights, valley fog, water caustics)
+//   [64..4479]  4416 B  : NubisDomain state
+//   [4480..4527] 48 B  : current/previous pixel jitter, camera sunlight and cloud ambient
+//   [4528..]    dynamic : TerrainGrid ivec4 records[] (LOD block lights, valley fog, water caustics)
 layout(std430, binding = 8) buffer LumiFrameBuffer {
     uvec4 full8, halfX8, half8, full16;
-    uvec4 nubisDomeDispatch;
     NubisGridOrigin nubisOrigin[nubisOriginCount];
     ivec2 nubisWeatherCenter, nubisWeatherShift;
     vec2 nubisWeatherFraction;

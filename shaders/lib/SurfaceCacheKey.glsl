@@ -43,4 +43,15 @@ uint scPackKey(ivec3 cell, uint faceIdx, uint lod) {
     return kx | (ky << 9u) | (kz << 18u) | ((faceIdx + 1u) << 27u) | ((lod & 3u) << 30u);
 }
 
+// Recover the centre voxel relative to this frame's grid. The packed
+// coordinates wrap in units of the chosen cache level, not in blocks.
+ivec3 scCenterVoxel(uint key) {
+    int lod = int(key >> 30u);
+    ivec3 cell = ivec3(uvec3(key, key >> 9u, key >> 18u) & 511u);
+    ivec3 cam = cameraPositionInt * 2;
+    ivec3 delta = ((cell - (cam >> lod) + 256) & 511) - 256;
+    int size = 1 << lod;
+    return ivec3(VOXEL_GRID_CENTER) + ((delta * size + size / 2 - (cam & (size - 1))) >> 1);
+}
+
 #endif

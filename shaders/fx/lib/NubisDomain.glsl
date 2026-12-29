@@ -24,7 +24,6 @@ const mat2 nubisBasis[14] = mat2[](
     mat2(1.0) / nubisDetailScale, nubisQuarterTurn / (nubisDetailScale * (70.0 / 155.0))
 );
 
-#define nubisDomeDispatch    lumiFrame.nubisDomeDispatch
 #define nubisOrigin          lumiFrame.nubisOrigin
 #define nubisWeatherCenter   lumiFrame.nubisWeatherCenter
 #define nubisWeatherShift    lumiFrame.nubisWeatherShift

@@ -32,7 +32,7 @@ bool hasReflectionVoxel(ivec3 voxel) {
 
 vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
                             out float hitDist, out uint entityPose, out vec3 skyThroughput,
-                            vec3 primaryX, uint lumSlot, uint lumCount, float lumPNee,
+                            vec3 lightOrigin, uint lumSlot, uint lumCount, float lumPNee,
                             float lumPdfSpec, bool useLumNee) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
@@ -45,6 +45,9 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
     vec3 lightDir = getShadowLightDir();
     for (int bounce = 0; bounce < SPECULAR_BOUNCES; ++bounce) {
         float specLod = roughness < 0.25 ? 0.0 : 1.0;
+        #if defined(LUMI_SPECULAR_NEE) && SPECULAR_LOBE_MODE == 0
+            if (bounce == 0) specLod = LUM_CONNECTION_LOD;
+        #endif
         TraceHit hit = traceScene(rayOrig, rayDir, specLod, true, true);
         #ifdef ENTITY_REFLECTION_HISTORY
             if (hit.entityPose != 0u) entityPose = hit.entityPose;
@@ -92,7 +95,7 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
         if (useLumNee && bounce == 0 && emission > 0.0) {
             float cosY = dot(hit.normal, -rayDir);
             if (cosY > 0.0) {
-                float misW = lumReverseMisWeight(primaryX, hit, cosY, lumPdfSpec,
+                float misW = lumReverseMisWeight(lightOrigin, hit, cosY, lumPdfSpec, false,
                                                  lumSlot, lumCount, lumPNee);
                 radiance += throughput * hit.albedo * (emission * EMISSIVE_SCALE) * misW;
             }

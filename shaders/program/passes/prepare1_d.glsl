@@ -7,6 +7,7 @@ layout(local_size_x = 128) in;
 const ivec3 workGroups = ivec3(512, 1, 1);
 
 void main() {
+    if (lightList.refreshAtlas == 0u) return;
     int column = int(gl_WorkGroupID.x);
     int first = 4 * int(gl_LocalInvocationIndex);
     uvec4 rowSums[4];

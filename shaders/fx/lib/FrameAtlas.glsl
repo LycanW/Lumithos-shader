@@ -14,8 +14,15 @@ ivec2 irradianceCoord(int face, int row) {
     return ivec2(3 + 6 * row + face, 0);
 }
 
-#ifdef UPDATE_WATER_HEIGHT
-// Read the immutable wave lattice and publish heights in disjoint columns.
+// The two rows beyond the wave lattice hold 32 groups x 6 RGB axes.
+#define CAMERA_BATCH 128u
+ivec2 cameraPartialCoord(uint group, uint axis) {
+    int i = int(axis * 32u + group);
+    return waveLatticeOrigin + ivec2(i % WATER_NOISE_CELLS, WATER_NOISE_CELLS + i / WATER_NOISE_CELLS);
+}
+
+#if defined(UPDATE_WATER_HEIGHT) || defined(RESOLVE_CAMERA_LIGHT)
+// Read and write disjoint locations within the atlas.
 layout(rgba32f) uniform image2D exposureImg;
 #elif defined(WRITE_FRAME_ATLAS)
 layout(rgba32f) uniform writeonly image2D exposureImg;

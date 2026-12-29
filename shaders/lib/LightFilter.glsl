@@ -3,6 +3,7 @@
 
 #include "/lib/DiffuseSampling.glsl"
 #include "/lib/SpecularSampling.glsl"
+#include "/lib/SurfaceGuide.glsl"
 
 uniform sampler2D lightGuideTex;
 uniform sampler2D diffuseWorkTex;
@@ -26,7 +27,7 @@ vec3 filterViewPosition(ivec2 p) {
 }
 
 FilterSurface decodeFilterSurface(vec4 guide) {
-    return FilterSurface(unpackNormal16(uint(guide.x)), unpackNormal16(uint(guide.y)), guide.z, guide.w);
+    return FilterSurface(filterNormal(guide.x), filterNormal(guide.y), guide.z, guide.w);
 }
 
 FilterSurface filterSurface(ivec2 p) {
@@ -57,7 +58,10 @@ bool sameFilterPlane(float depth, vec3 receiverFace, vec3 sampleFace) {
 float weightOnFilterPlane(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta) {
     float gap = (b.z - a.z) * plane.incidence + b.z * dot(vec2(delta), plane.pixelSlope);
     float dz = max(0.008, a.z * texelSize().y * 2.0);
-    return exp(-abs(gap) / dz) * pow(max(dot(a.normal, b.normal), 0.0), 8.0);
+    float cosine = max(dot(a.normal, b.normal), 0.0);
+    float cos2 = cosine * cosine;
+    float cos4 = cos2 * cos2;
+    return exp(-abs(gap) / dz) * (cos4 * cos4);
 }
 
 float surfaceWeight(FilterSurface a, FilterSurface b, FilterPlane plane, ivec2 delta) {

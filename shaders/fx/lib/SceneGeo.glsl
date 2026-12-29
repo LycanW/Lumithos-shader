@@ -81,7 +81,11 @@ float unpackSky(uint tintAndSky) {
 // A Track 2 quad keeps the first triangle's origin, side and diagonal.
 // traversal.x stores e2.z in its low half. Bit 31 marks a quad and bits
 // 16..24 preserve the second triangle's independently rounded origin.
+// Bit 30 identifies a registered opposite side. Each side owns its UVs.
 const uint PRIM_QUAD = 0x80000000u;
+// Both windings are present, each with its own texture mapping.
+const uint PRIM_HAS_REVERSE = 0x40000000u;
+bool hasReverseFace(uint bits) { return (bits & PRIM_HAS_REVERSE) != 0u; }
 bool isSceneQuad(uint edgeZ) { return (edgeZ & PRIM_QUAD) != 0u; }
 
 vec3 sceneSnorm(vec3 p) { return roundEven(p * 16383.5); }

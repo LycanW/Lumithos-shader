@@ -132,6 +132,13 @@ bool fsr3IsUvInside(vec2 uv) {
     return (uv.x >= 0.0 && uv.x <= 1.0) && (uv.y >= 0.0 && uv.y <= 1.0);
 }
 
+// The motion guide packs (previousUV - UV, nearest depth, valid projection).
+// A point behind the previous camera has zero displacement and w = 0.
+// Each pass checks its own (possibly jittered) lookup coordinate.
+bool fsr3CanReproject(vec4 guide, vec2 previousUv) {
+    return frameCounter > 1 && guide.w > 0.0 && fsr3IsUvInside(previousUv);
+}
+
 bool fsr3IsOnScreen(ivec2 pos, ivec2 sz) {
     return pos.x >= 0 && pos.y >= 0 && pos.x < sz.x && pos.y < sz.y;
 }

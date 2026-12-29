@@ -4,6 +4,7 @@
 //  3) SHaRC resolve for previous-frame screen and secondary-hit updates
 #define LUMISTRAL_SAMPLING_BUILD
 #include "/lib/LumistralPath.glsl"
+#include "/lib/EmitterUpdates.glsl"
 
 #define STAGE_TRACE_ORDER
 #include "/lib/TraceOrder.glsl"
@@ -36,5 +37,12 @@ void main() {
 
     for (uint slot = gtid; slot < SC_TOTAL_SLOTS; slot += totalThreads) {
         lumSharcResolveSlot(slot);
+        // The deposits just resolved came from the previous lighting state.
+        if (lightList.cellMeta[EDIT_FLAGS].w != 0u) {
+            uint key = scReadKey(slot);
+            if (key != 0u && localEmittersChanged(scCenterVoxel(key))) {
+                scClearEntry(slot);
+            }
+        }
     }
 }

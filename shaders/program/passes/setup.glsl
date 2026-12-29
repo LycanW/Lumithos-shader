@@ -45,6 +45,7 @@ void main() {
     if (all(equal(gl_GlobalInvocationID, uvec3(0)))) {
         lightList.atlasLayout = ivec4(0);
         lightList.emitterRevision = 0u;
+        lightList.claimLimit = 0xffffffffu;
         EMITTER_SET_SIZE = 0u;
         EMITTER_MEMBERSHIP_REVISION = 0u;
         scCache.jobCount = 0u;
@@ -91,7 +92,7 @@ void main() {
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
     if (slot < 2u * cloudPageCount) cloudTiles.words[slot] = 0u;
     if (slot == 0u) {
-        cloudTiles.command = uvec4(0u);
+        cloudTiles.frameStamp = 0u;
         cloudTiles.fullCount = 0u;
         cloudTiles.partialCount = 0u;
     }

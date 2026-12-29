@@ -120,7 +120,7 @@ vec3 lumSharcStep(vec3 x, vec3 ng, bool secondary, inout uint rng, out vec3 sunP
     float irrWeight = (nlW * INV_PI) / pCont;
 
     TraceHit next = lumTraceFrom(x, ng, w);
-    vec3 mediumTint = next.hit ? next.throughput : vec3(1.0);
+    vec3 mediumTint = next.throughput;
     if (!next.hit) {
         vec3 skyTerm = vec3(0.0);
         if (next.exitedGrid) {
@@ -143,7 +143,7 @@ vec3 lumSharcStep(vec3 x, vec3 ng, bool secondary, inout uint rng, out vec3 sunP
     if (cosY <= 0.0) return directPhi;
 
     if (maxOf(ns.emission) > 0.0) {
-        float misW = lumReverseMisWeight(x, next, cosY, pCont, lgSlot, lgCount, pNee);
+        float misW = lumReverseMisWeight(lumRayOrigin(x, ng), next, cosY, pCont, true, lgSlot, lgCount, pNee);
         directPhi += mediumTint * ns.emission * (misW * irrWeight);
     }
 

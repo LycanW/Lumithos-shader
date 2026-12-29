@@ -2,17 +2,15 @@
 #include "/lib/EmitterAtlas.glsl"
 #endif
 #ifdef VOXEL_EMITTER_LIST
-#include "/lib/EmitterStorage.glsl"
-const uint EMISSIVE_VOXEL_FLAG = 0x10000000u;
+#include "/lib/EmitterOrder.glsl"
 
-void registerEmissiveVoxel(uint slot, ivec3 vCoord) {
-    // Claim one candidate per voxel across faces and geometry paths.
-    if ((atomicOr(surfacePool.surfaces[slot].tintAndSky, EMISSIVE_VOXEL_FLAG) & EMISSIVE_VOXEL_FLAG) == 0u) {
-        uint lIdx = atomicAdd(lightList.lightCount, 1u);
-        if (lIdx < MAX_SCENE_LIGHTS) {
-            lightList.lights[lIdx].posAndPower = vec4(vec3(vCoord) + 0.5, 0.0);
-        }
-    }
+// The claim bit deduplicates all faces and both geometry paths. Counts
+// are per bucket, so the set that fits never depends on vertex arrival.
+void registerEmissiveVoxel(uint slot) {
+    uint key = claimKey(slot);
+    uint bit = 1u << (key & 31u);
+    uint old = atomicOr(CLAIM_AT(key >> 6u)[(key >> 5u) & 1u], bit);
+    if ((old & bit) == 0u) atomicAdd(lightList.pending[key >> CLAIM_BUCKET_BITS], 1u);
 }
 #endif
 

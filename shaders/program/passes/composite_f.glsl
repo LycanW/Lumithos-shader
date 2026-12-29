@@ -1,3 +1,5 @@
+#define LUMI_READONLY_REFLECTION_GEOMETRY
+#define LUMI_OPAQUE_TERRAIN_TRACE
 // FSR does not change depthtex1, G-buffer surfaces or the scene. Deposit
 // SHaRC samples separately so full-screen FSR threads never carry a ray path.
 layout(local_size_x = 8, local_size_y = 8) in;

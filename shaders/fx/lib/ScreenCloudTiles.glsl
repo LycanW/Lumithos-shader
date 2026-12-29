@@ -9,11 +9,6 @@ const ivec2 cloudPageGrid = cloudChartSize / cloudPageSide;
 const uint cloudPageCount = uint(cloudPageGrid.x * cloudPageGrid.y);
 const uint cloudSitesPerPage = uint(cloudPageSide * cloudPageSide);
 const uint cloudPartialSites = cloudSitesPerPage / uint(cloudUpdatePeriod);
-// One 16-wide indirect grid. A full page occupies 16 rows and up to
-// four partial pages share a row. Even 3072 full pages fit in 49152 rows.
-const uint cloudRowWidth = uint(cloudPageSide);
-const uint cloudRowsPerPage = cloudSitesPerPage / cloudRowWidth;
-const uint cloudJobsPerRow = cloudRowWidth / cloudPartialSites;
 const uint cloudNoPage = cloudPageCount;
 
 #ifdef SCREEN_CLOUD_TILES_WRITE
@@ -21,13 +16,12 @@ layout(std430, binding = 6) buffer ScreenCloudTiles {
 #else
 layout(std430, binding = 6) readonly buffer ScreenCloudTiles {
 #endif
-    uvec4 command; // Indirect at byte 0; w is frame+1.
+    uint frameStamp; // frame+1 of the current demand pass
     uint fullCount;
     uint partialCount;
     // Five 3072-word arrays: demand, last completed work, cursor, full queue,
     // partial queue. Then 1536*512 sites of FP16 transport RGB + T, FP32 mean depth, frame+1.
-    // Site records are 16-byte aligned. The command stays at offset zero.
-    // 32 + 4*(5*3072 + 4*1536*512) = 12,644,384 B <= binding 6.
+    // The first site is 16-byte aligned. 16 + 4*(5*3072 + 4*1536*512) = 12,644,368 B.
     uint words[5u * cloudPageCount];
     uvec4 sites[];
 } cloudTiles;

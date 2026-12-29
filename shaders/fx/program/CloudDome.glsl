@@ -4,6 +4,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #include "/fx/lib/NubisGroup.glsl"
+const ivec3 workGroups = ivec3(128, 64, 1);
 #else
 const ivec3 workGroups = ivec3(16, 8, 1);
 #endif
@@ -13,6 +14,7 @@ void main() {
     #if CLOUD_MODE == 1
     ivec2 px = ivec2(gl_WorkGroupID.xy);
     if (nubisDomeRefresh == 0) {
+        if (any(greaterThanEqual(px, CLOUD_SKY_RES / nubisDomeInterleave))) return;
         int phase = frameCounter % (nubisDomeInterleave.x * nubisDomeInterleave.y);
         px = px * nubisDomeInterleave + ivec2(phase % nubisDomeInterleave.x, phase / nubisDomeInterleave.x);
     }

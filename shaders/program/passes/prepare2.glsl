@@ -23,13 +23,73 @@ uint packFaceWeights(float faceFlux[6], uint emittingFaces) {
     return packedWeights;
 }
 
+// Both capture representations use the same six integration points on
+// each source triangle. Merging a quad cannot remove an emissive sprite.
+void integrateEmitterTriangle(vec2 a, vec2 b, vec2 c, vec3 origin, vec3 e1, vec3 e2,
+                              vec3 tintSrgb, float primEmit, bool primTrans, ivec2 specSize,
+                              inout vec3 rgbSum, inout vec3 posSum, inout float weight, inout bool material) {
+    const vec2 baryUV[6] = vec2[6](
+        vec2(0.333333, 0.333333),
+        vec2(0.60, 0.20),
+        vec2(0.20, 0.60),
+        vec2(0.20, 0.20),
+        vec2(0.76, 0.12),
+        vec2(0.12, 0.76)
+    );
+
+    for (int s = 0; s < 6; ++s) {
+        vec2 uv = baryUV[s];
+        vec2 atlasUV = a * (1.0 - uv.x - uv.y) + b * uv.x + c * uv.y;
+        vec4 tex = textureLod(colortex14, atlasUV, 0.0);
+        if (tex.a < 0.1) continue;
+        vec3 albedo = srgbToLinear(tex.rgb * tintSrgb);
+        bool authored;
+        float emission = lightTexelEmission(atlasUV, specSize,
+            primEmit * (primTrans ? tex.a : 1.0), albedo, authored);
+        if (emission <= 0.0) continue;
+        vec3 radiance = albedo * emission;
+        float w = luma(radiance);
+        vec3 p = origin + e1 * uv.x + e2 * uv.y;
+        rgbSum += radiance;
+        posSum += clamp(p, vec3(0.02), vec3(0.98)) * w;
+        weight += w;
+        material = material || authored;
+    }
+}
+
+// Test the reversed winding on the captured SNORM grid, including
+// both anchors rather than the AABB of a rotated rectangle.
+bool reversedEmitterQuad(ScenePrim a, ScenePrim b) {
+    if (!isSceneQuad(a.traversal.x) || !isSceneQuad(b.traversal.x)) return false;
+    if (any(notEqual(a.material, b.material))) return false;
+    vec3 a0, ae, ad, b0, be, bd;
+    unpackScenePrimGeo(a.geo, a.traversal.x, a0, ae, ad);
+    unpackScenePrimGeo(b.geo, b.traversal.x, b0, be, bd);
+    vec3 a2 = quadAnchor(a.geo, a.traversal.x);
+    vec3 b2 = quadAnchor(b.geo, b.traversal.x);
+    // Mirroring along the first edge or across it swaps each opposite corner pair.
+    bool along = all(equal(ae, -be));
+    if (!along && any(notEqual(ae, be))) return false;
+    vec3 otherStart = along ? b0 : b2;
+    vec3 otherEnd = along ? b2 : b0;
+    vec3 delta = sceneSnorm(ae);
+    vec3 err = max(abs(sceneSnorm(a0) + delta - sceneSnorm(otherStart)),
+                   abs(sceneSnorm(a2) - delta - sceneSnorm(otherEnd)));
+    // Each starting position and edge was rounded independently.
+    // An exact sum may differ by one lattice unit after capture.
+    vec3 na = cross(ae, ad);
+    vec3 nb = cross(be, bd);
+    float orientation = dot(na, nb);
+    return all(lessThanEqual(err, vec3(1.0))) && orientation < 0.0
+        && orientation * orientation >= 0.99999 * dot(na, na) * dot(nb, nb);
+}
+
 void main() {
     uint idx = gl_GlobalInvocationID.x;
     uint lCount = emitterCandidateCount();
     if (idx >= lCount) return;
 
     lightList.pending[idx] = 0u;
-    lightList.lightToCompact[idx] = EMITTER_INVALID_INDEX;
     lightList.shapes[idx] = uvec4(0u);
     vec4 pAndP = lightList.lights[idx].posAndPower;
     ivec3 v = ivec3(floor(pAndP.xyz));
@@ -128,13 +188,12 @@ void main() {
         vec3 color = (hasVanillaFace && vanillaColorW > 0.0)
             ? (vanillaColorSum / max(unitEmitSum, 1e-4))
             : (totalRgb / max(avgUnitEmit, 1e-4));
-        // Store totalRgb directly when pure material so prepare5 can evaluate exact flux without re-sampling.
+        // A pure material emitter exposes its integrated flux to the camera probe.
         vec3 storeColor = hasVanillaFace ? color : totalRgb;
         uint flags = EMITTER_CUBE | emittingFaces | ((hasMaterialFace && !hasVanillaFace) ? EMITTER_MATERIAL_BIT : 0u);
         uint packedWeights = packFaceWeights(faceFlux, emittingFaces);
         writeEmitterLight(idx, vec3(v) + 0.5, reach, storeColor, totalFlux);
         lightList.shapes[idx] = uvec4(flags, floatBitsToUint(totalFlux), packedWeights, floatBitsToUint(avgUnitEmit));
-        if (hasMaterialFace && !hasVanillaFace) atomicOr(lightList.hasMaterialLight, 1u);
         binLight(v, sv.primHead, idx, reach, totalFlux);
         return;
     }
@@ -142,7 +201,6 @@ void main() {
     // 2) Track 2 non-cube emitters: include BOTH vanilla (e4 > 0) and pure LabPBR material-emissive triangles.
     // Integrate flux per triangle and exclude non-emitting parts (such as dark torch sticks) from emitterTris[].
     uint primIdx = sv.primHead;
-    vec3 sumCol = vec3(0.0);
     vec3 sumPos = vec3(0.0);
     vec3 totalTriRgb = vec3(0.0);
     float totalTriFlux = 0.0;
@@ -155,15 +213,6 @@ void main() {
     uint localPrims[MAX_LOCAL_TRIS];
     float localFlux[MAX_LOCAL_TRIS];
     uint localCount = 0u;
-
-    const vec2 baryUV[6] = vec2[6](
-        vec2(0.333333, 0.333333),
-        vec2(0.60, 0.20),
-        vec2(0.20, 0.60),
-        vec2(0.20, 0.20),
-        vec2(0.76, 0.12),
-        vec2(0.12, 0.76)
-    );
 
     for (int guard = 0; guard < EMITTER_TRIANGLE_LIMIT && primIdx != PRIM_END; ++guard) {
         ScenePrim pr = readScenePrimitive(primIdx);
@@ -187,34 +236,14 @@ void main() {
                     vec3 triPosSum = vec3(0.0);
                     float triWSum = 0.0;
                     bool triAuthored = false;
-                    for (int s = 0; s < 6; ++s) {
-                        vec2 sUV;
-                        vec3 localPt;
-                        if (isQuad) {
-                            float qa = (float(s % 3) + 0.5) * (1.0 / 3.0);
-                            float qb = (float(s / 3) + 0.5) * 0.5;
-                            sUV = uv0 + (uv1 - uv0) * qa + (uv2 - uv1) * qb;
-                            localPt = p0 + e1 * qa + (e2 - e1) * qb;
-                        } else {
-                            vec2 buv = baryUV[s];
-                            float b0 = 1.0 - buv.x - buv.y;
-                            sUV = uv0 * b0 + uv1 * buv.x + uv2 * buv.y;
-                            localPt = p0 + e1 * buv.x + e2 * buv.y;
-                        }
-                        vec4 tex = textureLod(colortex14, sUV, 0.0);
-                        if (tex.a < 0.1) continue;
-                        vec3 albLin = srgbToLinear(tex.rgb * tintSrgb);
-                        bool authored;
-                        float emitStr = lightTexelEmission(sUV, specSize, primEmit * (primTrans ? tex.a : 1.0), albLin, authored);
-                        if (emitStr <= 0.0) continue;
-                        vec3 eRgb = albLin * emitStr;
-                        float w = luma(eRgb);
-                        triRgbSum += eRgb;
-                        triPosSum += (vec3(v) + clamp(localPt, vec3(0.02), vec3(0.98))) * w;
-                        triWSum += w;
-                        if (authored) triAuthored = true;
+                    integrateEmitterTriangle(uv0, uv1, uv2, p0, e1, e2,
+                        tintSrgb, primEmit, primTrans, specSize, triRgbSum, triPosSum, triWSum, triAuthored);
+                    if (isQuad) {
+                        vec3 opposite = quadAnchor(pr.geo, pr.traversal.x);
+                        integrateEmitterTriangle(uv2, uv0 + uv2 - uv1, uv0, opposite, -e1, -e2,
+                            tintSrgb, primEmit, primTrans, specSize, triRgbSum, triPosSum, triWSum, triAuthored);
                     }
-                    vec3 triRgb = (triRgbSum * (1.0 / 6.0)) * area;
+                    vec3 triRgb = triRgbSum * (area / (isQuad ? 12.0 : 6.0));
                     float triFlux = luma(triRgb);
                     if (triFlux > 1e-6 && localCount < uint(MAX_LOCAL_TRIS)) {
                         localPrims[localCount] = primIdx;
@@ -223,7 +252,6 @@ void main() {
                         totalTriRgb += triRgb;
                         totalTriFlux += triFlux;
                         totalArea += area;
-                        sumCol += triRgb;
                         if (triWSum > 0.0) sumPos += (triPosSum / triWSum) * triFlux;
                         if (e4 > 0u) {
                             hasVanillaTri = true;
@@ -248,20 +276,44 @@ void main() {
         writeEmitterLight(idx, pAndP.xyz, 0.0, vec3(0.0), 0.0);
         return;
     }
+    // A mirrored cutout has two authored sides but only one area from a
+    // receiver. Merge the proposal mass and choose the facing UVs at draw time.
+    uint count = 0u, tail = localCount;
     float running = 0.0;
     for (uint k = 0u; k < localCount; ++k) {
-        running += localFlux[k];
-        EMITTER_TRI(triStart + k) = uvec2(localPrims[k], floatBitsToUint(running));
+        uint front = localPrims[k];
+        if (front == PRIM_END) continue;
+        uint ref = front;
+        float flux = localFlux[k];
+        ScenePrim pr = readScenePrimitive(front);
+        if (isSceneQuad(pr.traversal.x)) {
+            for (uint j = k + 1u; j < localCount; ++j) {
+                uint back = localPrims[j];
+                if (back == PRIM_END) continue;
+                if (!reversedEmitterQuad(pr, readScenePrimitive(back))) continue;
+                // These records are private to this voxel, with one emitter writer.
+                PRIM_TRAVERSAL(front).x |= PRIM_HAS_REVERSE;
+                PRIM_TRAVERSAL(back).x |= PRIM_HAS_REVERSE;
+                --tail;
+                EMITTER_TRI(triStart + tail) = uvec2(back, 0u);
+                ref |= tail << EMITTER_REVERSE_SHIFT;
+                flux += localFlux[j];
+                localPrims[j] = PRIM_END;
+                break;
+            }
+        }
+        running += flux;
+        EMITTER_TRI(triStart + count) = uvec2(ref, floatBitsToUint(running));
+        ++count;
     }
 
-    vec3 bestPos = sumPos / totalTriFlux;
-    vec3 avgColor = sumCol / max(totalArea, 1e-4);
+    vec3 bestPos = vec3(v) + sumPos / totalTriFlux;
+    vec3 avgColor = totalTriRgb / max(totalArea, 1e-4);
     float reach = hasVanillaTri
         ? clamp(bestTriBlockEmit * LOCAL_LIGHT_MAX_REACH, 4.0, LOCAL_LIGHT_MAX_REACH)
         : clamp(sqrt(max(maxOf(totalTriRgb) * 4.0, 0.0)) * LOCAL_LIGHT_MAX_REACH, 4.0, LOCAL_LIGHT_MAX_REACH);
     writeEmitterLight(idx, bestPos, reach, avgColor, totalTriFlux);
-    uint triFlags = localCount | ((hasMaterialTri && !hasVanillaTri) ? EMITTER_MATERIAL_BIT : 0u);
-    lightList.shapes[idx] = uvec4(triFlags, triStart, floatBitsToUint(totalTriFlux), floatBitsToUint(totalArea));
-    if (hasMaterialTri && !hasVanillaTri) atomicOr(lightList.hasMaterialLight, 1u);
+    uint triFlags = count | ((hasMaterialTri && !hasVanillaTri) ? EMITTER_MATERIAL_BIT : 0u);
+    lightList.shapes[idx] = uvec4(triFlags, triStart, floatBitsToUint(running), floatBitsToUint(totalArea));
     binLight(v, sv.primHead, idx, reach, totalTriFlux);
 }

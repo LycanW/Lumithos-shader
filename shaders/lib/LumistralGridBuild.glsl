@@ -93,6 +93,17 @@ void lumPlaceGridProbes(uint jobIndex) {
     }
 }
 
+// Grid probes aim at a representative point which may be inside the
+// emitter. Reaching its sampled surface first is a successful probe.
+// The actual NEE connection still tests visibility to its sampled point.
+bool lumProbeReachedLight(TraceHit hit, float distanceToCenter, uint raw) {
+    if (hit.dist >= distanceToCenter) return true;
+    if (!hit.hit || hit.dist <= 0.0) return false;
+    ivec3 target = ivec3(floor(lightList.lights[raw].posAndPower.xyz));
+    if (any(notEqual(hit.voxel, target))) return false;
+    return emitterHitMass(lightList.shapes[raw], hit) > 0.0;
+}
+
 // Distribute the individual shadow tests across the GPU. The visibility
 // multiplier is in [0,1], so the running top-K cutoff can be applied after
 // scoring with exactly the same survivors, tie order and proposal density.
@@ -129,7 +140,7 @@ void lumScoreGridLight(uint jobIndex, uint compact) {
                     vec3 dir = delta / dist;
                     if (dot(faceN, dir) > -0.05) {
                         TraceHit wh = traceScene(probe, dir, 0.0, false);
-                        if (!wh.hit || wh.dist >= max(dist - 0.12, 0.01)) visHits += 1u;
+                        if (lumProbeReachedLight(wh, dist, raw)) visHits += 1u;
                     }
                 }
             }

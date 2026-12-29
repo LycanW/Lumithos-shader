@@ -29,14 +29,14 @@ uint scHashBucket(uint key) {
 }
 
 uint scFindSlot(uint key, out uint emptyMask) {
-    uint base = scHashBucket(key) * SC_BUCKET_SIZE;
-    emptyMask = 0u;
-    uint result = SC_TOTAL_SLOTS;
-    for (uint i = 0u; i < SC_BUCKET_SIZE; ++i) {
-        uint stored = scReadKey(base + i);
-        if (stored == key) result = min(result, base + i);
-        if (stored == 0u) emptyMask |= 1u << i;
-    }
+    uint bucket = scHashBucket(key);
+    uvec4 keys = SC_KEYS(bucket);
+    const uvec4 bits = uvec4(1u, 2u, 4u, 8u);
+    uvec4 freeWays = uvec4(equal(keys, uvec4(0u))) * bits;
+    emptyMask = freeWays.x | freeWays.y | freeWays.z | freeWays.w;
+    uvec4 matched = uvec4(equal(keys, uvec4(key))) * bits;
+    uint mask = matched.x | matched.y | matched.z | matched.w;
+    uint result = mask == 0u ? SC_TOTAL_SLOTS : bucket * SC_BUCKET_SIZE + uint(findLSB(mask));
     return result;
 }
 
@@ -74,8 +74,8 @@ vec3 lumSharcUnpackPhi(uvec4 entry) {
     return vec3(rg.x, rg.y, b0.x);
 }
 
-vec3 lumSharcUnpackBounce(uvec4 entry, uint packedRG) {
-    return vec3(unpackHalf2x16(packedRG), unpackHalf2x16(entry.w).y);
+vec3 lumSharcUnpackBounce(uvec4 entry) {
+    return vec3(unpackHalf2x16(entry.x), unpackHalf2x16(entry.w).y);
 }
 
 // A long history can move by less than one half-float step per publication.
@@ -112,7 +112,7 @@ bool lumSharcReadSlot(uint slot, bool analyticSun, out vec3 outPhi, out uint out
     if (slot == SC_TOTAL_SLOTS) return false;
     uvec4 entry = SC_ENTRY(slot);
     outSamples = entry.y & 1023u;
-    outPhi = analyticSun ? lumSharcUnpackBounce(entry, SC_SUN(slot).w) : lumSharcUnpackPhi(entry);
+    outPhi = analyticSun ? lumSharcUnpackBounce(entry) : lumSharcUnpackPhi(entry);
     return outSamples > 0u;
 }
 
@@ -187,9 +187,9 @@ void lumSharcDeposit(uint slot, vec3 phi, vec3 localSun, inout uint rng) {
         // Share the rounding variate with the full signal. Each channel's
         // direct component is then bounded by its total, even at the clamp.
         uvec3 sun = uvec3(floor(clamp(localSun, vec3(0.0), c) * SHARC_RAD_SCALE + jitter));
-        atomicAdd(SC_SUN(slot).x, sun.x);
-        atomicAdd(SC_SUN(slot).y, sun.y);
-        atomicAdd(SC_SUN(slot).z, sun.z);
+        atomicAdd(SC_SUN_CH(slot, 0u), sun.x);
+        atomicAdd(SC_SUN_CH(slot, 1u), sun.y);
+        atomicAdd(SC_SUN_CH(slot, 2u), sun.z);
     }
     if (q.x > 0u) atomicAdd(SC_ACCUM(slot).x, q.x);
     if (q.y > 0u) atomicAdd(SC_ACCUM(slot).y, q.y);
@@ -207,10 +207,13 @@ void lumSharcResolveSlot(uint slot) {
     if (requested != 0u) SC_REQUEST(slot) = 0u;
 
     if (acc.w == 0u) {
-        // A reservation is not a radiance sample. Only a real deposit
-        // publishes a key or advances the timestamp of a live entry.
-        if (key != 0u && scFrameAge(scReadMeta(slot)) >= SC_STALE_FRAMES) {
-            scClearEntry(slot);
+        // The update pass subsamples requests. A live surface can be
+        // visible for many frames without winning a refresh. Count only
+        // deposits as samples, and only inactivity towards eviction.
+        if (key != 0u) {
+            uint meta = scReadMeta(slot);
+            if (requested == key) SC_ENTRY(slot).y = scPackMeta(meta & 1023u, scCurrFrame14());
+            else if (scFrameAge(meta) >= SC_STALE_FRAMES) scClearEntry(slot);
         }
         return;
     }
@@ -223,7 +226,7 @@ void lumSharcResolveSlot(uint slot) {
     uint lod = key >> 30u;
     float maxAccum = (lod == 0u) ? SHARC_MAX_ACCUM_NEAR : (lod == 1u ? SHARC_MAX_ACCUM_MID : SHARC_MAX_ACCUM_FAR);
     uvec4 previous = SC_ENTRY(slot);
-    uvec4 sun = SC_SUN(slot);
+    uvec3 sun = scSunSum(slot);
     float nNew = float(acc.w);
     float scale = 1.0 / (nNew * SHARC_RAD_SCALE);
     vec3 framePhi = vec3(acc.xyz) * scale;
@@ -231,15 +234,16 @@ void lumSharcResolveSlot(uint slot) {
     float nOld = float(oldSamples);
     float blend = (nOld < 0.5) ? 1.0 : (nNew / (nOld + nNew));
     vec3 nextPhi = mix(lumSharcUnpackPhi(previous), framePhi, blend);
-    vec3 nextBounce = mix(lumSharcUnpackBounce(previous, sun.w), frameBounce, blend);
+    vec3 nextBounce = mix(lumSharcUnpackBounce(previous), frameBounce, blend);
     // One variate keeps equal colors and equal direct/bounce channels equal.
     uint dither = lumMixBits(key ^ (uint(frameCounter) * 0x9e3779b9u)) >> 19u;
     nextPhi = lumSharcRoundHalf(nextPhi, dither);
     nextBounce = lumSharcRoundHalf(nextBounce, dither);
     uint nextSamples = uint(min(nOld + nNew, maxAccum) + 0.5);
     uint nextMeta = scPackMeta(nextSamples, scCurrFrame14());
-    SC_ENTRY(slot) = uvec4(key, nextMeta, packHalf2x16(nextPhi.rg), packHalf2x16(vec2(nextPhi.b, nextBounce.b)));
-    SC_SUN(slot) = uvec4(0u, 0u, 0u, packHalf2x16(nextBounce.rg));
+    SC_KEY(slot) = key;
+    SC_ENTRY(slot) = uvec4(packHalf2x16(nextBounce.rg), nextMeta, packHalf2x16(nextPhi.rg), packHalf2x16(vec2(nextPhi.b, nextBounce.b)));
+    scClearSun(slot);
 }
 
 // A smooth lookup uses a position seed. A rough reflection uses its noise

@@ -173,7 +173,9 @@ void main() {
     float dilatedDepth = mvAndDepth.b;
     vec4 rawMasks = texelFetch(scratchTex, px + rawMaskOff, 0);
 
-    float fDisocclusion = computeDisocclusions(uv, mv, sceneViewDepth(dilatedDepth), rRes);
+    vec2 reprojectedUv = uv + mv;
+    bool hasHistory = fsr3CanReproject(mvAndDepth, reprojectedUv);
+    float fDisocclusion = hasHistory ? computeDisocclusions(uv, mv, sceneViewDepth(dilatedDepth), rRes) : 1.0;
     fDisocclusion = max(fDisocclusion, rawMasks.a); // Include prev-hand & entity-reflection pose invalidation.
 
     float fShadingChange = computeShadingChange(uv, dRes, rRes);
@@ -189,14 +191,13 @@ void main() {
         }
         fShadingChange = max(dilatedReactive, fShadingChange);
     #endif
-    float fMotionDivergence = computeMotionDivergence(uv, mv, dilatedDepth, rRes);
+    float fMotionDivergence = hasHistory ? computeMotionDivergence(uv, mv, dilatedDepth, rRes) : 0.0;
     float fDilatedTransComp = rawMasks.g;
     float fFinalReactiveness = max(fMotionDivergence, fDilatedTransComp);
 
     // Official AMD FSR 3.1.4 UpdateAccumulation (ffx_fsr3upscaler_prepare_reactivity.h).
-    vec2 reprojectedUv = uv + mv;
     float fAccumulation = 0.0;
-    if (frameCounter > 1 && fsr3IsUvInside(reprojectedUv)) {
+    if (hasHistory) {
         fAccumulation = saturate(fsr3SampleRectBilinear(taaHistTex, reprojectedUv, prevStateOff, rRes).g);
     }
     fAccumulation = mix(fAccumulation, 0.0, fShadingChange);

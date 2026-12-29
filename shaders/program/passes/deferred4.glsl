@@ -14,18 +14,19 @@ bool measuredHitDistance(float d) {
     return d > 0.0 && d < 65504.0;
 }
 
-bool readLightSpiralTap(sampler2D source, ivec2 p, int i, float phase, float radius,
+bool readLightSpiralTap(sampler2D source, ivec2 p, int i, mat2 rotation, float radius,
                         bool glossy, out ivec2 q, out vec4 value, out float radial) {
     radial = (float(i) + 0.5) / float(LIGHT_SPIRAL_TAPS);
-    float angle = phase + float(i) * 2.39996323;
-    q = p + ivec2(round(radius * sqrt(radial) * vec2(cos(angle), sin(angle))));
+    float angle = float(i) * 2.39996323;
+    vec2 tap = sqrt(radial) * vec2(cos(angle), sin(angle));
+    q = p + ivec2(round(radius * (rotation * tap)));
     if (!(glossy ? glossTraced(q) : diffuseField(q))) q.x += (i & 1) * 2 - 1;
     if (!inFrame(q) || all(equal(q, p))) return false;
     value = texelFetch(source, q, 0);
     return !(value.a < 0.0);
 }
 
-vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source, bool glossy, vec3 viewPos) {
+vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source, bool glossy, vec3 viewPos, mat2 rotation) {
     if (s.z <= 0.0 || (glossy && s.rough < 0.0)) return vec4(0,0,0,-1);
     vec4 center = texelFetch(source,p,0);
     if (center.a < 0.0) {
@@ -93,7 +94,6 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
         #endif
     }
     if (center.a == 0.0) radius = max(radius,1.0);
-    float phase = 6.2831853 * fract(float(frameCounter)*0.618034 + dot(vec2(p & 3),vec2(0.25,0.0625)));
     #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE == 0
     if (glossy) {
         // Single-pass hit-consistent specular preparation: keeps a compact pre-filter footprint,
@@ -107,7 +107,7 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
             ivec2 q;
             vec4 v;
             float radial;
-            if (!readLightSpiralTap(source, p, i, phase, radius, true, q, v, radial)) continue;
+            if (!readLightSpiralTap(source, p, i, rotation, radius, true, q, v, radial)) continue;
             float gw = filterTapWeight(s, filterSurface(q), plane, q-p, true) * exp(-2.0 * radial);
             if (gw <= 1e-4) continue;
             float w = gw;
@@ -136,7 +136,7 @@ vec4 prepareLight(ivec2 p, FilterSurface s, FilterPlane plane, sampler2D source,
         ivec2 q;
         vec4 v;
         float radial;
-        if (!readLightSpiralTap(source, p, i, phase, radius, glossy, q, v, radial)) continue;
+        if (!readLightSpiralTap(source, p, i, rotation, radius, glossy, q, v, radial)) continue;
         float w = filterTapWeight(s, filterSurface(q), plane, q-p, glossy);
         #if defined(SPECULAR_REFLECTIONS) && SPECULAR_LOBE_MODE != 0
             if (reuseTail) {
@@ -174,8 +174,22 @@ void main() {
     FilterSurface s=filterSurface(p);
     FilterPlane plane=filterPlane(p,s.face);
     vec3 viewPos = filterViewPosition(p);
-    imageStore(diffuseWorkImg,workPixel(p,2),prepareLight(p,s,plane,diffuseWorkTex,false,viewPos));
+    // Advance on a 32-bit turn. Retain the 4x4 offsets even after
+    // millions of frames, when adding them to float time loses bits.
+    uint turn = uint(frameCounter) * 0x9e3779b9u + (uint((p.x & 3) * 4 + (p.y & 3)) << 28u);
+    float phase = float(turn >> 8u) * (6.2831853 / 16777216.0);
+    vec2 axis = vec2(cos(phase), sin(phase));
+    mat2 rotation = mat2(axis, vec2(-axis.y, axis.x));
+    #ifdef DIFFUSE_PATH_TRACING
+        #if DIFFUSE_MODE == 2
+            #define DIFFUSE_INPUT colortex3
+        #else
+            #define DIFFUSE_INPUT diffuseWorkTex
+        #endif
+        imageStore(diffuseWorkImg,workPixel(p,2),prepareLight(p,s,plane,DIFFUSE_INPUT,false,viewPos,rotation));
+        #undef DIFFUSE_INPUT
+    #endif
     #ifdef SPECULAR_REFLECTIONS
-        imageStore(glossWorkImg,workPixel(p,2),prepareLight(p,s,plane,colortex4,true,viewPos));
+        imageStore(glossWorkImg,workPixel(p,2),prepareLight(p,s,plane,colortex4,true,viewPos,rotation));
     #endif
 }

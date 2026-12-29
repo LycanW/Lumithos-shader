@@ -58,8 +58,6 @@ void main() {
         nubisDomeRefresh = int(!consecutive || clockJump || relit || lightSwitch ||
             any(notEqual(prev.viewport.xy, renderRes())) || nubisFullDome(previousHeight) != nubisFullDome(cameraPosition.y) ||
             dot(move, move) > 4096.0);
-        ivec2 domeGrid = nubisDomeRefresh != 0 ? CLOUD_SKY_RES : CLOUD_SKY_RES / nubisDomeInterleave;
-        nubisDomeDispatch = uvec4(domeGrid, 1, 0);
         nubisFrames[slot] = NubisViewFrame(angles, int(trackNext),
             ivec4(cameraPositionInt, worldDay), vec4(cameraPositionFract, float(worldTime)),
             ivec4(renderRes(), frameCounter, nubisDomeRefresh != 0 ? frameCounter : prev.viewport.w));

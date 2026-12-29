@@ -60,25 +60,6 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     }
     #endif
 
-    float NdotL = dot(shadeNormal, rayDir);
-    if (NdotL <= 1e-4) {
-        #ifdef ENTITY_REFLECTION_HISTORY
-            if (!roughReflection) imageStore(glossWorkImg, glossHitPixel(px), vec4(0.0));
-        #endif
-        return vec4(0.0, 0.0, 0.0, 0.0);
-    }
-
-    // Normal-mapped bevel/bump reflection dipping below the macro plane:
-    // lift smoothly onto the grazing macro horizon instead of returning pitch-black 0.0!
-    vec3 clampedRayDir = clampReflectionAboveGeo(rayDir, geoNormal, viewDir);
-    if (clampedRayDir != rayDir) {
-        rayDir = clampedRayDir;
-        #if SPECULAR_LOBE_MODE == 0
-            H = normalize(viewDir + rayDir);
-            NdotL = max(dot(shadeNormal,rayDir),1e-4);
-        #endif
-    }
-
     float hitDist;
     uint entityPose;
 
@@ -91,6 +72,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     float lumPNee = 0.0;
     vec3 lumGlossyNee = vec3(0.0);
     uint slot = 0u, count = 0u;
+    #if SPECULAR_LOBE_MODE == 0
     if (roughReflection) {
         #ifdef LUM_SHARED_CONNECTION
             PrimarySample proposal = unpackPrimarySample(imageLoad(scratchImg, px));
@@ -112,6 +94,29 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
             }
         #endif
     }
+    #endif
+
+    // A rejected continuation has no hit distance, but its independent
+    // light connection is still a valid sample of the glossy lobe.
+    float NdotL = dot(shadeNormal, rayDir);
+    if (NdotL <= 1e-4) {
+        #ifdef ENTITY_REFLECTION_HISTORY
+            if (!roughReflection) imageStore(glossWorkImg, glossHitPixel(px), vec4(0.0));
+        #endif
+        return vec4(lumGlossyNee, 0.0);
+    }
+
+    // Normal-mapped bevel/bump reflection dipping below the macro plane:
+    // lift smoothly onto the grazing macro horizon instead of returning pitch-black 0.0!
+    vec3 clampedRayDir = clampReflectionAboveGeo(rayDir, geoNormal, viewDir);
+    if (clampedRayDir != rayDir) {
+        rayDir = clampedRayDir;
+        #if SPECULAR_LOBE_MODE == 0
+            H = normalize(viewDir + rayDir);
+            NdotL = max(dot(shadeNormal,rayDir),1e-4);
+        #endif
+    }
+
     bool lumUseNee = lumPNee > 0.0;
     float lumPdfSpec = 1.0;
     if (roughReflection) {
@@ -137,7 +142,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, viewDir, camDist);
     vec3 skyThroughput;
     vec3 radiance = traceVoxelReflectionEx(rayOrig, rayDir, roughness, bnPx, hitDist, entityPose, skyThroughput,
-        worldPos, slot, count, lumPNee, lumPdfSpec, lumUseNee);
+        lumRayOrigin(worldPos, geoNormal), slot, count, lumPNee, lumPdfSpec, lumUseNee);
     if (maxOf(skyThroughput) > 0.0) {
         // This pass runs before the current frame's sky is available.
         float visibility = reflectionSkyVisibility(readGBuffer(px).skyLight);

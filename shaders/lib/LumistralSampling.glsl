@@ -16,6 +16,9 @@
 //  - Adaptive NEE probability against daylight
 // ============================================================================
 
+// Forward light sampling and the competing BSDF hit must see the same
+// surface, including cutout coverage and the material at the endpoint.
+const float LUM_CONNECTION_LOD = 0.0;
 const uint LUM_INVALID_EMITTER = 0xffffffffu;
 
 float lumMisPowerWeight(float primaryPdf, float otherPdf) {
@@ -290,13 +293,13 @@ bool lumSampleEmitterPoint(uint rawIdx, vec3 vPos, vec3 normal, vec2 surfaceRand
     lDir = delta / dist;
     float NoL = dot(normal, lDir);
     float projected = dot(point.normal, -lDir);
-    float emitterCosine = point.triangle ? abs(projected) : projected;
+    float emitterCosine = point.primitive != PRIM_END ? abs(projected) : projected;
     if (min(NoL, emitterCosine) <= 0.0) return false;
 
     vec3 albedo;
     float emission;
-    if (!evaluateEmitterMaterial(point, textureSize(colortex15, 0), albedo, emission)) return false;
-    vec3 vis = traceVisibility(vPos, lDir, dist);
+    if (!evaluateEmitterMaterial(point, LUM_CONNECTION_LOD, textureSize(colortex15, 0), albedo, emission)) return false;
+    vec3 vis = traceVisibility(vPos, lDir, dist, LUM_CONNECTION_LOD, point.primitive);
     if (maxOf(vis) <= 1e-4) return false;
 
     emitRgb = albedo * (emission * EMISSIVE_SCALE) * vis;
@@ -344,9 +347,13 @@ bool lumConnectLight(vec3 x, vec3 ng, uint slot, uint count, inout uint rng, out
                                  c.Le, c.dir, c.r2, c.cosY, c.invArea);
 }
 
+float lumLightPdf(float p, float pmf, float inverseAreaPdf, float distanceSq, float cosAtLight) {
+    float qArea = (p * pmf) / max(inverseAreaPdf, 1e-20);
+    return qArea * (distanceSq / max(cosAtLight, 1e-6));
+}
+
 float lumConnectionPdf(LumConnection c, float p) {
-    float qArea = (p * c.pmf) / max(c.invArea, 1e-20);
-    return qArea * (c.r2 / max(c.cosY, 1e-6));
+    return lumLightPdf(p, c.pmf, c.invArea, c.r2, c.cosY);
 }
 
 // A local emitter is sampled in solid angle. A directional sun has a
@@ -445,29 +452,16 @@ float lumMaterialFaceInversePdfAt(uint desc, vec2 st) {
 
 float lumReverseInverseAreaPdf(uint rawIdx, TraceHit hit, vec3 receiverWorld) {
     uvec4 shape = lightList.shapes[rawIdx];
-    ivec3 voxel = ivec3(floor(lightList.lights[rawIdx].posAndPower.xyz));
-    if ((shape.x & EMITTER_CUBE) == 0u) {
-        // Triangle/quad emitter: triangle flux CDF * uniform triangle area.
-        uint count = shape.x & 0x00ffffffu;
-        uint start = shape.y;
-        float totalFlux = uintBitsToFloat(shape.z);
-        if (count == 0u || totalFlux <= 0.0) return 0.0;
-        float lower = 0.0;
-        for (uint k = 0u; k < count; ++k) {
-            uvec2 entry = EMITTER_TRI(start + k);
-            float upper = uintBitsToFloat(entry.y);
-            if (entry.x == hit.primitive) {
-                float triFlux = max(upper - lower, 0.0);
-                ScenePrim primitive = readScenePrimitive(entry.x);
-                vec3 p0, e1, e2;
-                unpackScenePrimGeo(primitive.geo, primitive.traversal.x, p0, e1, e2);
-                float area = emitterPrimitiveArea(length(cross(e1, e2)), isSceneQuad(primitive.traversal.x));
-                return emitterPrimitiveInversePdf(area, totalFlux, triFlux);
-            }
-            lower = upper;
-        }
-        return 0.0;
+    float mass = emitterHitMass(shape, hit);
+    if (mass <= 0.0) return 0.0;
+    if (hit.fromTrack2) {
+        ScenePrim primitive = readScenePrimitive(hit.primitive);
+        vec3 p0, e1, e2;
+        unpackScenePrimGeo(primitive.geo, primitive.traversal.x, p0, e1, e2);
+        float area = emitterPrimitiveArea(length(cross(e1, e2)), isSceneQuad(primitive.traversal.x));
+        return emitterPrimitiveInversePdf(area, uintBitsToFloat(shape.z), mass);
     }
+    ivec3 voxel = hit.voxel;
     uint face = normalToFaceIndex(hit.normal);
     uint mask = shape.x & 63u;
     vec3 receiverLocal = worldToVoxelPos(receiverWorld) - vec3(voxel);
@@ -478,8 +472,7 @@ float lumReverseInverseAreaPdf(uint rawIdx, TraceHit hit, vec3 receiverWorld) {
     for (uint f = 0u; f < 6u; ++f) {
         if ((faces & (1u << f)) != 0u) totalW += float(max((packedW >> (5u * f)) & 31u, 1u));
     }
-    float faceW = float(max((packedW >> (5u * face)) & 31u, 1u));
-    float invFacePick = totalW / max(faceW, 1e-6);
+    float invFacePick = totalW / mass;
     float invTex = 1.0;
     if ((shape.x & EMITTER_MATERIAL_BIT) != 0u) {
         vec3 T, B;
@@ -494,19 +487,29 @@ float lumReverseInverseAreaPdf(uint rawIdx, TraceHit hit, vec3 receiverWorld) {
     return invFacePick * invTex;
 }
 
-float lumReverseMisWeight(vec3 xRel, TraceHit hit, float cosY, float bsdfPdf,
+// The competing light density, including face selection, is defined
+// at the same offset vertex as the forward light connection.
+float lumReverseMisWeight(vec3 lightOrigin, TraceHit hit, float cosY, float bsdfPdf,
+                          const bool sameOrigin,
                           uint slotIdx, uint gCount, float pNee) {
-    if (gCount == 0u || pNee <= 0.0 || cosY <= 0.0) return 1.0;
+    if (gCount == 0u || pNee <= 0.0) return 1.0;
     uint raw;
     if (!lumEmitterOfHit(hit, raw)) return 1.0;
     float pmf = lumLookupProb(slotIdx, raw);
     if (pmf <= 0.0) return 1.0;
-    float invArea = lumReverseInverseAreaPdf(raw, hit, xRel);
+    float invArea = lumReverseInverseAreaPdf(raw, hit, lightOrigin);
     if (invArea <= 1e-12) return 1.0;
-    vec3 y = hit.worldPos;
-    float qArea = (pNee * pmf) / invArea;
-    float r2 = dot(y - xRel, y - xRel);
-    float qSolid = qArea * (r2 / max(cosY, 1e-6));
+    float r2 = hit.dist * hit.dist;
+    if (!sameOrigin) {
+        // Glossy traversal may have moved the origin away from a corner.
+        vec3 delta = lightOrigin - hit.worldPos;
+        r2 = dot(delta, delta);
+        if (r2 <= 1e-8) return 1.0;
+        float projected = dot(hit.normal, delta) * inversesqrt(r2);
+        cosY = hit.fromTrack2 ? abs(projected) : projected;
+    }
+    if (cosY <= 0.0) return 1.0;
+    float qSolid = lumLightPdf(pNee, pmf, invArea, r2, cosY);
     return lumMisPowerWeight(bsdfPdf, qSolid);
 }
 

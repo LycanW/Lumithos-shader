@@ -18,7 +18,7 @@ void main() {
 
     ivec2 scratchPx = px + ivec2(res.x, 0);
     if (any(greaterThanEqual(scratchPx, textureSize(scratchTex, 0))) ||
-        cloudTiles.command.w != cloudFrameStamp()) return;
+        cloudTiles.frameStamp != cloudFrameStamp()) return;
     uint route = uint(texelFetch(scratchTex, scratchPx, 0).r);
     if (route != cloudOverSky && route != cloudOverGeometry) return;
     vec3 ray = screenCloudRay(px);

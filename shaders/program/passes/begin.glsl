@@ -5,7 +5,7 @@
 #define STAGE_VOXEL_GRID_WRITE
 #include "/lib/LumistralSamplingStorage.glsl"
 #include "/lib/SceneReset.glsl"
-#include "/lib/EmitterStorage.glsl"
+#include "/lib/EmitterOrder.glsl"
 #include "/fx/lib/RenderScale.glsl"
 #include "/fx/lib/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS
@@ -19,6 +19,8 @@ void main() {
     if (!inVoxelBounds(v)) return;
     uint slot = voxelLinearIndex(v);
     resetEmitterIndex(slot);
+    if (slot < CLAIM_PAIRS) CLAIM_AT(slot) = uvec2(0u);
+    if (slot < CLAIM_BUCKETS) lightList.pending[slot] = 0u;
     if (frameCounter == 0) {
         lumResetSamplingStorageAt(slot, uint(VOXEL_RES_XZ * VOXEL_RES_Y * VOXEL_RES_XZ));
     } else {

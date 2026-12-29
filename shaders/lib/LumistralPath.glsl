@@ -60,8 +60,12 @@ void lumVertexBranches(LumSurface s, float nv, uint pgRoot, float pgAlpha, float
     pCosBr = max(0.0, 1.0 - pSpecBr - pGuideBr);
 }
 
+TraceHit lumTraceFromOrigin(vec3 origin, vec3 dir) {
+    return traceScene(origin, dir, LUM_CONNECTION_LOD, true, false);
+}
+
 TraceHit lumTraceFrom(vec3 x, vec3 ng, vec3 dir) {
-    return traceScene(lumRayOrigin(x, ng), dir, 0.0, true, false);
+    return lumTraceFromOrigin(lumRayOrigin(x, ng), dir);
 }
 
 // Output radiance of a hit surface's own emission (without any spatial share).

@@ -7,7 +7,7 @@
 #define VOXEL_TRACE_ENTITIES
 #endif
 #ifdef VOXEL_TRACE_VISIBILITY
-vec3 VOXEL_TRACE_FUNCTION(vec3 vOrigin, vec3 rayDir, float targetDist, int maxSteps, float atlasLod) {
+vec3 VOXEL_TRACE_FUNCTION(vec3 vOrigin, vec3 rayDir, float targetDist, int maxSteps, float atlasLod, uint targetPrimitive) {
     const bool passTranslucent = true;
 #else
 #ifdef LUMI_VGR_RECORD_TRACE
@@ -278,7 +278,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
 
                         vec3 pvec = cross(traceDir, e2);
                         float det = dot(e1, pvec);
-                        if (abs(det) < 1e-7) continue;
+                        if (abs(det) < 1e-7 || (det < 0.0 && hasReverseFace(traversal.x))) continue;
                         float invDet = 1.0 / det;
 
                         vec3 tvec = localOrig - p0;
@@ -295,7 +295,9 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         float t = dot(e2, qvec) * invDet;
                         if (t <= 1e-4) continue;
                         #ifdef VOXEL_TRACE_VISIBILITY
-                            if (t < tCur - 1e-3) continue;
+                            // A segment ending on a planar primitive cannot cross it earlier.
+                            // At grazing angles the distance test alone loses this invariant.
+                            if (curIdx == targetPrimitive || t < tCur - 1e-3) continue;
                         #endif
                         if (t >= bestT) continue;
 

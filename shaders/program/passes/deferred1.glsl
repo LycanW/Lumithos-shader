@@ -8,19 +8,34 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "/lib/DiffuseReceiver.glsl"
 #include "/lib/PrimarySampling.glsl"
+#include "/lib/SurfaceGuide.glsl"
 
 layout(rgba16f) uniform writeonly image2D colorimg3;
 layout(rgba16f) uniform readonly image2D scratchImg;
-layout(rgba32f) uniform readonly image2D lightGuideImg;
+layout(rgba32f) uniform image2D lightGuideImg;
 
 // Lumithos' original diffuse bounce count: one traced continuation hit, with
 // remaining multi-bounce energy supplied by the radiance cache.
 #define LUM_PATH_MAX_BOUNCES 1
 
+void storeDiffuseSignal(ivec2 px, vec3 value, float hitDistance) {
+    vec3 radiance = max(value, vec3(0.0));
+    if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);
+    imageStore(colorimg3, px, vec4(radiance, hitDistance));
+}
+
 void main() {
     ivec2 px = diffusePixel(ivec2(gl_GlobalInvocationID.xy));
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(px, res))) return;
+
+    vec4 light = imageLoad(lightGuideImg, px);
+    #if DIFFUSE_MODE == 2 && DEBUG_VIEW != 1
+        // Only this invocation consumes the old direct sample. Once read,
+        // replace it with the surface guide for the spatial filter.
+        uint normals;
+        imageStore(lightGuideImg, px, readCurrentFilterGuide(px, normals));
+    #endif
 
     vec3 viewPos, worldPos, geoNormal, shadeNormal;
     if (!loadDiffuseReceiver(px, viewPos, worldPos, geoNormal, shadeNormal)) {
@@ -29,7 +44,7 @@ void main() {
     }
     vec2 traceWeights = 1.0 - rasterDiffuseWeights(worldPos);
     if (traceWeights.x <= 0.0) {
-        imageStore(colorimg3, px, vec4(0.0, 0.0, 0.0, 64.0));
+        storeDiffuseSignal(px, vec3(0.0), 64.0);
         return;
     }
 
@@ -38,7 +53,6 @@ void main() {
     bool isTrain = trainsPrimaryGuide(px, fIdx);
     uint rng = primarySeed(px, fIdx);
 
-    vec4 light = imageLoad(lightGuideImg, px);
     vec3 directNee = light.rgb;
     float pNeePrim = light.a;
     PrimarySample proposal = unpackPrimarySample(imageLoad(scratchImg, px));
@@ -62,15 +76,17 @@ void main() {
             0.0, pCosBr0, pGuideBr0,
             rng, w, pCont0, fD0, fS0, pCos0, branch0) ||
         dot(w, shadeNormal) <= 1e-4 || dot(w, geoNormal) <= 1e-4) {
-        vec3 outR = max(directNee, vec3(0.0));
-        if (any(isnan(outR)) || any(isinf(outR))) outR = vec3(0.0);
-        imageStore(colorimg3, px, vec4(outR, 64.0));
+        storeDiffuseSignal(px, directNee, 64.0);
         return;
     }
 
     // Irradiance/pi throughput at primary: (cos/pi) / pCont.
     vec3 beta = vec3(pCos0 / max(pCont0, 1e-20));
     vec3 L = vec3(0.0);
+    // D13 applies traceWeights.y to this buffer. Only sky and bounces
+    // fade earlier. Both MIS estimates of primary emission share y.
+    float bounceShare = traceWeights.x / traceWeights.y;
+    vec3 primaryLight = directNee;
     float hitDist = 64.0;
 
     uint trSlot0 = 0xffffffffu, trLeaf0 = 0u;
@@ -99,7 +115,8 @@ void main() {
     }
 
     // first trace
-    TraceHit hit = lumTraceFrom(worldPos, geoNormal, w);
+    vec3 lightOrigin = lumRayOrigin(worldPos, geoNormal);
+    TraceHit hit = lumTraceFromOrigin(lightOrigin, w);
     beta *= hit.throughput;
     if (!hit.hit) {
         if (hit.exitedGrid) L += beta * diffuseSky(w);
@@ -116,9 +133,12 @@ void main() {
             if (cosY > 0.0) {
                 vec3 hitEmit = s.emission;
                 if (maxOf(hitEmit) > 0.0) {
-                    float misW = lumReverseMisWeight(worldPos, hit, cosY, pCont0,
+                    float misW = lumReverseMisWeight(lightOrigin, hit, cosY, pCont0, true,
                                                      proposal.slot, proposal.count, pNeePrim);
-                    L += beta * hitEmit * misW;
+                    vec3 directHit = beta * hitEmit * misW;
+                    // Keep the unmodified continuation in L for path guiding.
+                    L += directHit;
+                    primaryLight += directHit * (1.0 - bounceShare);
                 }
             }
             #if LUM_PATH_MAX_BOUNCES <= 1
@@ -235,7 +255,7 @@ void main() {
                 if (cosYNext <= 0.0) break;
                 vec3 hitEmit = lumHitEmission(next);
                 if (maxOf(hitEmit) > 0.0) {
-                    float misW = lumReverseMisWeight(x, next, cosYNext, pCont, lslot, lcount, pNee);
+                    float misW = lumReverseMisWeight(lumRayOrigin(x, ng), next, cosYNext, pCont, true, lslot, lcount, pNee);
                     L += beta * hitEmit * misW;
                 }
 
@@ -273,7 +293,5 @@ void main() {
     if (hasTr1) lumPgSplatSample(trSlot1, trLeaf1, max(0.0, finalLuma - trY1) * trScale1);
     #endif
 
-    vec3 radiance = max(directNee + L, vec3(0.0)) * (traceWeights.x / traceWeights.y);
-    if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);
-    imageStore(colorimg3, px, vec4(radiance, hitDist));
+    storeDiffuseSignal(px, primaryLight + bounceShare * L, hitDist);
 }

@@ -58,7 +58,7 @@ void main() {
     uint lane = gl_LocalInvocationIndex;
     if (lane == 0u && all(equal(gl_WorkGroupID, uvec3(0u)))) {
         uint now = cloudFrameStamp();
-        cloudTiles.command = uvec4(cloudRowWidth, 0u, 1u, now);
+        cloudTiles.frameStamp = now;
         cloudTiles.fullCount = 0u;
         cloudTiles.partialCount = 0u;
     }
