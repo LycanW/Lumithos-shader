@@ -6,7 +6,10 @@
 // - Water: multi-octave anisotropic swells + wave relief parallax, crisp liquid Fresnel & Snell's window,
 //   analytical Beer-Lambert water fog & directional scattering.
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
-// - Reflections: current-frame SSR when enabled, with voxel PT for off-screen geometry.
+// - Air-side reflections use volume visibility in range. Screen hits can fill a grid exit.
+#ifndef TRANSLUCENT_ENTITY
+    #define LUMI_LAYER_RAYS
+#endif
 #include "/fx/lib/WaterSurface.glsl"
 #include "/fx/lib/MaterialMaps.glsl"
 
@@ -209,7 +212,15 @@ void main() {
         vec3 screenColor = vec3(0.0);
         float screenWeight = 0.0, screenDist = 0.0;
         #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
-            if (viewFromInside || isWater || roughness >= 0.25) {
+            // Underwater rays depend on screen-space water exits. For air
+            // rays the volume resolves directional hits including the suffix.
+            bool useScreen = viewFromInside || isWater || roughness >= 0.25;
+            #ifndef TRANSLUCENT_ENTITY
+                bool volumeFirst = useScreen && !viewFromInside && inVoxelBounds(worldToVoxelCell(worldStart));
+            #else
+                const bool volumeFirst = false;
+            #endif
+            if (useScreen && !volumeFirst) {
                 screenWeight = traceTranslucentSSR(ssrOrigin, mat3(gbufferModelView) * dir, true, screenColor, screenDist);
             }
         #elif !defined(TRANSLUCENT_ENTITY)
@@ -237,6 +248,14 @@ void main() {
                     uint entityPose;
                     float rayRough = viewFromInside ? 0.018 : roughness;
                     local = traceVoxelReflection(worldStart, dir, rayRough, fragPx, hitDist, entityPose, skyThroughput);
+                    #ifdef SPECULAR_SSR
+                        // Only an exit from the first segment exposes distant
+                        // receivers. A black hit or a cache value is resolved.
+                        if (volumeFirst && hitDist >= 65504.0) {
+                            screenWeight = traceTranslucentSSR(ssrOrigin, mat3(gbufferModelView) * dir, true, screenColor, screenDist);
+                            screenColor *= skyThroughput;
+                        }
+                    #endif
                     if (viewFromInside && (hitDist <= 0.0 || hitDist >= 65504.0)) hitDist = deepWaterDistance;
                 }
             #endif

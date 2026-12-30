@@ -142,16 +142,22 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
                 uint draw = lumMixBits(uint(bnPx.x) + (uint(bnPx.y) << 16u))
                           ^ lumMixBits(uint(frameCounter) * LUM_RNG_STEP + 0x610c4c3du + uint(bounce));
                 float u = lumRand(draw);
-                #if defined(STAGE_OPAQUE_SPECULAR) && defined(TRACK2_RAY_ORDER) && !defined(SPECULAR_CHECKERBOARD)
-                    // The order table spreads each half of this 8x8 group across
-                    // the tile. Draw opposite eighths of [0,1) for its two halves.
-                    // Randomizing the stratum per tile and bounce preserves the
-                    // marginal keep probability for each individual direction.
-                    uvec2 tile = gl_WorkGroupID.xy;
+                #if defined(TRACK2_RAY_ORDER) && !defined(SPECULAR_CHECKERBOARD) && (defined(STAGE_OPAQUE_SPECULAR) || defined(LUMI_LAYER_RAYS))
+                    // Stratify the same draw for both producers. Each half of
+                    // the tile draws in an opposite eighth. Randomising the
+                    // eighth per bounce keeps each ray's marginal uniform.
+                    #ifdef STAGE_OPAQUE_SPECULAR
+                        // Opaque paths are grouped by the order table.
+                        uvec2 tile = gl_WorkGroupID.xy;
+                        uint stripe = (gl_LocalInvocationIndex & 32u) >> 3u;
+                    #else
+                        // Translucent paths keep raster order and sample IDs.
+                        uvec2 tile = uvec2(bnPx) >> 3u;
+                        uint stripe = uint(bnPx.y) & 4u;
+                    #endif
                     uint phase = lumMixBits(uint(frameCounter) * LUM_RNG_STEP + 0x3ba92a17u + uint(bounce));
                     uint band = lumMixBits(phase ^ (tile.x | (tile.y << 16u))) >> 29u;
-                    band ^= (gl_LocalInvocationIndex & 32u) >> 3u;
-                    u = float((band << 21u) | uint(u * 2097152.0)) * (1.0 / 16777216.0);
+                    u = float(((band ^ stripe) << 21u) | uint(u * 2097152.0)) * (1.0 / 16777216.0);
                 #endif
                 if (u >= keep) break;
                 throughput /= keep;
