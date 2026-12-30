@@ -148,17 +148,31 @@ void main() {
         float coverage=diffCov*mix(0.1,1.0,stretch);
         float age=nextHistoryAge(diffuse.slow.a,coverage,diffuseLimits.x);
         float obs=age<=1.0 || diffuseField(p) ? 1.0 : inferred;
-        updateMeans(diffuse,texelFetch(diffuseWorkTex,workPixel(p,2),0),age,obs,1.0,diffuseLimits,slow,fast);
+        #ifdef DENSE_LIGHT_INPUT
+            // Preserve valid black. The moment pass reads only classified
+            // observations, not the G-buffer or the receiver guide per tap.
+            vec4 sampleDiffuse=s.z>0.0 ? texelFetch(colortex3,p,0) : vec4(0,0,0,-1);
+            imageStore(diffuseWorkImg,workPixel(p,2),sampleDiffuse);
+        #else
+            vec4 sampleDiffuse=texelFetch(diffuseWorkTex,workPixel(p,2),0);
+        #endif
+        updateMeans(diffuse,sampleDiffuse,age,obs,1.0,diffuseLimits,slow,fast);
         imageStore(diffuseWorkImg,p,slow); imageStore(diffuseWorkImg,workPixel(p,1),fast);
     #endif
     #ifdef SPECULAR_REFLECTIONS
+        #ifdef DENSE_LIGHT_INPUT
+            vec4 observation=s.z>0.0 && s.rough>=0.0 ? texelFetch(colortex4,p,0) : vec4(0,0,0,-1);
+            imageStore(glossWorkImg,workPixel(p,2),observation);
+        #endif
         vec4 tracking=vec4(0.0);
         slow=vec4(0.0);fast=vec4(0.0);
         if(s.z>0.0 && s.rough>=0.0) {
-            // Keep long 48..128f rough history when static, but shorten during camera motion to prevent trailing reflection smear.
             vec2 staticGlossLimits=mix(vec2(48.0,7.0),diffuseLimits,smoothstep(0.16,0.42,s.rough));
-            vec2 glossLimits=mix(staticGlossLimits,vec2(24.0,7.0),camMotion);
-            vec4 value=texelFetch(glossWorkTex,workPixel(p,2),0);
+            #ifdef DENSE_LIGHT_INPUT
+                vec4 value=observation;
+            #else
+                vec4 value=texelFetch(glossWorkTex,workPixel(p,2),0);
+            #endif
             History real=lookup(glossHistoryTex,surface,true);
             float dominant=dominantFraction(s.rough,noV);
             vec3 D=normalize(mix(s.normal,reflect(-toEye,s.normal),dominant));
@@ -194,7 +208,12 @@ void main() {
             // Normalized bilinear history is already valid once >=1 matching tap survives; keep subpixel
             // TAA jitter from resetting history on small reflective patches surrounded by matte surfaces.
             float realCoverage=smoothstep(0.0,mix(0.0005,0.08,camMotion),real.support);
-            float surfaceConfidence=realCoverage*exp(-max(0.0,1.0-dot(normalize(-direction),oldEye))/(aperture*aperture))*slipPenalty;
+            // Rotation moves the footprint on screen without moving a reflection
+            // across its receiver. Limit history by motion in units of the lobe.
+            float alignment=exp(-max(0.0,1.0-dot(normalize(-direction),oldEye))/(aperture*aperture));
+            float relativeMotion=1.0-alignment*slipPenalty;
+            vec2 glossLimits=mix(staticGlossLimits,vec2(24.0,7.0),relativeMotion);
+            float surfaceConfidence=realCoverage*alignment*slipPenalty;
             float prevTrackedDist = virt.distances.y > 0.0 ? virt.distances.y : virt.distances.x;
             float oldDistance=virtualImageDistance(prevTrackedDist,curvature,abs(dot(D,s.normal)),length(view),noV,dominant);
             vec2 oldHitPixel=projectPrevious(receiver+normalize(direction)*oldDistance,jitter);
@@ -215,7 +234,7 @@ void main() {
             slow=mix(slow,vSlow,blend);fast=mix(fast,vFast,blend);
             float tracked=mix(real.distances.y,virt.distances.y,blend);
             float distBlend = tracked > 0.0 ? clamp(0.15 + 0.35 * (1.0 - confidence), 0.15, 0.50) : 1.0;
-            tracking=vec4(reprojDistance, distance > 0.0 ? mix(tracked,distance,distBlend) : tracked, confidence, camMotion);
+            tracking=vec4(reprojDistance, distance > 0.0 ? mix(tracked,distance,distBlend) : tracked, confidence, relativeMotion);
         }
         #ifdef ENTITY_REFLECTION_HISTORY
             else if (s.z > 0.0 && texelFetch(colortex4, p, 0).a >= 0.0) {

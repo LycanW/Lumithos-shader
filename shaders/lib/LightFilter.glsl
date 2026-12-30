@@ -13,6 +13,10 @@ uniform sampler2D glossWorkTex;
 uniform sampler2D glossHistoryTex;
 #endif
 
+#if defined(DIFFUSE_PATH_TRACING) && DIFFUSE_MODE == 2 && defined(SPECULAR_REFLECTIONS) && !defined(SPECULAR_CHECKERBOARD) && SPECULAR_LOBE_MODE == 0
+    #define DENSE_LIGHT_INPUT
+#endif
+
 struct FilterSurface {
     vec3 face, normal;
     float rough, z;

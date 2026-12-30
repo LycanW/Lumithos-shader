@@ -41,35 +41,15 @@ void cacheNeighborhood(sampler2D work,int signalIndex) {
     }
 }
 
-vec3 repairShortHistory(ivec2 p,FilterSurface s,sampler2D work,bool glossy,vec4 slow) {
-    FilterPlane plane=filterPlane(p,s.face);
-    int stride=int(round((glossy ? mix(2.0, 14.0, smoothstep(0.10, 0.50, s.rough)) : 14.0)/(1.0+max(slow.a,1.0))));
-    if(stride==0) return slow.rgb;
-    vec3 total=slow.rgb;
-    float sum=1.0;
-    for(int y=-2;y<=2;++y) for(int x=-2;x<=2;++x) {
-        if(x==0 && y==0) continue;
-        ivec2 offset=ivec2(x,y)*stride,q=p+offset;
-        if(!inFrame(q)) continue;
-        vec4 sampleValue=texelFetch(work,q,0);
-        if(sampleValue.a<=0.0) continue;
-        FilterSurface n=filterSurface(q);
-        float w=filterTapWeight(s,n,plane,offset,glossy);
-        total+=w*sampleValue.rgb;sum+=w;
-    }
-    return total/sum;
-}
-
 void adjustHistory(ivec2 p,FilterSurface s,sampler2D work,bool glossy,out vec4 slow,out vec4 fast,out vec4 seed) {
     slow=texelFetch(work,p,0); fast=texelFetch(work,workPixel(p,1),0);
     seed=vec4(0,0,0,-1);
     if(s.z<=0.0 || (glossy && s.rough<0.0)) return;
     if(slow.a<=0.0) return;
-    // A new surface can borrow spatial samples for display. Only the two
-    // temporal estimates have a sample count that can be carried forward.
+    // Short histories have no reliable temporal band yet. The first spatial
+    // pass measures their variance and reconstructs display color together.
     if(slow.a<=4.0) {
-        vec3 display=repairShortHistory(p,s,work,glossy,slow);
-        seed=vec4(display,signalVariance(luma(slow.rgb),fast.a));
+        seed=vec4(slow.rgb,signalVariance(luma(slow.rgb),fast.a));
         return;
     }
     vec4 colorCount=vec4(0),square=vec4(0);
