@@ -70,7 +70,7 @@ vec4 firstSpatialSignal(ivec2 p, bool glossy) {
 
 vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, bool glossy, float age, vec4 center, out float localVariance) {
     localVariance=max(center.a,0.0);
-    if (age < 3.0) {
+    if (youngHistory(age)) {
         vec3 sum = vec3(0.0);
         float total = 0.0, second = 0.0;
         for (int y=-2;y<=2;++y) for (int x=-2;x<=2;++x) {
@@ -85,7 +85,12 @@ vec4 firstVariance(ivec2 p, FilterSurface s, FilterPlane plane, bool glossy, flo
         }
         if(total<=1e-5) return center;
         vec3 mean=sum/total;
-        return vec4(mean,signalVariance(luma(mean),second/total)*max(1.0,4.0/(age+1.0)));
+        // Fade the bootstrap footprint over the last two observations.
+        // Interpolate second moments including the shift of their means.
+        float broad=signalVariance(luma(mean),second/total)*max(1.0,4.0/(age+1.0));
+        float a=center.a>=0.0 ? smoothstep(2.0,5.0,age) : 0.0;
+        float shift=luma(center.rgb-mean);
+        return vec4(mix(mean,center.rgb,a),mix(broad,localVariance,a)+a*(1.0-a)*shift*shift);
     }
     float sumVar=0.0, weightVar=0.0;
     float nbrMax1=0.0, nbrMax2=0.0, nbrValid=0.0;
@@ -217,26 +222,27 @@ void main() {
             if (filterDiffuse) {
                 float age=texelFetch(diffuseHistoryTex,p,0).a;
                 diffuse=firstVariance(p,s,plane,false,age,diffuse,dv);
-                filterDiffuse=age>=3.0;
+                filterDiffuse=!youngHistory(age);
             }
         #endif
         #ifdef SPECULAR_REFLECTIONS
             if(filterGloss) {
                 float age=texelFetch(glossHistoryTex,p,0).a;
                 gloss=firstVariance(p,s,plane,true,age,gloss,sv);
-                filterGloss=age>=3.0;
+                filterGloss=!youngHistory(age);
             }
         #endif
     #endif
     #ifdef ADAPT_WIDE_FILTER
         vec4 tracking=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0);
-        float wide=wideSupport(diffuse,texelFetch(diffuseHistoryTex,p,0).a,tracking.w);
+        float diffuseSupport=wideSupport(diffuse,texelFetch(diffuseHistoryTex,p,0).a,tracking.w);
+        float glossSupport=0.0;
         if(filterGloss) {
-            wide=max(wide,1.0-smoothstep(0.45,0.70,tracking.z));
-            wide=max(wide,wideSupport(gloss,texelFetch(glossHistoryTex,p,0).a,tracking.w));
+            glossSupport=max(1.0-smoothstep(0.45,0.70,tracking.z),
+                             wideSupport(gloss,texelFetch(glossHistoryTex,p,0).a,tracking.w));
         }
-        filterDiffuse=filterDiffuse && wide>0.0;
-        filterGloss=filterGloss && wide>0.0;
+        filterDiffuse=filterDiffuse && diffuseSupport>0.0;
+        filterGloss=filterGloss && glossSupport>0.0;
     #endif
     bool filterNeighbors=filterDiffuse;
     #ifdef SPECULAR_REFLECTIONS
@@ -264,16 +270,29 @@ void main() {
         for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x) {
             if(x==0 && y==0) continue;
             ivec2 offset=ivec2(x,y);
-            float kernel=spatialTentWeight(x,y);
-            ivec2 delta=offset*FILTER_STEP,q=p+delta;
+            #ifdef RADIAL_SUPPORT
+                // Equal angle and radius. A diagonal tap is r/sqrt(2) on
+                // each axis. Before rejection var(x) = var(y) = 3 r²/8.
+                bool diagonal = (x != 0 && y != 0);
+                const float kernel = 1.5;
+                int radius = diagonal ? 37 : FILTER_STEP;
+            #else
+                float kernel = spatialTentWeight(x,y);
+                const int radius = FILTER_STEP;
+            #endif
+            ivec2 delta=offset*radius,q=p+delta;
             FilterSurface neighbor;
-            if(inFrame(q) && readWaveletNeighbor(q,s,neighbor)) {
+            if(
+                #ifdef ADAPT_WIDE_FILTER
+                    (filterDiffuse || sameStep) &&
+                #endif
+                inFrame(q) && readWaveletNeighbor(q,s,neighbor)) {
                 float w=kernel*waveletWeight(s,neighbor,plane,delta);
                 #ifdef DIFFUSE_PATH_TRACING
                     #if FILTER_STEP == 1
                         if(filterDiffuse) addTap(d,firstSpatialSignal(q,false),w);
                     #else
-                        addTap(d,texelFetch(diffuseWorkTex,src+delta,0),w);
+                        if(filterDiffuse) addTap(d,texelFetch(diffuseWorkTex,src+delta,0),w);
                     #endif
                 #endif
                 #ifdef SPECULAR_REFLECTIONS
@@ -286,7 +305,11 @@ void main() {
             }
             #if defined(SPECULAR_REFLECTIONS) && FILTER_STEP != GLOSS_FILTER_STEP
                 // Smooth glossy surfaces keep compact A-Trous steps; rough reflections expand smoothly to diffuse scale.
-                ivec2 glossDelta=offset*glossStep,glossPixel=p+glossDelta;
+                int specRadius = glossStep;
+                #ifdef RADIAL_SUPPORT
+                    if (diagonal) specRadius = int(round(float(glossStep) * 0.70710678));
+                #endif
+                ivec2 glossDelta=offset*specRadius,glossPixel=p+glossDelta;
                 if(filterGloss && !sameStep && inFrame(glossPixel) && readWaveletNeighbor(glossPixel,s,neighbor)) {
                     float w=kernel*waveletWeight(s,neighbor,plane,glossDelta);
                     addGlossTap(g,glossPixel,s,neighbor,w,confidence);
@@ -295,14 +318,14 @@ void main() {
         }
         #ifdef DIFFUSE_PATH_TRACING
             #ifdef ADAPT_WIDE_FILTER
-                if(filterDiffuse) diffuse=mix(diffuse,resolveSum(d,diffuse),wide);
+                if(filterDiffuse) diffuse=mix(diffuse,resolveSum(d,diffuse),diffuseSupport);
             #else
                 if(filterDiffuse) diffuse=resolveSum(d,diffuse);
             #endif
         #endif
         #ifdef SPECULAR_REFLECTIONS
             #ifdef ADAPT_WIDE_FILTER
-                if(filterGloss) gloss=mix(gloss,resolveSum(g,gloss),wide);
+                if(filterGloss) gloss=mix(gloss,resolveSum(g,gloss),glossSupport);
             #else
                 if(filterGloss) gloss=resolveSum(g,gloss);
             #endif

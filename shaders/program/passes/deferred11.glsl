@@ -1,5 +1,11 @@
-#define FILTER_STEP 11
-#define GLOSS_FILTER_STEP 4
-#define FILTER_SOURCE 0
+#include "/lib/LightFilter.glsl"
+#ifdef DENSE_LIGHT_INPUT
+    #define FILTER_SOURCE 3
+    #define FILTER_STEP 7
+#else
+    #define FILTER_SOURCE 0
+    #define FILTER_STEP 11
+    #define GLOSS_FILTER_STEP 4
+#endif
 #define FILTER_DEST 1
 #include "/program/LightSpatial.glsl"

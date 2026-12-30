@@ -95,6 +95,10 @@ float nextHistoryAge(float previousAge, float coverage, float maxAge) {
     return clamp((previousAge + 1.0) * sqrt(clamp(coverage, 0.0, 1.0)), 1.0, maxAge);
 }
 
+// Both temporal clipping and spatial variance use the same observation
+// boundary. A young estimate cannot supply a stable variance on its own.
+bool youngHistory(float age) { return age<=4.0; }
+
 float signalVariance(float mean, float secondMoment) {
     return max(secondMoment - mean * mean, 0.0);
 }

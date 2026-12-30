@@ -21,24 +21,33 @@ struct RowMoments {
 };
 shared RowMoments rows[filterSignals][96];
 
-void cacheNeighborhood(sampler2D work,int signalIndex) {
-    for(int i=int(gl_LocalInvocationIndex);i<96;i+=64) {
-        vec4 colorCount=vec4(0),square=vec4(0);
-        vec3 rawSum=vec3(0);
-        ivec2 origin=ivec2(gl_WorkGroupID.xy)*8+ivec2(i%8,i/8)-2;
-        ivec2 last=ivec2(screenSize())-1;
-        for(int x=0;x<5;++x) {
-            ivec2 q=clamp(origin+ivec2(x,0),ivec2(0),last);
-            vec4 raw=texelFetch(work,workPixel(q,2),0);
-            if(raw.a<0.0) continue;
-            vec3 v=rgbToYCoCg(texelFetch(work,workPixel(q,1),0).rgb);
-            colorCount+=vec4(v,1);
-            rawSum+=raw.rgb;
-            vec4 m=vec4(v,luma(raw.rgb));
-            square+=m*m;
-        }
-        rows[signalIndex][i]=RowMoments(colorCount,square,rawSum);
-    }
+// Neighboring 5x5 windows share the inner four samples of each row.
+// Form both moments and preserve invalid taps without subtracting two large sums.
+void appendObservation(inout RowMoments span, sampler2D work, ivec2 q) {
+    vec4 raw = texelFetch(work, workPixel(q, 2), 0);
+    if (raw.a < 0.0) return;
+    vec3 value = rgbToYCoCg(texelFetch(work, workPixel(q, 1), 0).rgb);
+    vec4 moment = vec4(value, luma(raw.rgb));
+    span.colorCount += vec4(value, 1.0);
+    span.square += moment * moment;
+    span.raw += raw.rgb;
+}
+
+void cacheNeighborhood(sampler2D work, int signalIndex) {
+    // The first 48 lanes cover four horizontal pairs in each of 12 rows.
+    int pairIndex = int(gl_LocalInvocationIndex);
+    if (pairIndex >= 48) return;
+    int row = pairIndex * 2;
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 8 + ivec2(row % 8, row / 8) - 2;
+    ivec2 last = ivec2(screenSize()) - 1;
+    RowMoments sharedPart = RowMoments(vec4(0), vec4(0), vec3(0));
+    for (int i = 1; i <= 4; ++i)
+        appendObservation(sharedPart, work, clamp(origin + ivec2(i, 0), ivec2(0), last));
+    RowMoments leftSpan = sharedPart;
+    appendObservation(leftSpan, work, clamp(origin, ivec2(0), last));
+    appendObservation(sharedPart, work, clamp(origin + ivec2(5, 0), ivec2(0), last));
+    rows[signalIndex][row] = leftSpan;
+    rows[signalIndex][row + 1] = sharedPart;
 }
 
 void adjustHistory(ivec2 p,FilterSurface s,sampler2D work,bool glossy,out vec4 slow,out vec4 fast,out vec4 seed) {
@@ -48,7 +57,7 @@ void adjustHistory(ivec2 p,FilterSurface s,sampler2D work,bool glossy,out vec4 s
     if(slow.a<=0.0) return;
     // Short histories have no reliable temporal band yet. The first spatial
     // pass measures their variance and reconstructs display color together.
-    if(slow.a<=4.0) {
+    if(youngHistory(slow.a)) {
         seed=vec4(slow.rgb,signalVariance(luma(slow.rgb),fast.a));
         return;
     }
