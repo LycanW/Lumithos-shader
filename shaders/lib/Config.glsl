@@ -41,7 +41,7 @@
 //#define SPECULAR_CHECKERBOARD
 // 0 = Bounded GGX VNDF, 2 = fitted core and spatially reused tail.
 #define SPECULAR_LOBE_MODE 0 // [0 2]
-#define SPECULAR_BOUNCES 1 // [1 2 3 4]
+#define SPECULAR_BOUNCES 3 // [1 2 3 4]
 #define SPECULAR_SSR
 #define PATH_GUIDING
 #define SPECULAR_REFLECTIONS

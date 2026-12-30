@@ -117,12 +117,12 @@ These are in-game settings—you do not need to edit shader files. Menu names be
 | --- | --- | --- |
 | **Get more FPS** | Color & Post-Processing → FSR 3.1 / Upscaling & AA | Keep **FSR Temporal AA / Upscaling** on and try **FSR Render Scale: 67% (Quality)**. Lower scales trade fine detail for less per-pixel rendering work. |
 | **Reduce diffuse tracing cost** | Path Tracing | Lower **Diffuse Tracing Resolution** from **1/1 (Full-Res)** to **1/2** or **1/4**. Newly visible surfaces receive fewer samples. |
-| **Keep reflection cost down** | Path Tracing | Enable **Half-Res Rough Specular Checkerboard** and keep **Reflection Bounces** at **1**. Try disabling **Entity Reflections** if you do not need reflected mobs and players. |
+| **Keep reflection cost down** | Path Tracing | Lower **Reflection Bounces** from **3** to **1**. For further savings, enable **Half-Res Rough Specular Checkerboard** or disable **Entity Reflections** if you do not need reflected mobs and players. |
 | **Change the sky** | Sky & Atmosphere | Switch **Cloud Type** between Nubis low clouds and Blocky. Tune each style in its submenu. **Cloud Shadows** are optional and off by default. |
 | **Add texture relief** | Materials | Enable **Block Relief (LabPBR)** with a height-map resource pack. Adjust **Maximum Relief Depth** to taste. |
 | **Adjust brightness or color** | Color & Post-Processing → Camera | Use **Exposure & Metering** for brightness and **White Balance** for color. Disable Auto White Balance to set temperature and tint manually. |
 
-Lumithos defaults to **full-resolution diffuse and specular tracing**, one reflection bounce and native-resolution FSR anti-aliasing. Upscaling and rough specular checkerboarding are off by default.
+Lumithos defaults to **full-resolution diffuse and specular tracing**, up to **3 specular bounces** and native-resolution FSR anti-aliasing. Upscaling and rough specular checkerboarding are off by default.
 
 ## Help & feedback
 

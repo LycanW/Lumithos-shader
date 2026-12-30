@@ -18,6 +18,21 @@ float scCellSize(uint lod) {
     return 0.5 * float(1u << lod);
 }
 
+// Measure both sides of a boundary in the coarser level's cells. The
+// outer cell warms the next history before the inner cell needs it.
+const float SC_LOD_BLEND_CELLS = 1.0;
+const float SC_LOD_SHARE_CELLS = SC_LOD_BLEND_CELLS + 1.0;
+
+uint scNeighborLod(vec3 p, uint lod, out float gap) {
+    float d = length(p);
+    float size = scCellSize(lod);
+    float inward = lod > 0u ? (d - scLodBoundary[lod - 1u]) / size : SC_LOD_SHARE_CELLS;
+    float outward = lod < 3u ? (scLodBoundary[lod] - d) / (2.0 * size) : SC_LOD_SHARE_CELLS;
+    gap = min(inward, outward);
+    if (gap >= SC_LOD_SHARE_CELLS) return lod;
+    return inward < outward ? lod - 1u : lod + 1u;
+}
+
 vec3 scShiftedPosition(vec3 worldPos, vec3 normal, float cellSize) {
     return worldPos + cameraPositionFract + normal * (0.04 * cellSize);
 }

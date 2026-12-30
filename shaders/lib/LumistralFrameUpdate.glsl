@@ -192,12 +192,19 @@ void lumSharcUpdate(uint index, ivec2 tileCount, uint budget) {
     uint rng = lumMixBits(seed ^ 0x51a7c3d1u) ^ lumMixBits(fIdx * 0x9e3779b9u + 17u);
 
     bool secondary = hitSlot < SC_TOTAL_SLOTS;
-    uint slot = secondary ? hitSlot : lumSharcFindOrAlloc(x, ng, scSelectLod(x));
+    uint lod = scSelectLod(x);
+    uint slot = secondary ? hitSlot : lumSharcFindOrAlloc(x, ng, lod);
     if (slot == SC_TOTAL_SLOTS) return;
+
+    // Only the primary level schedules work. Share the result at a seam
+    // without queuing a second hit or tracing another path.
+    float gap;
+    uint neighbor = scNeighborLod(x, lod, gap);
+    uint neighborSlot = neighbor == lod ? SC_TOTAL_SLOTS : lumSharcFindOrAlloc(x, ng, neighbor);
     vec3 localSun;
     vec3 phi = lumSharcStep(x, ng, secondary, rng, localSun);
     // Only the seed's direct sunlight is removed for analytic hit lighting.
-    lumSharcDeposit(slot, phi, localSun, rng);
+    lumSharcDeposit(slot, neighborSlot, phi, localSun, rng);
 }
 
 #endif

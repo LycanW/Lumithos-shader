@@ -10,7 +10,7 @@
 // 4-way set-associative world-space surface hash cache:
 //  - 262,144 slots, 4-way, 4-level camera-distance LOD, 6-face bucketing
 //  - Stores incident irradiance / PI (phi) with stochastic-rounded accumulation
-//  - Tangent-plane stochastic jitter, coarse-LOD fallback, cold-start fallback
+//  - Tangent-plane jitter, shared LOD transitions and coarse fallback
 // ============================================================================
 
 const float SHARC_RAD_SCALE       = 16384.0;
@@ -106,22 +106,19 @@ uint scSurfaceKey(vec3 p, vec3 ng, uint lod) {
     return scPackKey(scWorldCell(p, ng, lod), voxelFaceIndex(ng, true), lod);
 }
 
-bool lumSharcReadSlot(uint slot, bool analyticSun, out vec3 outPhi, out uint outSamples) {
+uint lumSharcReadSlot(uint slot, bool analyticSun, out vec3 outPhi) {
     outPhi = vec3(0.0);
-    outSamples = 0u;
-    if (slot == SC_TOTAL_SLOTS) return false;
+    if (slot == SC_TOTAL_SLOTS) return 0u;
     uvec4 entry = SC_ENTRY(slot);
-    outSamples = entry.y & 1023u;
     outPhi = analyticSun ? lumSharcUnpackBounce(entry) : lumSharcUnpackPhi(entry);
-    return outSamples > 0u;
+    return entry.y & 1023u;
 }
 
 // The table stays immutable while the frame is being shaded. Read a key
 // once even if the jitter lands back in the original cell. A reservation
 // publishes work for the next update, never a new value in this query.
-bool lumSharcQuery(vec3 p, vec3 ng, uint lod, bool jitter, bool allowCoarser,
-                   inout uint rng, bool enqueue, bool analyticSun, out vec3 phi) {
-    uint face = voxelFaceIndex(ng, true);
+uint lumSharcReadLevel(vec3 p, vec3 ng, uint face, uint lod, vec3 jitter,
+                       bool enqueue, bool analyticSun, out vec3 phi) {
     uint exactKey = scPackKey(scWorldCell(p, ng, lod), face, lod);
     uint exactSlot = SC_TOTAL_SLOTS;
     if (enqueue) {
@@ -136,32 +133,51 @@ bool lumSharcQuery(vec3 p, vec3 ng, uint lod, bool jitter, bool allowCoarser,
         }
     }
 
-    uint samples;
+    vec3 jp = p + jitter * scCellSize(lod);
+    uint key = scPackKey(scWorldCell(jp, ng, lod), face, lod);
+    if (key != exactKey) {
+        uint samples = lumSharcReadSlot(scFindSlot(key), analyticSun, phi);
+        if (samples >= SHARC_MIN_SAMPLES) return samples;
+    }
+    if (!enqueue) exactSlot = scFindSlot(exactKey);
+    return lumSharcReadSlot(exactSlot, analyticSun, phi);
+}
+
+bool lumSharcQuery(vec3 p, vec3 ng, uint lod, bool jitter, bool allowCoarser,
+                   inout uint rng, bool enqueue, bool analyticSun, out vec3 phi) {
+    uint face = voxelFaceIndex(ng, true);
+    vec3 offset = vec3(0.0);
     if (jitter) {
         vec3 T, B;
         voxelSamplingAxes(face, true, T, B);
-        vec2 j = (vec2(lumRand(rng), lumRand(rng)) - 0.5) * (scCellSize(lod) * 0.65);
-        vec3 jp = p + T * j.x + B * j.y;
-        uint key = scPackKey(scWorldCell(jp, ng, lod), face, lod);
-        if (key != exactKey) {
-            lumSharcReadSlot(scFindSlot(key), analyticSun, phi, samples);
-            if (samples >= SHARC_MIN_SAMPLES) return true;
+        vec2 j = (vec2(lumRand(rng), lumRand(rng)) - 0.5) * 0.65;
+        offset = T * j.x + B * j.y;
+    }
+    uint samples = lumSharcReadLevel(p, ng, face, lod, offset, enqueue, analyticSun, phi);
+
+    // Both levels use the same subcell offset. Only the selected level
+    // requests a path. A missing history must never darken a valid one.
+    float gap;
+    uint neighbor = scNeighborLod(p, lod, gap);
+    if (neighbor != lod && (gap < SC_LOD_BLEND_CELLS || samples < SHARC_MIN_SAMPLES)) {
+        vec3 other;
+        uint count = lumSharcReadLevel(p, ng, face, neighbor, offset, false, analyticSun, other);
+        if (count >= SHARC_MIN_SAMPLES) {
+            float weight = smoothstep(-SC_LOD_BLEND_CELLS, SC_LOD_BLEND_CELLS, -gap);
+            phi = samples >= SHARC_MIN_SAMPLES ? mix(phi, other, weight) : other;
+            return true;
         }
     }
-    if (!enqueue) exactSlot = scFindSlot(exactKey);
-    uint exactSamples;
-    lumSharcReadSlot(exactSlot, analyticSun, phi, exactSamples);
-    if (exactSamples >= SHARC_MIN_SAMPLES) return true;
-    if (allowCoarser && lod < 3u) {
+    if (samples >= SHARC_MIN_SAMPLES) return true;
+    if (allowCoarser && lod < 3u && neighbor != lod + 1u) {
         uint key = scPackKey(scWorldCell(p, ng, lod + 1u), face, lod + 1u);
         vec3 coarse;
-        lumSharcReadSlot(scFindSlot(key), analyticSun, coarse, samples);
-        if (samples >= SHARC_MIN_SAMPLES) {
+        if (lumSharcReadSlot(scFindSlot(key), analyticSun, coarse) >= SHARC_MIN_SAMPLES) {
             phi = coarse;
             return true;
         }
     }
-    return exactSamples > 0u;
+    return samples > 0u;
 }
 
 bool lumSharcQuerySurface(vec3 p, vec3 ng, float rayDist, inout uint rng, out vec3 outPhi) {
@@ -178,15 +194,8 @@ uint lumSharcFindOrAlloc(vec3 p, vec3 ng, uint lod) {
     return scReserve(key, slot, emptyMask, first);
 }
 
-void lumSharcDeposit(uint slot, vec3 phi, vec3 localSun, inout uint rng) {
-    if (slot >= SC_TOTAL_SLOTS) return;
-    vec3 c = clamp(phi, vec3(0.0), vec3(1024.0));
-    vec3 jitter = vec3(lumRand(rng), lumRand(rng), lumRand(rng));
-    uvec3 q = uvec3(floor(c * SHARC_RAD_SCALE + jitter));
-    if (maxOf(localSun) > 0.0) {
-        // Share the rounding variate with the full signal. Each channel's
-        // direct component is then bounded by its total, even at the clamp.
-        uvec3 sun = uvec3(floor(clamp(localSun, vec3(0.0), c) * SHARC_RAD_SCALE + jitter));
+void lumSharcAccumulate(uint slot, uvec3 q, uvec3 sun) {
+    if (any(notEqual(sun, uvec3(0u)))) {
         atomicAdd(SC_SUN_CH(slot, 0u), sun.x);
         atomicAdd(SC_SUN_CH(slot, 1u), sun.y);
         atomicAdd(SC_SUN_CH(slot, 2u), sun.z);
@@ -195,6 +204,17 @@ void lumSharcDeposit(uint slot, vec3 phi, vec3 localSun, inout uint rng) {
     if (q.y > 0u) atomicAdd(SC_ACCUM(slot).y, q.y);
     if (q.z > 0u) atomicAdd(SC_ACCUM(slot).z, q.z);
     atomicAdd(SC_ACCUM(slot).w, 1u);
+}
+
+// Quantize one path once. Both histories receive the same sample, including
+// the same rounding of direct sunlight, bounded by the full signal.
+void lumSharcDeposit(uint slot, uint neighborSlot, vec3 phi, vec3 localSun, inout uint rng) {
+    vec3 c = clamp(phi, vec3(0.0), vec3(1024.0));
+    vec3 jitter = vec3(lumRand(rng), lumRand(rng), lumRand(rng));
+    uvec3 q = uvec3(floor(c * SHARC_RAD_SCALE + jitter));
+    uvec3 sun = uvec3(floor(clamp(localSun, vec3(0.0), c) * SHARC_RAD_SCALE + jitter));
+    lumSharcAccumulate(slot, q, sun);
+    if (neighborSlot != SC_TOTAL_SLOTS) lumSharcAccumulate(neighborSlot, q, sun);
 }
 
 // Only prepare4 publishes. The preceding frame can register a surface and
