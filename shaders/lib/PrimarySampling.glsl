@@ -9,8 +9,12 @@ uint primarySeed(ivec2 px, uint frame) {
     return lumMixBits(uint(px.x) + uint(px.y) * 65536u) ^ lumMixBits(frame * LUM_RNG_STEP + 17u);
 }
 
+uint primaryGuideColumn(uint row, uint phase) {
+    return (phase - 2u * row) & 3u;
+}
+
 bool trainsPrimaryGuide(ivec2 px, uint frame) {
-    return ((uint(px.x) + 2u * uint(px.y) + frame) & 3u) == 0u;
+    return (uint(px.x) & 3u) == primaryGuideColumn(uint(px.y), 0u - frame);
 }
 
 // Scratch is RGBA16F. Store exact integers <= 2047. The grid has 14-bit

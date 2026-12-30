@@ -171,6 +171,20 @@ vec4 resolveSum(WaveletSum result,vec4 fallback) {
     float w=result.weight;
     return w>1e-4 ? result.weighted/vec4(vec3(w),w*w) : fallback;
 }
+#if FILTER_STEP >= 20 && defined(SPECULAR_REFLECTIONS) && defined(DIFFUSE_PATH_TRACING)
+    #define ADAPT_WIDE_FILTER
+    // Screen-space history is a reliability hint. It is not an additional
+    // measurement. Invalid and newly exposed pixels keep the whole kernel.
+    float wideSupport(vec4 value, float age, float motion) {
+        if (value.a < 0.0) return 1.0;
+        float lowAge = mix(8.0, 12.0, motion);
+        float y = max(luma(value.rgb), 0.001);
+        float energy = y * y * max(age, 1.0);
+        float noisy = smoothstep(0.01, 0.04, value.a / energy);
+        return max(noisy, 1.0 - smoothstep(4.0, lowAge, age));
+    }
+#endif
+
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     #if FILTER_STEP == 1
@@ -214,6 +228,16 @@ void main() {
             }
         #endif
     #endif
+    #ifdef ADAPT_WIDE_FILTER
+        vec4 tracking=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0);
+        float wide=wideSupport(diffuse,texelFetch(diffuseHistoryTex,p,0).a,tracking.w);
+        if(filterGloss) {
+            wide=max(wide,1.0-smoothstep(0.45,0.70,tracking.z));
+            wide=max(wide,wideSupport(gloss,texelFetch(glossHistoryTex,p,0).a,tracking.w));
+        }
+        filterDiffuse=filterDiffuse && wide>0.0;
+        filterGloss=filterGloss && wide>0.0;
+    #endif
     bool filterNeighbors=filterDiffuse;
     #ifdef SPECULAR_REFLECTIONS
         filterNeighbors=filterNeighbors || filterGloss;
@@ -223,7 +247,11 @@ void main() {
             WaveletSum d=startSum(diffuse,dv,0.5);
         #endif
         #ifdef SPECULAR_REFLECTIONS
-            float confidence=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0).z;
+            #ifdef ADAPT_WIDE_FILTER
+                float confidence=tracking.z;
+            #else
+                float confidence=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0).z;
+            #endif
             // Smooth glossy surfaces keep strict edge-stopping; rough surfaces match diffuse's smoother sensitivity,
             // and low-confidence moving pixels relax edge-stopping to reconstruct rough blur cleanly.
             float roughSpecSens=mix(1.0,0.45,smoothstep(0.15,0.50,s.rough));
@@ -266,10 +294,18 @@ void main() {
             #endif
         }
         #ifdef DIFFUSE_PATH_TRACING
-            if(filterDiffuse) diffuse=resolveSum(d,diffuse);
+            #ifdef ADAPT_WIDE_FILTER
+                if(filterDiffuse) diffuse=mix(diffuse,resolveSum(d,diffuse),wide);
+            #else
+                if(filterDiffuse) diffuse=resolveSum(d,diffuse);
+            #endif
         #endif
         #ifdef SPECULAR_REFLECTIONS
-            if(filterGloss) gloss=resolveSum(g,gloss);
+            #ifdef ADAPT_WIDE_FILTER
+                if(filterGloss) gloss=mix(gloss,resolveSum(g,gloss),wide);
+            #else
+                if(filterGloss) gloss=resolveSum(g,gloss);
+            #endif
         #endif
     }
     #ifdef FILTER_RESOLVE

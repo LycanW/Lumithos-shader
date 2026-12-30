@@ -24,8 +24,25 @@ void storeDiffuseSignal(ivec2 px, vec3 value, float hitDistance) {
     imageStore(colorimg3, px, vec4(radiance, hitDistance));
 }
 
+// An 8x8 group covers one of the four training phases of a 16x16 tile.
+// The inverse of the training predicate keeps every original sample and seed.
+ivec2 continuationPixel() {
+    #if defined(SPECULAR_REFLECTIONS) && DEBUG_VIEW == 0 && DIFFUSE_MODE == 2
+        uvec2 group = gl_WorkGroupID.xy;
+        uvec2 base = group & ~1u;
+        if (all(lessThan(base + 1u, gl_NumWorkGroups.xy))) {
+            uint lane = gl_LocalInvocationIndex;
+            uint phase = (group.x & 1u) + 2u * (group.y & 1u);
+            uint y = lane >> 2u;
+            uint x = 4u * (lane & 3u) + primaryGuideColumn(y, phase);
+            return ivec2(base * 8u + uvec2(x, y));
+        }
+    #endif
+    return diffusePixel(ivec2(gl_GlobalInvocationID.xy));
+}
+
 void main() {
-    ivec2 px = diffusePixel(ivec2(gl_GlobalInvocationID.xy));
+    ivec2 px = continuationPixel();
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(px, res))) return;
 
@@ -51,6 +68,25 @@ void main() {
     vec3 viewDir = normalize(mat3(gbufferModelViewInverse) * (-viewPos));
     uint fIdx = uint(frameCounter);
     bool isTrain = trainsPrimaryGuide(px, fIdx);
+    #if defined(SPECULAR_REFLECTIONS) && DEBUG_VIEW == 0 && DIFFUSE_MODE == 2
+        // A full-rate conductor consumes diffuse irradiance only through the
+        // local-hit buffer and neighboring reconstruction. The surface cache
+        // already includes local NEE. D13 evaluates the sun separately.
+        if (!isTrain && traceWeights.x == 1.0) {
+            float rough, f0;
+            bool hand;
+            readGBufferSpecMask(px, rough, f0, hand);
+            if (isLabPBRMetal(f0)) {
+                uint seed = sharcPositionSeed(worldPos);
+                vec3 indirect;
+                if (lumSharcQuery(worldPos, geoNormal, scSelectLod(worldPos),
+                                  true, false, seed, false, true, indirect)) {
+                    storeDiffuseSignal(px, indirect, 0.0);
+                    return;
+                }
+            }
+        }
+    #endif
     uint rng = primarySeed(px, fIdx);
 
     vec3 directNee = light.rgb;
