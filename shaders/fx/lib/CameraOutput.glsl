@@ -10,7 +10,6 @@
 #include "/fx/lib/Tonemap.glsl"
 
 const uint CAMERA_VIEWFINDER_BINS = 64u;
-const int CAMERA_VIEWFINDER_HISTOGRAM_ROW = 1;
 
 vec3 sampleCameraHdr(sampler2D sceneTex, ivec2 px, ivec2 res) {
     vec3 hdr = max(texelFetch(sceneTex, px + cameraHdrTileOffset(res), 0).rgb, vec3(0.0));

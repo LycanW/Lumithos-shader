@@ -22,7 +22,7 @@ struct WaterMedium {
 };
 
 WaterMedium waterMedium(vec3 biomeSrgb, float skyAccess) {
-    vec3 ambient = frameIrradiance(2, 1).rgb * skyAccess;
+    vec3 ambient = frameIrradiance(2, IRRADIANCE_OPEN).rgb * skyAccess;
     return WaterMedium(waterExtinction(biomeSrgb), ambient, getDirectLightColor(), getShadowLightDir(), skyAccess);
 }
 
@@ -33,7 +33,7 @@ WaterMedium cameraWaterMedium() {
     #ifdef DIFFUSE_PATH_TRACING
         // The camera already has a visibility-traced sky hemisphere. A roof
         // should also remove that incident light from the surrounding water.
-        medium.ambient = frameIrradiance(2, 0).rgb;
+        medium.ambient = frameIrradiance(2, IRRADIANCE_CAMERA).rgb;
     #endif
     return medium;
 }

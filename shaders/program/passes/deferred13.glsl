@@ -312,7 +312,7 @@ vec3 untracedSpecular(vec3 direction, float roughness, vec3 local, float skyLigh
     #endif
     #ifdef DIFFUSE_PATH_TRACING
         if (hand) {
-            local = diffuseSkyForNormal(direction, 2);
+            local = diffuseSkyForNormal(direction, IRRADIANCE_HAND);
             skyVisibility = skyVisForNormal(direction);
         }
     #endif
@@ -497,7 +497,7 @@ void main() {
     float horizonVisibility = 1.0;
     if (mat.isHand) {
         #ifdef DIFFUSE_PATH_TRACING
-            diffuseGI = diffuseSkyForNormal(mat.shadeNormal, 2);
+            diffuseGI = diffuseSkyForNormal(mat.shadeNormal, IRRADIANCE_HAND);
         #else
             diffuseGI = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(diffuseNormal, handLightmap.y);
         #endif

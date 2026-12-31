@@ -1,6 +1,8 @@
 #ifndef LIB_CAMERA_WHITE_BALANCE_GLSL
 #define LIB_CAMERA_WHITE_BALANCE_GLSL
 
+#include "/lib/frame/AtlasLayout.glsl"
+
 #include "/lib/core/Config.glsl"
 
 // Bradford cone response for linear Rec.709 with a D65 reference white.
@@ -22,7 +24,6 @@ const mat3 CAMERA_CONE_TO_RGB = mat3(
     vec3(-0.04024325, -0.02232853,  1.02250731)
 );
 const vec3 CAMERA_D65_CONE = CAMERA_RGB_TO_CONE * vec3(1.0);
-const ivec2 CAMERA_WHITE_BALANCE_TEXEL = ivec2(2, 0);
 
 vec3 cameraWhiteBalanceScale(sampler2D cameraState) {
     #ifdef CAMERA_AUTO_WHITE_BALANCE

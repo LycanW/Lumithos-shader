@@ -22,7 +22,7 @@ vec3 diffuseSkyForNormal(vec3 normal, int row) {
 }
 
 float skyVisForNormal(vec3 normal) {
-    return saturate(handSkyForNormal(normal, 0).a);
+    return saturate(handSkyForNormal(normal, IRRADIANCE_CAMERA).a);
 }
 
 // With vanilla smooth lighting off, a whole block face can have one lightmap
@@ -144,12 +144,12 @@ vec3 gtaoMultiBounce(float visibility, vec3 albedo) {
 }
 
 vec3 rasterSkyLighting(vec3 normal, float skyLight) {
-    vec3 sky = diffuseSkyForNormal(normal, 1);
+    vec3 sky = diffuseSkyForNormal(normal, IRRADIANCE_OPEN);
     #ifdef LUMITHOS_OVERWORLD
         // Open-sky samples cover only the upper hemisphere. Approximate a
         // neutral diffuse ground return for undersides and the lower half of
         // vertical faces. A sealed room still receives no exterior light.
-        vec3 upSky = frameIrradiance(2, 1).rgb;
+        vec3 upSky = frameIrradiance(2, IRRADIANCE_OPEN).rgb;
         sky += upSky * (0.18 * 0.5 * (1.0 - normal.y));
         sky *= smoothstep(0.0, 1.0, skyLight);
     #endif

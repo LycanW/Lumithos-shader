@@ -116,9 +116,9 @@ void main() {
                 handIrr += min(max(directSum, vec3(0.0)), vec3(16.0));
             }
         #endif
-        imageStore(exposureImg, irradianceCoord(int(index), 0), vec4(skyIrr, skyVis));
-        imageStore(exposureImg, irradianceCoord(int(index), 1), vec4(openIrr, 1.0));
-        imageStore(exposureImg, irradianceCoord(int(index), 2), vec4(handIrr, 1.0));
+        imageStore(exposureImg, irradianceCoord(int(index), IRRADIANCE_CAMERA), vec4(skyIrr, skyVis));
+        imageStore(exposureImg, irradianceCoord(int(index), IRRADIANCE_OPEN), vec4(openIrr, 1.0));
+        imageStore(exposureImg, irradianceCoord(int(index), IRRADIANCE_HAND), vec4(handIrr, 1.0));
     }
 
     // Clear per-frame sampling queues after prepare4 consumed them and before

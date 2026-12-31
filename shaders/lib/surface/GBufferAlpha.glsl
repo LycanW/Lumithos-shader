@@ -42,7 +42,7 @@ void main() {
         if (!gl_FrontFacing) N = -N;
         vec2 handLightmap = handLightmapAtEye(eyeBrightness);
         #ifdef DIFFUSE_PATH_TRACING
-            vec3 handGI = diffuseSkyForNormal(N, 2);
+            vec3 handGI = diffuseSkyForNormal(N, IRRADIANCE_HAND);
             float directVis = skyVisForNormal(getShadowLightDir());
         #else
             vec3 handGI = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(N, handLightmap.y);

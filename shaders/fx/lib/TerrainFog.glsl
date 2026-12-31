@@ -173,7 +173,7 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
 
     // Ambient fog radiance follows the precomputed sky hemisphere; direct shafts remain visible
     // even when viewing sunlit openings from inside shaded arches or caves.
-    vec3 skyAmbient = frameIrradiance(2, 1).rgb * (INV_PI * 0.85);
+    vec3 skyAmbient = frameIrradiance(2, IRRADIANCE_OPEN).rgb * (INV_PI * 0.85);
     float weatherSunFade = 1.0 - smoothstep(0.35, 1.0, rainStrength) * 0.85;
     vec3 inScatterAmbient = skyAmbient * (ambientIntegral * eyeSkySmooth);
     vec3 inScatterDirect  = directCol * directIntegral * (directPhase * 1.15 * weatherSunFade);

@@ -1,3 +1,4 @@
+#include "/lib/frame/AtlasLayout.glsl"
 #include "/lib/LightFilter.glsl"
 
 float spatialTentWeight(int x, int y) {
@@ -342,7 +343,7 @@ void main() {
             imageStore(colorimg4,p,vec4(s.rough < 0.0 ? raw.rgb : gloss.rgb,s.rough < 0.0 ? distance : 0.0));
         #endif
         if (all(equal(p,ivec2(0))))
-            imageStore(exposureImg,ivec2(1,0),vec4(float(frameCounter+1), screenSize(),0.0));
+            imageStore(exposureImg,LIGHT_HISTORY_TEXEL,vec4(float(frameCounter+1), screenSize(),0.0));
     #else
         #ifdef DIFFUSE_PATH_TRACING
             imageStore(diffuseWorkImg,workPixel(p,FILTER_DEST),diffuse);

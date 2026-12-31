@@ -1,6 +1,8 @@
 #ifndef LIB_CAMERA_GLSL
 #define LIB_CAMERA_GLSL
 
+#include "/lib/frame/AtlasLayout.glsl"
+
 
 const uint CAMERA_METER_BINS = 128u;
 const float CAMERA_METER_MIN_LOG = -16.0;
@@ -49,7 +51,7 @@ vec4 adaptCameraExposure(float meteredLogLuminance, float previousExposure) {
 
 float cameraExposure(sampler2D exposureState) {
     #ifdef AUTO_EXPOSURE
-        float automatic = texelFetch(exposureState, ivec2(0), 0).g;
+        float automatic = texelFetch(exposureState, CAMERA_EXPOSURE_TEXEL, 0).g;
         if (validCameraExposure(automatic)) return automatic;
         return clamp(float(EXPOSURE), exp2(float(CAMERA_MIN_EV)), exp2(float(CAMERA_MAX_EV)));
     #else

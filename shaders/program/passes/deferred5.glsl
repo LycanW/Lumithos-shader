@@ -1,3 +1,4 @@
+#include "/lib/frame/AtlasLayout.glsl"
 #include "/program/IrisBindings.glsl"
 #include "/lib/history/GuideLayout.glsl"
 #include "/lib/frame/Projection.glsl"
@@ -114,7 +115,7 @@ void main() {
         vec2 shift=abs(curJitter-jitter)*screenSize()*0.5;
         jitterDelta=max(shift.x,shift.y);
     #endif
-    bool valid=s.z>0.0 && frameCounter>0 && all(equal(texelFetch(exposureTex,ivec2(1,0),0).xyz,vec3(float(frameCounter),screenSize())));
+    bool valid=s.z>0.0 && frameCounter>0 && all(equal(texelFetch(exposureTex,LIGHT_HISTORY_TEXEL,0).xyz,vec3(float(frameCounter),screenSize())));
     vec2 surfacePixel=projectPrevious(receiver,jitter);
     // Subtract inter-frame TAA jitter delta so static camera pixels truly measure camMotion == 0.
     vec2 motionPx=surfacePixel-vec2(p);

@@ -231,9 +231,9 @@ void main() {
             #else
                 float meteredLogLuminance = meterHistogramReading(0u, vec2(0.25, 0.90)).x;
             #endif
-            float previousExposure = imageLoad(exposureImg, ivec2(0)).g;
+            float previousExposure = imageLoad(exposureImg, CAMERA_EXPOSURE_TEXEL).g;
             vec4 exposure = adaptCameraExposure(meteredLogLuminance, previousExposure);
-            imageStore(exposureImg, ivec2(0), exposure);
+            imageStore(exposureImg, CAMERA_EXPOSURE_TEXEL, exposure);
         }
     #endif
 
