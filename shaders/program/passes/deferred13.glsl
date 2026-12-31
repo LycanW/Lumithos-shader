@@ -359,7 +359,7 @@ void main() {
         #endif
         imageStore(colorimg0, px, vec4(sky, 1.0));
         imageStore(colorimg5, px, vec4(sky, 1.0));
-        imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), vec4(0.0));
+        imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), skyHistoryGuide());
         #ifdef LOD_MOD_ACTIVE
             prepareDistantWater(px, 0.0);
         #endif

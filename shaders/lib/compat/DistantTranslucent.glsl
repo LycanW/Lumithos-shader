@@ -3,7 +3,11 @@
 
 #include "/lib/frame/Projection.glsl"
 
-#include "/lib/translucency/SubmergedInterface.glsl"
+#include "/lib/compat/DistantDepth.glsl"
+#include "/lib/translucency/TranslucentLayer.glsl"
+#include "/lib/translucency/WaterVolume.glsl"
+#include "/lib/lighting/RasterLighting.glsl"
+#include "/lib/environment/Clouds.glsl"
 
 #ifdef LOD_MOD_ACTIVE
 bool nativeOccludesLayer(float nativeDepth, vec3 view) {

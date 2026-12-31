@@ -1,7 +1,12 @@
 #define LUMI_TRACE_ENTITIES
+#define LUMI_VISIBLE_SKY
 #include "/program/IrisBindings.glsl"
 #include "/lib/compat/DistantSurface.glsl"
 #include "/lib/compat/DistantBlockLight.glsl"
+#include "/lib/translucency/WaterSurface.glsl"
+#include "/lib/sampling/SpecularTrace.glsl"
+#include "/lib/environment/MirrorSky.glsl"
+#include "/lib/translucency/TranslucentSSR.glsl"
 #include "/lib/compat/DistantTranslucent.glsl"
 
 in vec3 lodWorldPos;

@@ -46,6 +46,11 @@ bool historyHasGloss(vec4 guide) {
     return (uint(guide.x) & HISTORY_GLOSS_BIT) != 0u;
 }
 
+// D13 publishes sky in this frame's guide. The hand also has no reusable
+// surface, but must occlude the sky in the later reflection passes.
+vec4 skyHistoryGuide() { return vec4(0.0); }
+bool historyShowsSky(vec4 guide) { return guide.w == 0.0; }
+
 // Reproject using the actual shaded surface, including distant geometry.
 // Sky writes zero in the lighting pass. Negative depth identifies the hand.
 vec4 surfaceHistoryGuide(GBufferMat mat, vec3 viewPos) {

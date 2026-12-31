@@ -6,7 +6,11 @@
 
 #include "/lib/core/Bilinear.glsl"
 #include "/lib/environment/Atmosphere.glsl"
-#ifndef STAGE_OPAQUE_SPECULAR
+#if defined(LUMI_VISIBLE_SKY) && defined(STAGE_OPAQUE_SPECULAR)
+    #error Opaque reflection precedes the current sky publication
+#endif
+#ifdef LUMI_VISIBLE_SKY
+    #include "/lib/history/SurfaceGuide.glsl"
     #include "/lib/trace/ScreenReflectionTrace.glsl"
 #endif
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
@@ -46,7 +50,7 @@ vec3 lookupReflectionSky(vec3 dir, bool useMirrorCache, bool reuseScreen) {
     vec3 screenSky = vec3(0.0);
     float coverage = 0.0;
     // D2 runs before the sky render. Its rays can only see the sky model.
-    #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && !defined(STAGE_OPAQUE_SPECULAR)
+    #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(LUMI_VISIBLE_SKY)
         if (reuseScreen && useMirrorCache) {
             // Sky is at infinity. Project its direction, not the last march
             // sample. Reuse the current sky/cloud render only on unobstructed taps.
@@ -63,7 +67,7 @@ vec3 lookupReflectionSky(vec3 dir, bool useMirrorCache, bool reuseScreen) {
                     for (int i = 0; i < 4; ++i) {
                         ivec2 corner = bilinearCorner(i);
                         ivec2 q = p + corner;
-                        if (texelFetch(prevGuideTex, q + prevGuideOffset(frameCounter), 0).w != 0.0) continue;
+                        if (!historyShowsSky(texelFetch(prevGuideTex, q + prevGuideOffset(frameCounter), 0))) continue;
                         vec2 axis = bilinearAxisWeights(f, corner);
                         // Keep the original rounding at the coverage threshold below.
                         float weight = edgeFade * axis.x * axis.y;
@@ -86,6 +90,16 @@ vec3 sampleReflectionSky(vec3 dir, bool mirror, bool reuseScreen, float visibili
 vec3 reflectionSky(vec3 dir, bool mirror, float skyLight) {
     return sampleReflectionSky(dir, mirror, true, reflectionSkyVisibility(skyLight));
 }
+
+#ifdef LUMI_VISIBLE_SKY
+// Screen and voxel hits already carry real radiance, even when it is black.
+// Only the part of a miss without a visible sky can fall back to the water.
+vec3 translucentReflectionSky(vec3 dir, bool mirror, float visibility, vec3 skyThroughput,
+                              float screenWeight, out vec3 unresolved) {
+    unresolved = (1.0 - screenWeight) * (1.0 - visibility) * skyThroughput;
+    return skyThroughput * sampleReflectionSky(dir, mirror, true, visibility);
+}
+#endif
 
 // Preserve the lightmap falloff of the low-cost ambient approximation.
 float ambientReflectionWeight(float skyLight) {

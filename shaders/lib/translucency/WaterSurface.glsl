@@ -1,12 +1,9 @@
-#ifndef FX_LIB_WATER_SURFACE_GLSL
-#define FX_LIB_WATER_SURFACE_GLSL
+#ifndef LUMI_WATER_SURFACE_GLSL
+#define LUMI_WATER_SURFACE_GLSL
 
-#include "/lib/history/GuideLayout.glsl"
 #include "/lib/frame/Projection.glsl"
 
-#include "/lib/translucency/TranslucentLayer.glsl"
 #include "/lib/translucency/WaterVolume.glsl"
-#include "/lib/translucency/TranslucentSSR.glsl"
 
 float waterSampleFootprint(vec3 viewPos, vec3 eyeRay, vec3 geoNormal) {
     float pxStep = max(abs(gbufferProjectionInverse[0][0]) * texelSize().x,
@@ -47,56 +44,11 @@ vec3 waterSurfaceNormal(vec3 surface, vec3 geoNormal, vec3 toEye, float detailWe
     return stabilizeWaterNormal(evalWaterNormal(wavePos, geoNormal, slopeScale), geoNormal, toEye);
 }
 
-#if !defined(SPECULAR_REFLECTIONS) || !defined(SPECULAR_SSR)
-// Underwater boundary fallback when the main screen-space tracer is disabled.
-bool waterBoundaryReceiver(vec3 view, vec3 dir, vec3 entryNormal, float estimate, out vec2 hitUV, out float hitDist) {
-    ivec2 res = renderRes();
-    vec3 viewDir = mat3(gbufferModelView) * dir;
-    vec3 viewNormal = mat3(gbufferModelView) * entryNormal;
-    float t = estimate;
-    for (int i = 0; i < 3; ++i) {
-        vec3 p = view + viewDir * t;
-        if (p.z >= -near) break;
-        vec2 uv = viewToScreen(p).xy;
-        if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
-        ivec2 px = ivec2(uv * vec2(res));
-        vec4 guide = texelFetch(prevGuideTex, px + prevGuideOffset(frameCounter), 0);
-        if (guide.w <= 0.0) break;
-        vec2 center = (vec2(px) + 0.5) / vec2(res);
-        vec3 cameraRay = screenToView(vec3(center, 0.5));
-        vec3 toFace = screenGuideViewPosition(guide, cameraRay) - view;
-        if (dot(toFace, viewNormal) >= -0.001) break;
-        vec3 n = mat3(gbufferModelView) * lumiUnpackNormal16(uint(guide.x));
-        float facing = -dot(viewDir, n);
-        if (facing < 0.001) break;
-        t = -dot(toFace, n) / facing;
-        if (t <= 0.0 || t > deepWaterDistance) break;
-        vec3 hit = view + viewDir * t;
-        if (hit.z >= -near) break;
-        vec2 at = viewToScreen(hit).xy * vec2(res);
-        if (all(equal(floor(at), vec2(px)))) {
-            hitUV = at / vec2(res);
-            hitDist = t;
-            return true;
-        }
-    }
-    return false;
-}
-#endif
-
 // From air, transmit the opaque colour already behind this pixel. Waves
 // change its Fresnel weight and the reflected ray, never its screen position.
 void waterLookingIn(vec3 pos, vec3 eyeRay, float path, WaterMedium medium, out vec3 T, out vec3 L) {
     waterSegment(pos, eyeRay, path >= 0.0 ? path : deepWaterDistance, 0.0, medium, T, L);
     if (path < 0.0) T = vec3(0.0);
-}
-
-// Screen and voxel hits already carry real radiance, even when it is black.
-// Only the part of a miss without a visible sky can fall back to the water.
-vec3 translucentReflectionSky(vec3 dir, bool mirror, float visibility, vec3 skyThroughput,
-                              float screenWeight, out vec3 unresolved) {
-    unresolved = (1.0 - screenWeight) * (1.0 - visibility) * skyThroughput;
-    return skyThroughput * sampleReflectionSky(dir, mirror, true, visibility);
 }
 
 // The base water colour is L + T * background. Retain both terms for unresolved

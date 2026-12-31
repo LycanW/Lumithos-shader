@@ -1,7 +1,13 @@
 #define STAGE_COMPUTE
 #define LUMI_TRACE_ENTITIES
+#define LUMI_VISIBLE_SKY
 #include "/program/IrisBindings.glsl"
 #include "/lib/frame/Projection.glsl"
+#include "/lib/translucency/WaterSurface.glsl"
+#include "/lib/sampling/SpecularTrace.glsl"
+#include "/lib/environment/MirrorSky.glsl"
+#include "/lib/translucency/TranslucentSSR.glsl"
+#include "/lib/translucency/SubmergedInterface.glsl"
 #include "/lib/compat/DistantTranslucent.glsl"
 
 // Voxy renders its translucent pass during opaque G-Buffer generation, before

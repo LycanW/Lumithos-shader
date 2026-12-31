@@ -7,8 +7,9 @@
 
 #include "/lib/sampling/SpecularTrace.glsl"
 #include "/lib/history/SurfaceGuide.glsl"
-#include "/lib/environment/MirrorSky.glsl"
+#include "/lib/trace/ScreenReflectionTrace.glsl"
 #include "/lib/compat/DistantDepth.glsl"
+#include "/lib/translucency/WaterVolume.glsl"
 
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
 layout(rgba16f) uniform readonly image2D colorimg0;
@@ -51,6 +52,41 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol, out float h
 
 float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol) {
     return traceTranslucentSSR(viewPos, viewR, false, hitCol);
+}
+#else
+// Underwater boundary fallback when the main screen-space tracer is disabled.
+bool waterBoundaryReceiver(vec3 view, vec3 dir, vec3 entryNormal, float estimate, out vec2 hitUV, out float hitDist) {
+    ivec2 res = renderRes();
+    vec3 viewDir = mat3(gbufferModelView) * dir;
+    vec3 viewNormal = mat3(gbufferModelView) * entryNormal;
+    float t = estimate;
+    for (int i = 0; i < 3; ++i) {
+        vec3 p = view + viewDir * t;
+        if (p.z >= -near) break;
+        vec2 uv = viewToScreen(p).xy;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
+        ivec2 px = ivec2(uv * vec2(res));
+        vec4 guide = texelFetch(prevGuideTex, px + prevGuideOffset(frameCounter), 0);
+        if (guide.w <= 0.0) break;
+        vec2 center = (vec2(px) + 0.5) / vec2(res);
+        vec3 cameraRay = screenToView(vec3(center, 0.5));
+        vec3 toFace = screenGuideViewPosition(guide, cameraRay) - view;
+        if (dot(toFace, viewNormal) >= -0.001) break;
+        vec3 n = mat3(gbufferModelView) * lumiUnpackNormal16(uint(guide.x));
+        float facing = -dot(viewDir, n);
+        if (facing < 0.001) break;
+        t = -dot(toFace, n) / facing;
+        if (t <= 0.0 || t > deepWaterDistance) break;
+        vec3 hit = view + viewDir * t;
+        if (hit.z >= -near) break;
+        vec2 at = viewToScreen(hit).xy * vec2(res);
+        if (all(equal(floor(at), vec2(px)))) {
+            hitUV = at / vec2(res);
+            hitDist = t;
+            return true;
+        }
+    }
+    return false;
 }
 #endif
 #endif

@@ -1,6 +1,9 @@
-#ifndef LIB_WATER_SURFACE_GLSL
-#define LIB_WATER_SURFACE_GLSL
+#ifndef LUMI_SUBMERGED_INTERFACE_GLSL
+#define LUMI_SUBMERGED_INTERFACE_GLSL
 #include "/lib/translucency/WaterSurface.glsl"
+#include "/lib/sampling/SpecularTrace.glsl"
+#include "/lib/environment/MirrorSky.glsl"
+#include "/lib/translucency/TranslucentSSR.glsl"
 
 // At a submerged interface, only the ray transmitted into air can see the sky.
 vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, float skyLight, bool useVoxels, ivec2 px, WaterMedium medium) {
