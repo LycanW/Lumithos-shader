@@ -49,7 +49,7 @@ void main() {
         lightList.claimLimit = 0xffffffffu;
         EMITTER_SET_SIZE = 0u;
         EMITTER_MEMBERSHIP_REVISION = 0u;
-        scCache.jobCount = 0u;
+        scResetJobs();
     }
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (v.y == 0 && all(lessThan(v.xz, ivec2(WATER_NOISE_CELLS)))) initWaveLattice(v.xz);
@@ -82,9 +82,7 @@ void main() {
     #endif
 
     if (slot < SC_TOTAL_SLOTS) {
-        scClearEntry(slot);
-        SC_ACCUM(slot) = uvec4(0u);
-        SC_REQUEST(slot) = 0u;
+        scResetSlot(slot);
     }
     {
         uint linear = voxelLinearIndex(v);

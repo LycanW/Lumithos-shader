@@ -6,6 +6,7 @@
 #define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
 #include "/lib/sampling/PathContinuation.glsl"
+#include "/lib/cache/CacheWrite.glsl"
 #include "/lib/lighting/EmitterUpdates.glsl"
 
 #define STAGE_TRACE_ORDER
@@ -22,7 +23,7 @@ void main() {
     uint lane = gl_LocalInvocationIndex;
     uint gtid = gid * 64u + lane;
     uint totalThreads = 2048u * 64u;
-    if (gtid == 0u) scCache.jobCount = 0u;
+    if (gtid == 0u) scResetJobs();
 
     if (gid < LUM_MAX_BUILD_BATCH) {
         lumBuildGridCell(gid);

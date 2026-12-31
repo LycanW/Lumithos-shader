@@ -59,4 +59,44 @@ uint scPackMeta(uint samples, uint frame) {
     return min(samples, 1023u) | ((frame & SC_FRAME_MASK) << 10u);
 }
 
+void scResetJobs() { scCache.jobCount = 0u; }
+
+void scResetSlot(uint slot) {
+    scClearEntry(slot);
+    SC_ACCUM(slot) = uvec4(0u);
+    SC_REQUEST(slot) = 0u;
+}
+
+void scQueueHit(vec3 p, vec3 ng, uint slot) {
+    uint job = atomicAdd(scCache.jobCount, 1u);
+    SC_JOB_HIT(job) = uvec4(floatBitsToUint(p), slot);
+    SC_JOB_NORMAL(job) = uvec4(floatBitsToUint(ng), 0u);
+}
+
+uint scJobCount() { return scCache.jobCount; }
+
+uint scLoadJob(uint index, out vec3 p, out vec3 ng) {
+    uvec4 hit = SC_JOB_HIT(index);
+    p = uintBitsToFloat(hit.xyz);
+    ng = uintBitsToFloat(SC_JOB_NORMAL(index).xyz);
+    return hit.w;
+}
+
+uint scSampleCount(uint meta) { return meta & 1023u; }
+
+uvec4 scPackEntry(vec3 bounce, uint meta, vec3 phi) {
+    return uvec4(packHalf2x16(bounce.rg), meta, packHalf2x16(phi.rg),
+                 packHalf2x16(vec2(phi.b, bounce.b)));
+}
+
+vec3 lumSharcUnpackPhi(uvec4 entry) {
+    vec2 rg = unpackHalf2x16(entry.z);
+    vec2 b0 = unpackHalf2x16(entry.w);
+    return vec3(rg.x, rg.y, b0.x);
+}
+
+vec3 lumSharcUnpackBounce(uvec4 entry) {
+    return vec3(unpackHalf2x16(entry.x), unpackHalf2x16(entry.w).y);
+}
+
 #endif

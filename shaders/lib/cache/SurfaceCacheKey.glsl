@@ -57,10 +57,20 @@ uint scPackKey(ivec3 cell, uint faceIdx, uint lod) {
     return kx | (ky << 9u) | (kz << 18u) | ((faceIdx + 1u) << 27u) | ((lod & 3u) << 30u);
 }
 
+uint scKeyLod(uint key) { return key >> 30u; }
+
+uint scSurfaceKey(vec3 p, vec3 ng, uint face, uint lod) {
+    return scPackKey(scWorldCell(p, ng, lod), face, lod);
+}
+
+uint scSurfaceKey(vec3 p, vec3 ng, uint lod) {
+    return scSurfaceKey(p, ng, voxelFaceIndex(ng, true), lod);
+}
+
 // Recover the centre voxel relative to this frame's grid. The packed
 // coordinates wrap in units of the chosen cache level, not in blocks.
 ivec3 scCenterVoxel(uint key) {
-    int lod = int(key >> 30u);
+    int lod = int(scKeyLod(key));
     ivec3 cell = ivec3(uvec3(key, key >> 9u, key >> 18u) & 511u);
     ivec3 cam = cameraPositionInt * 2;
     ivec3 delta = ((cell - (cam >> lod) + 256) & 511) - 256;

@@ -5,6 +5,9 @@
 #include "/lib/surface/GBuffer.glsl"
 
 #include "/lib/sampling/PathContinuation.glsl"
+#include "/lib/cache/CacheWrite.glsl"
+
+const uint  SHARC_TILE_SIZE       = 5u;
 
 // ============================================================================
 // Composite deposits radiance into a separate accumulation plane.
@@ -180,16 +183,13 @@ void lumSharcUpdate(uint index, ivec2 tileCount, uint budget) {
         // entire D1/D2 queue so later passes cannot be permanently starved.
         uint job = index - screenCount;
         if (job >= budget) return;
-        uint total = scCache.jobCount;
+        uint total = scJobCount();
         if (job >= total) return;
         if (total > budget) {
             float u = float(lumMixBits(fIdx) >> 8u) * (1.0 / 16777216.0);
             job = min(total - 1u, uint((float(job) + u) * (float(total) / float(budget))));
         }
-        uvec4 hit = SC_JOB_HIT(job);
-        x = uintBitsToFloat(hit.xyz);
-        ng = uintBitsToFloat(SC_JOB_NORMAL(job).xyz);
-        hitSlot = hit.w;
+        hitSlot = scLoadJob(job, x, ng);
         seed = hitSlot | 0x80000000u;
     }
     uint rng = lumMixBits(seed ^ 0x51a7c3d1u) ^ lumMixBits(fIdx * 0x9e3779b9u + 17u);
