@@ -3,6 +3,7 @@
 
 #include "/lib/sampling/BlueNoise.glsl"
 #include "/lib/environment/NubisDomain.glsl"
+#include "/lib/environment/CloudLighting.glsl"
 
 uniform sampler2D nubisVerticalLut;
 
@@ -23,15 +24,9 @@ float cloudBaseAltitude() {
     return nubisBaseHeight;
 }
 
-float nubisAltitude(vec3 p) {
-    float axis = nubisRadiusAtWorldZero + p.y;
-    float radius = length(vec3(p.x, axis, p.z));
-    return p.y + dot(p.xz, p.xz) / (radius + axis);
-}
-
 bool nubisSphereRoots(vec3 p, vec3 direction, float height, out vec2 roots) {
-    float b = dot(p.xz, direction.xz) + (nubisRadiusAtWorldZero + p.y) * direction.y;
-    float c = (p.y - height) * (2.0 * nubisRadiusAtWorldZero + p.y + height) + dot(p.xz, p.xz);
+    float b = dot(p.xz, direction.xz) + (atmoRadiusAtWorldZero + p.y) * direction.y;
+    float c = (p.y - height) * (2.0 * atmoRadiusAtWorldZero + p.y + height) + dot(p.xz, p.xz);
     float disc = b * b - c;
     if (disc < 0.0) return false;
     float root = sqrt(disc);
@@ -68,22 +63,18 @@ void nubisShellSpans(vec3 origin, vec3 direction, vec2 altitudes, float maxDista
 
 float nubisGroundLimit(vec3 origin, vec3 direction, float maxDistance) {
     vec2 ground;
-    if (nubisSphereRoots(origin, direction, nubisPlanetGroundY, ground) && ground.x > 0.0) {
+    if (nubisSphereRoots(origin, direction, atmoPlanetGroundY, ground) && ground.x > 0.0) {
         return min(maxDistance, ground.x);
     }
     return maxDistance;
 }
 
-vec3 nubisRadialUp(vec3 p) {
-    return normalize(vec3(p.x, nubisRadiusAtWorldZero + p.y, p.z));
-}
-
 vec3 nubisAerialTransmittance(vec3 start, vec3 direction, float distance) {
     vec3 end = start + direction * distance;
-    float r0 = atmoRadiusAtWorldHeight(nubisAltitude(start));
-    float r1 = atmoRadiusAtWorldHeight(nubisAltitude(end));
-    float mu0 = dot(direction, nubisRadialUp(start));
-    float mu1 = dot(direction, nubisRadialUp(end));
+    float r0 = atmoRadiusAtWorldHeight(cloudAltitudeAt(start));
+    float r1 = atmoRadiusAtWorldHeight(cloudAltitudeAt(end));
+    float mu0 = dot(direction, cloudUpAt(start));
+    float mu1 = dot(direction, cloudUpAt(end));
 
     // The ratio of collinear paths to the top of the atmosphere gives the segment.
     // Reverse the paths when the forward extension would pass through the planet.
@@ -95,15 +86,6 @@ vec3 nubisAerialTransmittance(vec3 start, vec3 direction, float distance) {
     vec3 fromStart = sampleAtmoTransmittance(r0, mu0);
     vec3 fromEnd = sampleAtmoTransmittance(r1, mu1);
     return saturate(fromStart / max(fromEnd, vec3(1e-5)));
-}
-
-vec3 nubisDirect(vec3 p, vec3 direction) {
-    float radius = atmoRadiusAtWorldHeight(nubisAltitude(p));
-    vec3 normal = nubisRadialUp(p);
-    float mu = dot(normal, direction);
-    vec3 power = isNight() ? ATMO_MOON_IRRADIANCE : ATMO_SUN_IRRADIANCE;
-    return power * sampleAtmoTransmittance(radius, max(mu, 0.0))
-         * smoothstep(-0.01, 0.05, mu) * atmoWeatherLight(radius - ATMO_BOTTOM_R);
 }
 
 void nubisViewSpans(vec3 origin, vec3 ray, float limit, out vec2 first, out vec2 second) {
@@ -258,7 +240,7 @@ float nubisVertical(float height, float type) {
 
 float nubisDensity(vec3 position) {
     vec2 xz = position.xz;
-    float y = nubisAltitude(position);
+    float y = cloudAltitudeAt(position);
     vec3 weather = nubisWeather(xz);
     float height = (y - nubisBaseHeight) / weather.z;
     if (weather.x <= 0.0 || height <= 0.0 || height >= 1.0) return 0.0;
@@ -282,25 +264,34 @@ float nubisDistanceFade(float distance) {
     return 1.0 - smoothstep(55000.0, nubisTraceDistance, distance);
 }
 
-int nubisLightInterval(vec3 position, vec3 lightDir, out float width) {
-    vec2 roots;
-    width = 0.0;
-    if (!nubisSphereRoots(position, lightDir, nubisAltitudes.y, roots)) return 0;
-    float end = min(roots.y, nubisTraceDistance);
-    int steps = max(1, int(ceil(end / min(nubisDetailScale, 0.5 * nubisBodyFineScale))));
-    width = end / float(steps);
-    return steps;
-}
-
-// The scalar path visits all taps. Cooperating lanes visit disjoint subsets of the same taps.
-float nubisLightDepth(vec3 position, vec3 lightDir, int firstTap, int stride) {
-    float width;
-    int steps = nubisLightInterval(position, lightDir, width);
-    float sum = 0.0;
-    for (int i = firstTap; i < steps; i += stride) {
-        sum += nubisDensity(position + lightDir * ((float(i) + 0.5) * width));
+// A finite light subtends a wider footprint along a long grazing path.
+// Start at the density field's native spacing, grow by the projected disc
+// radius and clip the end bins. Moving the shell exit never moves earlier taps.
+float nubisLightDepth(vec3 position, vec3 lightDir, float cosineRadius, int tap, int stride) {
+    vec2 first, second;
+    nubisShellSpans(position, lightDir, nubisAltitudes, nubisTraceDistance, first, second);
+    float spacing = min(nubisDetailScale, 0.5 * nubisBodyFineScale);
+    float growth = sqrt(1.0 - cosineRadius * cosineRadius) / cosineRadius;
+    float base = spacing / growth;
+    float rate = log2(1.0 + growth);
+    float depth = 0.0;
+    int spans = second.y > second.x ? 2 : 1;
+    for (int part = 0; part < spans; ++part) {
+        vec2 span = part == 0 ? first : second;
+        vec2 bins = log2(1.0 + span / base) / rate;
+        int stop = int(ceil(bins.y));
+        for (int i = int(floor(bins.x)) + tap; i < stop; i += stride) {
+            float scale = exp2(rate * float(i));
+            float start = base * (scale - 1.0);
+            float a = max(start, span.x);
+            float b = min(start + spacing * scale, span.y);
+            vec3 point = position + lightDir * (0.5 * (a + b));
+            depth += nubisDensity(point) * max(0.0, b - a) * nubisExtinction;
+            // The largest remaining scattering lobe is below 5e-5.
+            if (depth > 32.0) return depth;
+        }
     }
-    return sum * (width * nubisExtinction);
+    return depth;
 }
 
 float nubisPhase(float cosine, float g) {
@@ -347,21 +338,46 @@ vec3 nubisScatteringLobes(float depth) {
     return vec3(exp(-depth), 0.09 * exp(-0.24 * depth), mix(0.38, 1.05, exp(-0.32 * depth)));
 }
 
-vec2 nubisScattering(float phase, float depth) {
-    vec3 lobes = nubisScatteringLobes(depth);
-    return vec2(phase * lobes.x + lobes.y, lobes.z);
+// Keep the incident directions paired with their own phase and optical depth.
+// At dawn and dusk both lights can reach the same cloud sample.
+vec2 nubisShadowPair(vec3 p, CloudSky sky, int tap, int stride) {
+    vec2 depth = vec2(0.0);
+    if (sky.sun.fraction > 0.0)
+        depth.x = nubisLightDepth(p, sky.sun.direction, sunCosRadius, tap, stride);
+    if (sky.moon.fraction > 0.0)
+        depth.y = nubisLightDepth(p, sky.moon.direction, moonCosRadius, tap, stride);
+    return depth;
 }
 
-vec4 nubisRadiance(vec3 origin, vec3 ray, float meanDistance, float transmittance, vec2 scatter, vec3 airlight) {
-    vec3 solar = nubisDirect(origin + ray * meanDistance, getShadowLightDir());
-    vec3 ambient = lumiFrame.cloudAmbient.rgb;
-    vec3 aerialT = nubisAerialTransmittance(origin, ray, meanDistance);
+vec3 nubisTransport(vec3 ray, CloudSky sky, vec2 depth) {
+    vec3 sun = nubisScatteringLobes(depth.x);
+    vec3 moon = nubisScatteringLobes(depth.y);
+    float sunlight = sky.sun.fraction > 0.0 ? nubisViewPhase(ray, sky.sun.direction) * sun.x + sun.y : 0.0;
+    float moonlight = sky.moon.fraction > 0.0 ? nubisViewPhase(ray, sky.moon.direction) * moon.x + moon.y : 0.0;
+    // Ambient occlusion interpolates the two directional estimates over
+    // their shared visible arc. Direct visibility is evaluated independently.
+    return vec3(sunlight, moonlight, mix(moon.z, sun.z, sky.sunWeight));
+}
+
+vec4 nubisRadiance(vec3 origin, vec3 ray, vec2 distances, float transmittance, vec3 scatter, vec3 airlight) {
+    float mean = 0.5 * (distances.x + distances.y);
+    vec3 sunDir = getSunDir();
+    CloudLight light;
+    // Resolve both opacity halves across the planet's shadow. Away from
+    // the limb a single centroid suffices for the slowly changing flux.
+    float limb = -atmoHorizonCos(atmoRadiusAtWorldHeight(nubisAltitudes.y))
+               + nubisTraceDistance / atmoRadiusAtWorldZero + sqrt(1.0 - sunCosRadius * sunCosRadius);
+    if (abs(sunDir.y) <= limb) {
+        CloudLight front = cloudLightAt(origin + ray * distances.x, sunDir);
+        CloudLight back  = cloudLightAt(origin + ray * distances.y, sunDir);
+        light = CloudLight(0.5 * (front.sun + back.sun), 0.5 * (front.moon + back.moon));
+    } else {
+        light = cloudLightAt(origin + ray * mean, sunDir);
+    }
+    vec3 direct = light.sun * scatter.x + light.moon * scatter.y;
+    vec3 aerialT = nubisAerialTransmittance(origin, ray, mean);
     return vec4(mix(airlight * (1.0 - transmittance),
-                    solar * scatter.x + ambient * scatter.y, aerialT), transmittance);
-}
-
-vec4 nubisRadiance(vec3 origin, vec3 ray, float meanDistance, float transmittance, vec2 scatter) {
-    return nubisRadiance(origin, ray, meanDistance, transmittance, scatter, diffuseAtmosphere(ray));
+                    direct + lumiFrame.cloudAmbient.rgb * scatter.z, aerialT), transmittance);
 }
 
 vec4 nubisMarch(vec3 origin, vec3 ray, vec2 span, int stepCap, float jitter) {
@@ -370,9 +386,8 @@ vec4 nubisMarch(vec3 origin, vec3 ray, vec2 span, int stepCap, float jitter) {
     float transmittance = 1.0;
     float meanDistance = 0.0;
     float litOpacity = 0.0;
-    vec2 scatter = vec2(0.0);
-    vec3 lightDir = getShadowLightDir();
-    float phase = nubisViewPhase(ray, lightDir);
+    vec3 scatter = vec3(0.0);
+    vec3 sunDir = getSunDir();
     for (int i = 0; i < grid.steps; ++i) {
         vec2 sampleData = nubisViewSample(origin, ray, span, grid, i, jitter);
         float t = sampleData.x, segmentT = sampleData.y;
@@ -381,8 +396,13 @@ vec4 nubisMarch(vec3 origin, vec3 ray, vec2 span, int stepCap, float jitter) {
         // after local in-scattering becomes negligible.
         if (transmittance > nubisScatterMinT) {
             float weight = transmittance * (1.0 - segmentT);
-            float lightDepth = nubisLightDepth(origin + ray * t, lightDir, 0, 1);
-            scatter += nubisScattering(phase, lightDepth) * weight;
+            vec3 p = origin + ray * t;
+            CloudSky sky = cloudSkyAt(p, sunDir);
+            vec2 depth = nubisShadowPair(p, sky, 0, 1);
+            vec3 transfer = nubisTransport(ray, sky, depth);
+            CloudLight incident = cloudIrradiance(sky, cloudUpAt(p));
+            scatter += weight * (incident.sun * transfer.x + incident.moon * transfer.y
+                               + lumiFrame.cloudAmbient.rgb * transfer.z);
             meanDistance += t * weight;
             litOpacity += weight;
         }
@@ -392,7 +412,8 @@ vec4 nubisMarch(vec3 origin, vec3 ray, vec2 span, int stepCap, float jitter) {
     float opacity = 1.0 - transmittance;
     if (opacity <= 1e-5) return nubisClear;
 
-    return nubisRadiance(origin, ray, meanDistance / litOpacity, transmittance, scatter);
+    vec3 aerialT = nubisAerialTransmittance(origin, ray, meanDistance / litOpacity);
+    return vec4(mix(diffuseAtmosphere(ray) * opacity, scatter, aerialT), transmittance);
 }
 
 vec4 nubisTraceSpans(vec3 origin, vec3 ray, vec2 first, vec2 second, int steps, float jitter) {
@@ -442,7 +463,7 @@ float evalCloudShadow(vec3 worldPos, vec3 lightDir) {
     #ifdef CLOUD_SHADOWS
     if (lightDir.y <= 0.045) return 1.0;
     vec3 p = worldPos + nubisCamera();
-    if (nubisAltitude(p) >= nubisBaseHeight) return nubisShadowTransmittance(p, lightDir);
+    if (cloudAltitudeAt(p) >= nubisBaseHeight) return nubisShadowTransmittance(p, lightDir);
     vec2 groundXZ = p.xz - lightDir.xz * (p.y / lightDir.y);
     vec2 uv = groundXZ / nubisShadowExtent + 0.5;
     vec2 edgeDistance = abs(uv - 0.5);

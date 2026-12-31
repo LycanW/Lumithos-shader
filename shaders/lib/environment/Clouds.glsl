@@ -4,6 +4,7 @@
 #include "/lib/environment/Atmosphere.glsl"
 
 #ifdef VOLUMETRIC_CLOUDS
+#include "/lib/environment/CloudLighting.glsl"
 
 float cloudWorldSeconds() {
     // Iris splits the world clock into its day index and tick within that day.
@@ -209,35 +210,28 @@ vec4 traceClouds(vec3 rayDir, float maxDist, int maxStepCap) {
 
     // ---- Soft Participating-Medium Volumetric Shading (Zero Plastic Box Creases) ----
     vec3 sunDir  = getSunDir();
-    vec3 moonDir = -sunDir;
-    float cloudR = min(atmoCameraRadius() + 0.45, ATMO_TOP_R - 1.0);
-
-    float sunVis  = smoothstep(-0.07, 0.05, sunDir.y);
-    float moonVis = smoothstep(-0.04, 0.08, moonDir.y);
-    float rainAtten = mix(1.0, 0.22, rainStrength);
-
-    vec3 sunTrans  = sampleAtmoTransmittance(cloudR, max(sunDir.y, -0.025));
-    vec3 moonTrans = sampleAtmoTransmittance(cloudR, max(moonDir.y, 0.0));
-    vec3 directSun  = ATMO_SUN_IRRADIANCE  * sunTrans  * (INV_PI * 1.18 * sunVis  * rainAtten);
-    vec3 directMoon = ATMO_MOON_IRRADIANCE * moonTrans * (INV_PI * 1.08 * moonVis * rainAtten);
+    vec3 point = hitRel + vec3(0.0, cameraPosition.y, 0.0);
+    CloudSky sky = cloudSkyAt(point, sunDir);
+    CloudLight incident = cloudIrradiance(sky, cloudUpAt(point));
+    vec3 directSun  = incident.sun  * (INV_PI * 1.18);
+    vec3 directMoon = incident.moon * (INV_PI * 1.08);
 
     // Continuous smooth vertical illumination profile inside the pillowy slab (no hard wall crease).
     float h01 = saturate((hitPos.y - lowerAlt) / max(halfH * 2.0, 1.0));
     float heightCurve = smoothstep(0.0, 1.0, h01);
 
     // Optical depth along active light direction gives soft glowing sunlit rims & rich shaded bellies.
-    float sunOD  = (sunVis  > 1e-3) ? evalLightOpticalDepth(hitPos, sunDir,  cloudAlt, halfH, wind) : 0.0;
-    float moonOD = (moonVis > 1e-3) ? evalLightOpticalDepth(hitPos, moonDir, cloudAlt, halfH, wind) : 0.0;
+    float sunOD  = (maxOf(directSun) > 0.0) ? evalLightOpticalDepth(hitPos, sky.sun.direction,  cloudAlt, halfH, wind) : 0.0;
+    float moonOD = (maxOf(directMoon) > 0.0) ? evalLightOpticalDepth(hitPos, sky.moon.direction, cloudAlt, halfH, wind) : 0.0;
 
     float sunBeer, moonBeer;
     float rimScatter = cloudRimScatter(sunOD, heightCurve, sunBeer);
     float moonScatter = cloudRimScatter(moonOD, heightCurve, moonBeer);
 
     // Normalized Cornette-Shanks forward Mie halo (dreamy golden/silver rim toward the sun).
-    float cosTheta   = dot(rayDir, sunDir);
     float sunsetMask = 1.0 - smoothstep(0.04, 0.35, max(sunDir.y, 0.0));
-    float sunPhase   = mix(1.0, cloudMiePhaseNorm(cosTheta,  0.60), (0.16 + 0.26 * sunsetMask) * sunBeer);
-    float moonPhase  = mix(1.0, cloudMiePhaseNorm(-cosTheta, 0.60), 0.14 * moonBeer);
+    float sunPhase   = mix(1.0, cloudMiePhaseNorm(dot(rayDir, sky.sun.direction),  0.60), (0.16 + 0.26 * sunsetMask) * sunBeer);
+    float moonPhase  = mix(1.0, cloudMiePhaseNorm(dot(rayDir, sky.moon.direction), 0.60), 0.14 * moonBeer);
 
     vec3 directLit = directSun  * (rimScatter  * sunPhase  * (0.28 + 0.82 * heightCurve))
                    + directMoon * (moonScatter * moonPhase * (0.28 + 0.82 * heightCurve));

@@ -15,6 +15,9 @@
 //   Atmospheric-Extincted Stars + Milky Way, Weather Coupling
 // ============================================================================
 
+// Shared apparent sizes for the visible discs and their cloud illumination.
+const float sunCosRadius = 0.99980;
+const float moonCosRadius = 0.99982;
 const float ATMO_BOTTOM_R = 6360.0; // Earth radius (km)
 const float ATMO_TOP_R    = 6460.0; // Top of atmosphere (km, 100 km thick)
 const float ATMO_H_RAYLEIGH = 8.0;  // Rayleigh scale height (km)
@@ -40,17 +43,18 @@ const float ATMO_SEA_LEVEL_Y = 62.0;
 const float ATMO_SEA_LEVEL_KM = 0.25;
 const float ATMO_KM_PER_BLOCK = 0.001;
 
+const float atmoPlanetGroundY = ATMO_SEA_LEVEL_Y - ATMO_SEA_LEVEL_KM / ATMO_KM_PER_BLOCK;
+const float atmoRadiusAtWorldZero = ATMO_BOTTOM_R / ATMO_KM_PER_BLOCK - atmoPlanetGroundY;
+
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #include "/lib/environment/NubisLowPreset.glsl"
-const float nubisPlanetGroundY = ATMO_SEA_LEVEL_Y - ATMO_SEA_LEVEL_KM / ATMO_KM_PER_BLOCK;
-const float nubisRadiusAtWorldZero = ATMO_BOTTOM_R / ATMO_KM_PER_BLOCK - nubisPlanetGroundY;
 const float nubisTraceDistance = 80000.0;
 
 bool nubisFullDome(float cameraY) {
     // At the range limit, even a horizontal ray gains altitude above the curved surface.
     // If it can reach the cloud base, downward rays can also see part of the layer.
     float baseDifference = nubisBaseHeight - cameraY;
-    return baseDifference * (2.0 * nubisRadiusAtWorldZero + nubisBaseHeight + cameraY)
+    return baseDifference * (2.0 * atmoRadiusAtWorldZero + nubisBaseHeight + cameraY)
         <= nubisTraceDistance * nubisTraceDistance;
 }
 #endif
@@ -121,7 +125,8 @@ float atmoRaySphereDist3D(vec3 pos, vec3 dir, float sphereR) {
 }
 
 bool atmoHitsGround(float r, float mu) {
-    return (mu < 0.0) && (atmoSphereDiscriminant(r, mu, ATMO_BOTTOM_R) >= 0.0);
+    // Factor the difference of squared radii near the tangent.
+    return mu < 0.0 && (r * mu) * (r * mu) >= (r - ATMO_BOTTOM_R) * (r + ATMO_BOTTOM_R);
 }
 
 // Evaluate local scattering & extinction coefficients (km^-1) at altitude altKm above ATMO_BOTTOM_R.
@@ -499,7 +504,6 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc, out vec3 airlight) {
             vec3 viewTrans = sampleAtmoTransmittance(camR, mix(max(d.y, 0.0), d.y, altitudeBlend));
 
             // 1) Physical Sun Disc with realistic limb darkening + exact atmospheric reddening.
-            const float sunCosRadius = 0.99980; // ~1.15 deg angular radius (matches natural sunrise timing)
             float sunCos = dot(d, sunDir);
             if (sunCos > sunCosRadius - 0.00025) {
                 float discEdge = smoothstep(sunCosRadius - 0.00012, sunCosRadius + 0.00006, sunCos);
@@ -510,7 +514,6 @@ vec3 evalSkyAtmosphere(vec3 dir, bool includeDisc, out vec3 airlight) {
 
             // 2) Textured Lunar Disc with gentle procedural maria shading.
             vec3 moonDir = -sunDir;
-            const float moonCosRadius = 0.99982;
             float moonCos = dot(d, moonDir);
             if (moonCos > moonCosRadius - 0.00025) {
                 float discEdge = smoothstep(moonCosRadius - 0.00012, moonCosRadius + 0.00006, moonCos);

@@ -20,7 +20,7 @@ layout(std430, binding = 6) readonly buffer ScreenCloudTiles {
     uint fullCount;
     uint partialCount;
     // Five 3072-word arrays: demand, last completed work, cursor, full queue,
-    // partial queue. Then 1536*512 sites of FP16 transport RGB + T, FP32 mean depth, frame+1.
+    // partial queue. Then 1536*512 sites of FP16 sun/moon/ambient/T, two FP16 distances in 2 m units, frame+1.
     // The first site is 16-byte aligned. 16 + 4*(5*3072 + 4*1536*512) = 12,644,368 B.
     uint words[5u * cloudPageCount];
     uvec4 sites[];
@@ -68,9 +68,9 @@ uvec4 cloudAtlasPages(ivec2 lo, ivec2 hi) {
 #include "/lib/environment/Clouds.glsl"
 
 // Return missing weight separately; fully resident footprints never sample the dome.
-float cloudAtlasTap(ivec2 p, bool ready, uint cut, uint now, out vec4 data, out vec2 depthMoment) {
+float cloudAtlasTap(ivec2 p, bool ready, uint cut, uint now, out vec4 data, out vec3 depthMoment) {
     data = vec4(0.0);
-    depthMoment = vec2(0.0);
+    depthMoment = vec3(0.0);
     if (!ready) return 1.0; // Unfilled pages have uninitialized site storage.
     uvec4 site = cloudTiles.sites[cloudSiteSlot(p)];
     uint stamp = site.w;
@@ -84,7 +84,7 @@ float cloudAtlasTap(ivec2 p, bool ready, uint cut, uint now, out vec4 data, out 
         // A faint layer can round T to 1 in FP16 but still carry scattering.
         // Use its ambient weight for depth only, never to change its alpha.
         float w = available * (opacity > 0.0 ? opacity : transport.z);
-        depthMoment = w * vec2(1.0, uintBitsToFloat(site.z));
+        depthMoment = w * vec3(1.0, 2.0 * unpackHalf2x16(site.z));
     }
     return missing;
 }
@@ -100,22 +100,20 @@ vec4 cloudAtlasResolve(vec2 uv, vec3 ray, vec3 airlight) {
     bool rc = pages.z == pages.x ? ra : cloudPageReady(pages.z, cut, now);
     bool rd = pages.w == pages.z ? rc : (pages.w == pages.y ? rb : cloudPageReady(pages.w, cut, now));
     vec4 a, b, c, d;
-    vec2 za, zb, zc, zd;
+    vec3 za, zb, zc, zd;
     float ma = cloudAtlasTap(lo, ra, cut, now, a, za);
     float mb = cloudAtlasTap(ivec2(hi.x, lo.y), rb, cut, now, b, zb);
     float mc = cloudAtlasTap(ivec2(lo.x, hi.y), rc, cut, now, c, zc);
     float md = cloudAtlasTap(hi, rd, cut, now, d, zd);
     vec4 cloud = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
     float missing = mix(mix(ma, mb, f.x), mix(mc, md, f.x), f.y);
-    vec2 depth = mix(mix(za, zb, f.x), mix(zc, zd, f.x), f.y);
+    vec3 depth = mix(mix(za, zb, f.x), mix(zc, zd, f.x), f.y);
     if (depth.x > 0.0) {
-        float phase = nubisViewPhase(ray, getShadowLightDir());
-        vec2 scatter = vec2(phase * cloud.r + cloud.g, cloud.b);
         // nubisRadiance is linear in scatter and opacity. They are already
         // weighted by availability, so count missing taps as clear for shading
         // only. Keep cloud.a intact and add the dome in radiance/T space below.
-        cloud.rgb = nubisRadiance(nubisCamera(), ray, depth.y / depth.x,
-                                  min(cloud.a + missing, 1.0), scatter, airlight).rgb;
+        cloud.rgb = nubisRadiance(nubisCamera(), ray, depth.yz / depth.x,
+                                  min(cloud.a + missing, 1.0), cloud.rgb, airlight).rgb;
     } else {
         cloud.rgb = vec3(0.0);
     }

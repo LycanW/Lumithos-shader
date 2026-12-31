@@ -72,11 +72,11 @@ void main() {
         bool tracking = consecutive && prev.clockTransition != 0;
         bool relit = tracking && any(notEqual(angles, prev.skyAngles));
         bool trackNext = !consecutive || clockJump || (tracking && elapsed == 0);
-        bool lightSwitch = isNight() != (prev.skyAngles.x > 0.5) ||
-            cos(TWO_PI * (shadowAngle - prev.skyAngles.y)) < 0.0;
+        // Angular sites carry solar and lunar transport independently. A change
+        // of shadow-map owner does not invalidate the cloud volume.
         float previousHeight = float(prev.cameraDay.y) + prev.fractionTime.y;
         vec3 move = vec3(cameraPositionInt - previousCameraPositionInt) + cameraPositionFract - previousCameraPositionFract;
-        nubisDomeRefresh = int(!consecutive || clockJump || relit || lightSwitch ||
+        nubisDomeRefresh = int(!consecutive || clockJump || relit ||
             any(notEqual(prev.viewport.xy, renderRes())) || nubisFullDome(previousHeight) != nubisFullDome(cameraPosition.y) ||
             dot(move, move) > 4096.0);
         nubisFrames[slot] = NubisViewFrame(angles, int(trackNext),

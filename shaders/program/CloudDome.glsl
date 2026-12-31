@@ -24,8 +24,8 @@ void main() {
     vec3 ray = cloudDomeUVToDir(uv);
     const int steps = 28;
     #if CLOUD_MODE == 1
-    float distance;
-    vec4 cloud = nubisGroupTrace(ray, steps, 0.5, distance);
+    vec2 distances;
+    vec4 cloud = nubisGroupTrace(ray, steps, 0.5, distances);
     if (gl_LocalInvocationIndex == 0u) imageStore(colorimg10, px, cloud);
     #else
     imageStore(colorimg10, px, traceClouds(ray, 1e6, steps));

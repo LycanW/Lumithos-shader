@@ -39,7 +39,7 @@ uint classifyScreenCloud(ivec2 px, vec3 ray) {
 
     float distance = length(view);
     vec3 origin = nubisCamera();
-    if (max(nubisAltitude(origin), nubisAltitude(origin + ray * distance)) <= nubisBaseHeight) {
+    if (max(cloudAltitudeAt(origin), cloudAltitudeAt(origin + ray * distance)) <= nubisBaseHeight) {
         return cloudNoSample;
     }
 

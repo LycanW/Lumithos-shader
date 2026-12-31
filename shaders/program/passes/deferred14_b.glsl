@@ -47,11 +47,11 @@ void main() {
         ivec2 p = cloudPageSide * ivec2(tile) + local;
         vec2 uv = (vec2(p) + vec2(0.5, 0.0)) / vec2(cloudChartSize.x, cloudChartSize.y - 1);
         vec3 ray = cloudDomeUVToDir(uv);
-        float distance;
-        vec4 cloud = nubisGroupTrace(ray, nubisViewSteps, stbn2D(p, 0, 3u).x, distance);
+        vec2 distances;
+        vec4 cloud = nubisGroupTrace(ray, nubisViewSteps, stbn2D(p, 0, 3u).x, distances);
         if (gl_LocalInvocationIndex == 0u) {
             cloudTiles.sites[cloudSiteSlot(p)] = uvec4(packHalf2x16(cloud.rg), packHalf2x16(cloud.ba),
-                                                       floatBitsToUint(distance), now);
+                                                       packHalf2x16(distances * 0.5), now);
             // Publication is consumed after the dispatch barrier.
             if (site + 1u == (refresh ? cloudPartialSites : cloudSitesPerPage)) {
                 cloudTiles.words[cloudCursorSlot(page)] = refresh ? (phase + 1u) % uint(cloudUpdatePeriod) : 0u;
