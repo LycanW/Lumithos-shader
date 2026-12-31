@@ -25,8 +25,6 @@ const uint ENTITY_OCCUPIED_BASE = TOTAL_VOXELS;
 const uint ENTITY_BRICK_BASE = ENTITY_OCCUPIED_BASE + MAX_ENTITY_PRIMITIVES;
 const uint ENTITY_TEXEL_BASE = ENTITY_BRICK_BASE + ENTITY_BRICK_WORDS;
 
-#include "/lib/scene/EntityPatch.glsl"
-
 // Each region is an lvalue so capture can use SSBO atomics at the same address as tracing.
 #define ENTITY_HEAD(i)          entityPool.words[(i)]
 #define ENTITY_OCCUPIED_SLOT(i) entityPool.words[ENTITY_OCCUPIED_BASE + (i)]

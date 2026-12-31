@@ -33,6 +33,9 @@ uint voxelLinearIndex(ivec3 v) {
 #include "/lib/scene/VoxelPrimitivePool.glsl"
 
 #include "/lib/scene/EntityStorage.glsl"
+#ifdef ENTITY_REFLECTIONS_ENABLED
+    #include "/lib/scene/EntityPatch.glsl"
+#endif
 
 // Entities occupy the tail of the shared buffer when their reflections are enabled.
 uint terrainPrimitiveCapacity() {

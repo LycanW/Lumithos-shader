@@ -67,6 +67,8 @@ int compareEntityPatches(uint a, uint b) {
     return 0;
 }
 #elif defined(STAGE_ENTITY_PUBLISH)
+#include "/lib/scene/HeldLightMoments.glsl"
+
 void publishEntityPatch(uint src) {
     uint first = PATCH_CAPTURE_WORD(src);
     uint offset = PATCH_PUBLISHED_WORD(src);
@@ -76,7 +78,7 @@ void publishEntityPatch(uint src) {
     uint hand = PATCH_HAND_WORD(src);
     if (hand != 0u) {
         for (uint i = 0u; i < 4u; ++i)
-            atomicAdd(entityPool.heldLightMoments[hand - 1u][i], int(PATCH_MOMENT_WORD(src, i)));
+            accumulateHeldLightMoment(hand - 1u, i, int(PATCH_MOMENT_WORD(src, i)));
     }
 }
 #else

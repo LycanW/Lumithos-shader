@@ -1,6 +1,7 @@
 #ifndef LIB_SCENE_RESET_GLSL
 #define LIB_SCENE_RESET_GLSL
 
+#include "/lib/scene/HeldLightMoments.glsl"
 
 void resetSurface(uint slot) {
     for (int f = 0; f < 6; ++f) surfacePool.surfaces[slot].face[f] = 0u;
@@ -23,8 +24,7 @@ void resetPrimitiveCounters() {
     primPool.admitted = uvec4(0u);
     #ifdef ENTITY_REFLECTIONS_ENABLED
         entityPool.texelCount = 0u;
-        entityPool.heldLightMoments[0] = ivec4(0);
-        entityPool.heldLightMoments[1] = ivec4(0);
+        resetHeldLightMoments();
     #endif
 }
 
