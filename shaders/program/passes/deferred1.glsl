@@ -51,7 +51,7 @@ void main() {
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(px, res))) return;
 
-    vec4 light = imageLoad(lightGuideImg, px);
+    PrimaryLight light = unpackPrimaryLight(imageLoad(lightGuideImg, px));
     #if DIFFUSE_MODE == 2 && DEBUG_VIEW != 1
         // Only this invocation consumes the old direct sample. Once read,
         // replace it with the surface guide for the spatial filter.
@@ -94,8 +94,8 @@ void main() {
     #endif
     uint rng = primarySeed(px, fIdx);
 
-    vec3 directNee = light.rgb;
-    float pNeePrim = light.a;
+    vec3 directNee = light.radiance;
+    float pNeePrim = light.probability;
     PrimarySample proposal = unpackPrimarySample(imageLoad(scratchImg, px));
     uint pgFace = voxelFaceIndex(geoNormal, true), pgRoot = 0u;
     float pGuidePrim = 0.0;

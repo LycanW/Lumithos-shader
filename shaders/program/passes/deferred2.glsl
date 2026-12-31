@@ -7,7 +7,6 @@
 #define LUMI_TRACE_ENTITIES
 #define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
-#include "/lib/history/GuideLayout.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
@@ -70,7 +69,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     float hitDist;
     uint entityPose;
 
-    // ---- Luminolith Plan A glossy NEE + reverse MIS context (primary) ----
+    // Reuse the primary connection for glossy NEE and reverse MIS when available.
     vec3 lumF0 = evalLabPBRF0(f0Raw, isLabPBRMetal(f0Raw)
         ? srgbToLinear(unpackUnorm4x8(texelFetch(colortex1, px, 0).r).rgb) : vec3(0.0));
     float lumNdotV = max(dot(shadeNormal, viewDir), 1e-4);
@@ -85,9 +84,9 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
             PrimarySample proposal = unpackPrimarySample(imageLoad(scratchImg, px));
             slot = proposal.slot;
             count = proposal.count;
-            vec4 light = imageLoad(prevGuideImg, px + prevGuideOffset(frameCounter));
-            lumGlossyNee = light.rgb;
-            lumPNee = light.a;
+            PrimaryLight light = unpackPrimaryLight(imageLoad(prevGuideImg, primaryGlossPixel(px, frameCounter)));
+            lumGlossyNee = light.radiance;
+            lumPNee = light.probability;
         #else
             float irr, sun;
             if (lumLookupCell(worldPos, geoNormal, true, slot, count, irr, sun) && count > 0u) {

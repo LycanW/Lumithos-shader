@@ -6,7 +6,6 @@
 // overwritten: only this frame's guide tiles are borrowed until reconstruction.
 #define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
-#include "/lib/history/GuideLayout.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
@@ -45,7 +44,7 @@ void main() {
     float pNeePrim = 0.0;
     vec3 directNee = vec3(0.0);
     #ifdef LUM_SHARED_CONNECTION
-        vec4 glossy = vec4(0.0);
+        PrimaryLight glossy = PrimaryLight(vec3(0.0), 0.0);
     #endif
     if (lgReady && gCount > 0u) {
         pNeePrim = lumPrimaryProbability(worldPos, shadeNormal, viewDir, cellIrr);
@@ -57,7 +56,7 @@ void main() {
             vec3 ns = fixGrazingShadeNormal(shadeNormal, geoNormal, viewDir);
             if (!usesMirrorDirection(rough) && hasSpecularTrace(rough, f0, hand)) {
                 pGloss = ns == shadeNormal ? pNeePrim : lumPrimaryProbability(worldPos, ns, viewDir, cellIrr);
-                glossy.a = pGloss;
+                glossy.probability = pGloss;
             }
         #endif
         // Both lobes test the same uniform draw against their own
@@ -76,7 +75,7 @@ void main() {
                         vec3 F0 = evalLabPBRF0(f0, isLabPBRMetal(f0)
                             ? srgbToLinear(unpackUnorm4x8(texelFetch(colortex1, px, 0).r).rgb) : vec3(0.0));
                         vec3 env = evalEnvBRDF(F0, max(dot(ns, viewDir), 1e-4), rough);
-                        glossy.rgb = lumGlossyConnection(c, pGloss, ns, viewDir, F0, max(rough * rough, 0.004), env);
+                        glossy.radiance = lumGlossyConnection(c, pGloss, ns, viewDir, F0, max(rough * rough, 0.004), env);
                     }
                 #endif
             }
@@ -85,8 +84,9 @@ void main() {
         }
     }
     #ifdef LUM_SHARED_CONNECTION
-        imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), glossy);
+        imageStore(prevGuideImg, primaryGlossPixel(px, frameCounter),
+                   packPrimaryLight(glossy.radiance, glossy.probability));
     #endif
-    imageStore(lightGuideImg, px, vec4(directNee, pNeePrim));
+    imageStore(lightGuideImg, px, packPrimaryLight(directNee, pNeePrim));
     imageStore(scratchImg, px, packPrimarySample(slotIdx, gCount, pgSlot, rng - initialRng));
 }

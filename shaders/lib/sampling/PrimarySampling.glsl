@@ -1,6 +1,7 @@
 #ifndef LIB_PRIMARY_SAMPLING_GLSL
 #define LIB_PRIMARY_SAMPLING_GLSL
 
+#include "/lib/history/GuideLayout.glsl"
 #include "/lib/sampling/DiffuseSampling.glsl"
 #include "/lib/sampling/SamplingStorage.glsl"
 #include "/lib/sampling/SamplingMath.glsl"
@@ -16,6 +17,28 @@ uint primaryGuideColumn(uint row, uint phase) {
 bool trainsPrimaryGuide(ivec2 px, uint frame) {
     return (uint(px.x) & 3u) == primaryGuideColumn(uint(px.y), 0u - frame);
 }
+
+// The producer publishes the same proposal identity for both lobes.
+// Each lobe has its own incident signal and probability in a full-precision tile.
+struct PrimaryLight {
+    vec3 radiance;
+    float probability;
+};
+
+vec4 packPrimaryLight(vec3 radiance, float probability) {
+    return vec4(radiance, probability);
+}
+
+PrimaryLight unpackPrimaryLight(vec4 value) {
+    return PrimaryLight(value.rgb, value.a);
+}
+
+#ifdef LUM_SHARED_CONNECTION
+// The glossy lobe borrows only this frame's guide until reconstruction.
+ivec2 primaryGlossPixel(ivec2 px, int frame) {
+    return px + prevGuideOffset(frame);
+}
+#endif
 
 // Scratch is RGBA16F. Store exact integers <= 2047. The grid has 14-bit
 // slot IDs and at most 64 lights. The guide sentinel is the first unused ID.
