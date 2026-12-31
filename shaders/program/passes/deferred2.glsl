@@ -10,14 +10,14 @@
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
-#include "/lib/SpecularTrace.glsl"
+#include "/lib/sampling/SpecularTrace.glsl"
 #undef LUMI_SPECULAR_NEE
-#include "/lib/SpecularSampling.glsl"
+#include "/lib/sampling/SpecularSampling.glsl"
 #include "/fx/lib/MirrorSky.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#include "/lib/PrimarySampling.glsl"
-#include "/lib/TraceOrder.glsl"
+#include "/lib/sampling/PrimarySampling.glsl"
+#include "/lib/trace/TraceOrder.glsl"
 
 layout(rgba16f) uniform writeonly image2D colorimg4;
 #ifdef LUM_SHARED_CONNECTION

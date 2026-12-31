@@ -4,7 +4,7 @@
 // empty air/underground workgroups exit in 1 cached texture read without touching voxelGridImg!
 #define STAGE_VOXEL_GRID_WRITE
 #include "/program/IrisBindings.glsl"
-#include "/lib/LumistralSamplingStorage.glsl"
+#include "/lib/sampling/SamplingStorage.glsl"
 #include "/lib/scene/SceneReset.glsl"
 #include "/lib/lighting/EmitterOrder.glsl"
 #include "/lib/frame/RenderScale.glsl"

@@ -1,9 +1,9 @@
 #ifndef LIB_HIT_LIGHTING_GLSL
 #define LIB_HIT_LIGHTING_GLSL
 
-#include "/lib/EmitterContribution.glsl"
+#include "/lib/lighting/EmitterContribution.glsl"
 #include "/fx/lib/SkyShadow.glsl"
-#include "/fx/lib/SurfaceLighting.glsl"
+#include "/lib/lighting/SurfaceLighting.glsl"
 
 // Cache rays share one atmospheric lookup across the update loop. Other paths
 // keep the lookup inside the front-facing branch. The choice is static.

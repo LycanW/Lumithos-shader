@@ -7,7 +7,7 @@
 #include "/lib/SurfaceGuide.glsl"
 #include "/lib/lighting/EmitterUpdates.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
-    #include "/lib/GlossLobe.glsl"
+    #include "/lib/sampling/GlossLobe.glsl"
 #endif
 #if DIFFUSE_HISTORY_MODE == 2
 uniform float diffuseHistoryFrameTime;

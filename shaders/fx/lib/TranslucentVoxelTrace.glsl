@@ -3,7 +3,7 @@
 
 #define LUMI_VGR_RECORD_TRACE
 #define VOXEL_TRACE_FUNCTION traceTranslucentVoxelRecord
-#include "/fx/lib/VoxelRayTraversal.glsl"
+#include "/lib/trace/VoxelRayTraversal.glsl"
 #undef VOXEL_TRACE_FUNCTION
 #undef LUMI_VGR_RECORD_TRACE
 

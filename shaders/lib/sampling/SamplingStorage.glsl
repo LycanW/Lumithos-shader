@@ -1,7 +1,7 @@
 #ifndef LIB_LUMISTRAL_SAMPLING_STORAGE_GLSL
 #define LIB_LUMISTRAL_SAMPLING_STORAGE_GLSL
 
-#include "/lib/LumistralCommon.glsl"
+#include "/lib/sampling/SamplingMath.glsl"
 
 // Persistent storage for the port of Luminolith's live sampling system:
 // Plan A dynamic LOD light grid (alias tables + reverse hash) and

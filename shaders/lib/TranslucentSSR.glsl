@@ -5,7 +5,7 @@
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
 
-#include "/lib/SpecularTrace.glsl"
+#include "/lib/sampling/SpecularTrace.glsl"
 #include "/lib/SurfaceGuide.glsl"
 #include "/fx/lib/MirrorSky.glsl"
 #include "/lib/compat/DistantDepth.glsl"

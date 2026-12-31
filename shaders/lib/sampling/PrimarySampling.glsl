@@ -1,9 +1,9 @@
 #ifndef LIB_PRIMARY_SAMPLING_GLSL
 #define LIB_PRIMARY_SAMPLING_GLSL
 
-#include "/lib/DiffuseSampling.glsl"
-#include "/lib/LumistralSamplingStorage.glsl"
-#include "/lib/LumistralCommon.glsl"
+#include "/lib/sampling/DiffuseSampling.glsl"
+#include "/lib/sampling/SamplingStorage.glsl"
+#include "/lib/sampling/SamplingMath.glsl"
 
 uint primarySeed(ivec2 px, uint frame) {
     return lumMixBits(uint(px.x) + uint(px.y) * 65536u) ^ lumMixBits(frame * LUM_RNG_STEP + 17u);

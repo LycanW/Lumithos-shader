@@ -11,12 +11,12 @@
 #include "/lib/surface/SpecularResponse.glsl"
 #include "/fx/lib/SkyShadow.glsl"
 #include "/fx/lib/Clouds.glsl"
-#include "/lib/RadianceCache.glsl"
-#include "/lib/LumistralSampling.glsl"
+#include "/lib/cache/RadianceCache.glsl"
+#include "/lib/sampling/LightSampling.glsl"
 #include "/lib/SurfaceGuide.glsl"
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
-#include "/fx/lib/RasterLighting.glsl"
+#include "/lib/lighting/RasterLighting.glsl"
 #include "/lib/compat/DistantBlockLight.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

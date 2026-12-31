@@ -4,11 +4,11 @@
 //  3) SHaRC resolve for previous-frame screen and secondary-hit updates
 #define LUMISTRAL_SAMPLING_BUILD
 #include "/program/IrisBindings.glsl"
-#include "/lib/LumistralPath.glsl"
+#include "/lib/sampling/PathContinuation.glsl"
 #include "/lib/lighting/EmitterUpdates.glsl"
 
 #define STAGE_TRACE_ORDER
-#include "/lib/TraceOrder.glsl"
+#include "/lib/trace/TraceOrder.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(2048, 1, 1);

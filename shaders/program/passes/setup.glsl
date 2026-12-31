@@ -5,8 +5,8 @@
 #define STAGE_BRICK_WRITE
 #define STAGE_SUPER_WRITE
 #include "/program/IrisBindings.glsl"
-#include "/lib/SurfaceCacheStorage.glsl"
-#include "/lib/LumistralSamplingStorage.glsl"
+#include "/lib/cache/SurfaceCacheStorage.glsl"
+#include "/lib/sampling/SamplingStorage.glsl"
 #include "/lib/scene/SceneReset.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1

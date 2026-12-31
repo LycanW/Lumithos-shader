@@ -4,7 +4,7 @@
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 
-#include "/lib/LumistralPath.glsl"
+#include "/lib/sampling/PathContinuation.glsl"
 
 // ============================================================================
 // Composite deposits radiance into a separate accumulation plane.

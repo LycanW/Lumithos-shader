@@ -4,7 +4,7 @@
 #define LUMI_SCRATCH_CELL_BOUNDS
 #include "/lib/scene/SceneScratch.glsl"
 
-#include "/fx/lib/VoxelTraceBounds.glsl"
+#include "/lib/scene/VoxelTraceBounds.glsl"
 #ifdef TRACK2_PACKET_BOUNDS
 #include "/lib/scene/VoxelPacket.glsl"
 #endif

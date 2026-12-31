@@ -7,11 +7,11 @@
 #include "/lib/lighting/RasterWeights.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
-#include "/lib/LumistralPath.glsl"
+#include "/lib/sampling/PathContinuation.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#include "/lib/DiffuseReceiver.glsl"
-#include "/lib/PrimarySampling.glsl"
+#include "/lib/lighting/DiffuseReceiver.glsl"
+#include "/lib/sampling/PrimarySampling.glsl"
 #include "/lib/SurfaceGuide.glsl"
 
 layout(rgba16f) uniform writeonly image2D colorimg3;

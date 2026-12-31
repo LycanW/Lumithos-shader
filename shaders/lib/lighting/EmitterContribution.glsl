@@ -6,7 +6,7 @@
 
 #include "/lib/lighting/EmitterGeometry.glsl"
 #include "/lib/lighting/EmitterIndex.glsl"
-#include "/fx/lib/VoxelTraceHit.glsl"
+#include "/lib/trace/VoxelTraceHit.glsl"
 
 // Distance window of the local camera-light estimate.
 float localLightWindow(float dist2, float reach) {

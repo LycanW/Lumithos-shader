@@ -1,7 +1,7 @@
 #ifndef LIB_LUMISTRAL_GRID_BUILD_GLSL
 #define LIB_LUMISTRAL_GRID_BUILD_GLSL
 
-#include "/lib/LumistralGridTable.glsl"
+#include "/lib/sampling/LightGridTable.glsl"
 shared uint lumCellSunHits;
 
 void lumSortCand128Desc(uint lane) {

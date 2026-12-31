@@ -2,7 +2,7 @@
 #define LUMI_READONLY_REFLECTION_GEOMETRY
 #define LUMI_OPAQUE_TERRAIN_TRACE
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterSampling.glsl"
+#include "/lib/sampling/EmitterSampling.glsl"
 #define WRITE_FRAME_ATLAS
 #include "/lib/frame/FrameAtlas.glsl"
 

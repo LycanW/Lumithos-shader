@@ -8,7 +8,7 @@
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/SkyShadow.glsl"
-#include "/fx/lib/RasterLighting.glsl"
+#include "/lib/lighting/RasterLighting.glsl"
 
 uniform vec3 fogColor;
 const float deepWaterDistance = 256.0;

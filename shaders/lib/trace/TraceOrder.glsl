@@ -1,7 +1,7 @@
 #ifndef LIB_TRACE_ORDER_GLSL
 #define LIB_TRACE_ORDER_GLSL
 
-#include "/lib/SurfaceCacheStorage.glsl"
+#include "/lib/cache/SurfaceCacheStorage.glsl"
 
 // Only full-rate reflection rays follow the blue-noise tile. The
 // cosine / guide mixture in D1 is seeded in pixel space instead.

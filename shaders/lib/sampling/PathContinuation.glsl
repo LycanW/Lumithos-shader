@@ -4,8 +4,8 @@
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
 
-#include "/lib/LumistralSampling.glsl"
-#include "/lib/RadianceCache.glsl"
+#include "/lib/sampling/LightSampling.glsl"
+#include "/lib/cache/RadianceCache.glsl"
 
 const float LUM_SUN_SOLID_ANGLE = 1.3273229e-4; // 2*pi*(1 - cos(0.0065))
 const float LUM_SUN_COS_MAX     = 0.999978875;  // cos(0.0065)

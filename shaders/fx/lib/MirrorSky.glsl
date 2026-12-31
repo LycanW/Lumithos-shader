@@ -7,7 +7,7 @@
 #include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/Atmosphere.glsl"
 #ifndef STAGE_OPAQUE_SPECULAR
-    #include "/fx/lib/ScreenReflectionTrace.glsl"
+    #include "/lib/trace/ScreenReflectionTrace.glsl"
 #endif
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 #include "/fx/lib/ScreenCloudTiles.glsl"

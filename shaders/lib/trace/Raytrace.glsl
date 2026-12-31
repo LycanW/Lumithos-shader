@@ -1,7 +1,7 @@
 #ifndef LIB_RAYTRACE_GLSL
 #define LIB_RAYTRACE_GLSL
 
-#include "/fx/lib/VoxelTraceHit.glsl"
+#include "/lib/trace/VoxelTraceHit.glsl"
 #include "/lib/scene/VoxelCellBounds.glsl"
 
 #define TRACE_TERRAIN_GROUPS
@@ -9,14 +9,14 @@
 // Trace and shade within one invocation. Keep the winning material sample.
 #define VOXEL_TRACE_KEEP_HIT_SAMPLE
 #define VOXEL_TRACE_FUNCTION traceScene
-#include "/fx/lib/VoxelRayTraversal.glsl"
+#include "/lib/trace/VoxelRayTraversal.glsl"
 #undef VOXEL_TRACE_FUNCTION
 #undef VOXEL_TRACE_KEEP_HIT_SAMPLE
 
 #ifdef TRACE_LOCAL_LIGHTS
 #define VOXEL_TRACE_VISIBILITY
 #define VOXEL_TRACE_FUNCTION traceVoxelSegment
-#include "/fx/lib/VoxelRayTraversal.glsl"
+#include "/lib/trace/VoxelRayTraversal.glsl"
 #undef VOXEL_TRACE_FUNCTION
 #undef VOXEL_TRACE_VISIBILITY
 

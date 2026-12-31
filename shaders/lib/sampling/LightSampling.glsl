@@ -5,10 +5,10 @@
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
 
-#include "/lib/EmitterSampling.glsl"
-#include "/lib/HitLighting.glsl"
-#include "/lib/LumistralSamplingStorage.glsl"
-#include "/lib/LumistralGuide.glsl"
+#include "/lib/sampling/EmitterSampling.glsl"
+#include "/lib/lighting/HitLighting.glsl"
+#include "/lib/sampling/SamplingStorage.glsl"
+#include "/lib/sampling/PathGuide.glsl"
 
 // ============================================================================
 // Port of Luminolith live sampling (luminolith/shaders/emitters.slang):
@@ -210,7 +210,7 @@ bool lumLookupCell(vec3 p, vec3 ng, bool allowEnqueue, out uint slotIdx, out uin
 }
 
 #ifdef LUMISTRAL_SAMPLING_BUILD
-#include "/lib/LumistralGridBuild.glsl"
+#include "/lib/sampling/LightGridBuild.glsl"
 #endif
 
 void lumScanPrimaryGridPixel(ivec2 px) {

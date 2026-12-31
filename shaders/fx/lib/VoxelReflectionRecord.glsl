@@ -1,7 +1,7 @@
 #ifndef LIB_VOXEL_REFLECTION_RECORD_GLSL
 #define LIB_VOXEL_REFLECTION_RECORD_GLSL
 
-#include "/fx/lib/VoxelTraceHit.glsl"
+#include "/lib/trace/VoxelTraceHit.glsl"
 
 const uint VGR_GRID_EXIT = PRIM_END + 1u;
 const uint VGR_INSIDE = PRIM_END + 2u;

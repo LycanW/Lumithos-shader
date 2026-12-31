@@ -1,7 +1,7 @@
 #ifndef LIB_LUMISTRAL_GUIDE_GLSL
 #define LIB_LUMISTRAL_GUIDE_GLSL
 
-#include "/lib/LumistralSamplingStorage.glsl"
+#include "/lib/sampling/SamplingStorage.glsl"
 
 // Plan B: Online 8x8 (64-bin) Morton Integer-Telescoping Malley Equal-Cosine
 // Path Guiding Quadtree (Luminolith guiding.slang port).

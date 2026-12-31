@@ -8,7 +8,7 @@
 
 #ifdef TERRAIN_FOG
 #include "/fx/lib/SkyShadow.glsl"
-#include "/fx/lib/RasterLighting.glsl"
+#include "/lib/lighting/RasterLighting.glsl"
 
 #ifdef LUMI_FOG_TERRAIN_GRID
 // Sample the per-column terrain valley fog layer solved by deferred13_a.

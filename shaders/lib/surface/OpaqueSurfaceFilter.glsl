@@ -5,7 +5,7 @@
 #include "/lib/frame/Projection.glsl"
 
 #include "/lib/core/Bilinear.glsl"
-#include "/fx/lib/ScreenReflectionTrace.glsl"
+#include "/lib/trace/ScreenReflectionTrace.glsl"
 
 // The caller supplies the opaque radiance texel from its current pass. Reject
 // taps on the sky, hand, or a different face before filtering a bent ray's hit.

@@ -2,9 +2,9 @@
 #define LIB_EMITTER_SAMPLING_GLSL
 
 #define TRACE_LOCAL_LIGHTS
-#include "/lib/Raytrace.glsl"
+#include "/lib/trace/Raytrace.glsl"
 #undef TRACE_LOCAL_LIGHTS
-#include "/lib/EmitterContribution.glsl"
+#include "/lib/lighting/EmitterContribution.glsl"
 #include "/lib/lighting/EmitterTextureSampling.glsl"
 
 struct EmitterSample {

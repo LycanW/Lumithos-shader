@@ -2,11 +2,11 @@
 #define LUMI_OPAQUE_TERRAIN_TRACE
 #include "/program/IrisBindings.glsl"
 #include "/fx/lib/Atmosphere.glsl"
-#include "/lib/EmitterSampling.glsl"
-#include "/lib/HitLighting.glsl"
-#include "/lib/RadianceCache.glsl"
-#include "/lib/LumistralSamplingStorage.glsl"
-#include "/lib/LumistralSampling.glsl"
+#include "/lib/sampling/EmitterSampling.glsl"
+#include "/lib/lighting/HitLighting.glsl"
+#include "/lib/cache/RadianceCache.glsl"
+#include "/lib/sampling/SamplingStorage.glsl"
+#include "/lib/sampling/LightSampling.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(1, 1, 1);

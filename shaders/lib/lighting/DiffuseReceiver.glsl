@@ -4,8 +4,8 @@
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 
-#include "/lib/DiffuseSampling.glsl"
-#include "/fx/lib/VoxelTraceHit.glsl"
+#include "/lib/sampling/DiffuseSampling.glsl"
+#include "/lib/trace/VoxelTraceHit.glsl"
 
 bool loadDiffuseReceiver(ivec2 px, out vec3 viewPos, out vec3 worldPos,
                          out vec3 geoNormal, out vec3 shadeNormal) {

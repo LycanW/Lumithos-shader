@@ -158,9 +158,9 @@ Lumithos 默认采用**全分辨率漫反射与镜面追踪**，镜面反射最�
 
 - **两条几何轨道**：完整方块使用紧凑的六面描述符，非完整方块使用三角形记录，保留仅用立方体表示场景时会丢失的形状。地形在阴影顶点阶段以无几何着色器（Non-GS）方式捕获，实体通过三角形捕获；追踪时利用 **16³ → 4³ → 1³** 层级跳过空区域。
   - 地形捕获：[`shadow_solid_vertex.glsl`](shaders/program/passes/shadow_solid_vertex.glsl)、[`SceneVoxelization.glsl`](shaders/lib/scene/SceneVoxelization.glsl)。
-  - 几何与追踪：[`SceneGeo.glsl`](shaders/lib/scene/SceneGeo.glsl)、[`Raytrace.glsl`](shaders/lib/Raytrace.glsl)。实体捕获使用 [`ShadowGeometry.glsl`](shaders/lib/scene/ShadowGeometry.glsl)。
+  - 几何与追踪：[`SceneGeo.glsl`](shaders/lib/scene/SceneGeo.glsl)、[`Raytrace.glsl`](shaders/lib/trace/Raytrace.glsl)。实体捕获使用 [`ShadowGeometry.glsl`](shaders/lib/scene/ShadowGeometry.glsl)。
 - **把光照缓存到表面上**。世界空间哈希表按表面位置和朝向保存 RGB 辐照度，用四档细节层级复用不同距离的光照。本帧单独累积新样本，下一帧在光追开始前统一发布。
-  - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl)、[`composite.glsl`](shaders/program/passes/composite.glsl)、[`prepare4.glsl`](shaders/program/passes/prepare4.glsl)。
+  - [`RadianceCache.glsl`](shaders/lib/cache/RadianceCache.glsl)、[`composite.glsl`](shaders/program/passes/composite.glsl)、[`prepare4.glsl`](shaders/program/passes/prepare4.glsl)。
 - **共享 `Lumi-FX` 视觉核心**：体积云、大气透视、银河、末地星云、方块视差、水体光学、FSR 3.1 TAAU 与相机测光均通过 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）提供：
   - **体积云与分块缓存**：[`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl)、[`Clouds.glsl`](shaders/fx/lib/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl)。
   - **逐纹素视差求交**：[`BlockParallax.glsl`](shaders/lib/surface/BlockParallax.glsl)、[`GBufferOpaque.glsl`](shaders/lib/surface/GBufferOpaque.glsl)。

@@ -2,7 +2,7 @@
 #define LIB_LUMISTRAL_GRID_TABLE_GLSL
 
 #include "/lib/lighting/EmitterIndex.glsl"
-#include "/lib/LumistralSamplingStorage.glsl"
+#include "/lib/sampling/SamplingStorage.glsl"
 
 // Per-group scratch for the top-64 reduction, alias table and reverse lookup.
 shared uint  lumCandIds[128];

@@ -3,7 +3,7 @@
 
 #include "/lib/surface/LabPBR.glsl"
 
-#include "/fx/lib/VoxelTraceHit.glsl"
+#include "/lib/trace/VoxelTraceHit.glsl"
 
 // Response of a traced surface to incident direct and cached light.
 // Emission, visibility and accumulated path throughput belong to the caller.

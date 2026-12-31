@@ -1,6 +1,6 @@
 #include "/lib/scene/SceneCoverage.glsl"
 #ifdef TRACE_TERRAIN_GROUPS
-#include "/fx/lib/VoxelTraceBounds.glsl"
+#include "/lib/scene/VoxelTraceBounds.glsl"
 #endif
 
 // One traversal, specialized at compile time for finite visibility, hit records or shading.

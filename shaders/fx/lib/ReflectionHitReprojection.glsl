@@ -3,7 +3,7 @@
 
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(LIB_VOXEL_GLOBAL_REFLECTION_GLSL)
 #include "/lib/core/Bilinear.glsl"
-#include "/fx/lib/ScreenReflectionTrace.glsl"
+#include "/lib/trace/ScreenReflectionTrace.glsl"
 // A projected voxel hit may reuse raster lighting only when the raster depth
 // and normal describe that very surface, including at its filtering taps.
 bool rasterMatchesReflectionHit(ivec2 px, vec4 guide, TraceHit hit, vec2 res, float voxelId, float tolerance) {

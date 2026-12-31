@@ -8,16 +8,16 @@
 #if defined(LUMI_SPECULAR_NEE)
     #define TRACE_LOCAL_LIGHTS
 #endif
-#include "/lib/Raytrace.glsl"
+#include "/lib/trace/Raytrace.glsl"
 #undef TRACE_LOCAL_LIGHTS
 #undef VOXEL_TRACE_ALLOW_ENTITIES
-#include "/lib/HitLighting.glsl"
-#include "/lib/RadianceCache.glsl"
-#include "/lib/LumistralCommon.glsl"
+#include "/lib/lighting/HitLighting.glsl"
+#include "/lib/cache/RadianceCache.glsl"
+#include "/lib/sampling/SamplingMath.glsl"
 #if defined(LUMI_SPECULAR_NEE)
-#include "/lib/LumistralSampling.glsl"
+#include "/lib/sampling/LightSampling.glsl"
 #endif
-#include "/lib/GlossLobe.glsl"
+#include "/lib/sampling/GlossLobe.glsl"
 
 vec3 sampleReflectionDirection(vec3 viewDir, vec3 shadeNormal, float roughness, ivec2 samplePx, int sampleIndex, out vec3 H) {
     H = shadeNormal;

@@ -2,7 +2,7 @@
 #define LIB_VOXEL_PRIMITIVE_BOUNDS_GLSL
 
 #include "/lib/scene/SceneGeo.glsl"
-#include "/fx/lib/VoxelTraceBounds.glsl"
+#include "/lib/scene/VoxelTraceBounds.glsl"
 #ifdef TRACK2_CUTOUT_BOUNDS
 #include "/lib/scene/CutoutBounds.glsl"
 #endif

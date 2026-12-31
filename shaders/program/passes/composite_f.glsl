@@ -5,7 +5,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(0.0625, 0.0625);
 #include "/program/IrisBindings.glsl"
-#include "/lib/LumistralFrameUpdate.glsl"
+#include "/lib/cache/CacheUpdate.glsl"
 
 void main() {
     ivec2 tileCount = (ivec2(screenSize()) + int(SHARC_TILE_SIZE) - 1) / int(SHARC_TILE_SIZE);

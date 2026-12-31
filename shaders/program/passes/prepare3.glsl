@@ -1,7 +1,7 @@
 // Each active page nominates itself for one free build slot. The oldest
 // publication wins there, even while animated emitters change every frame.
 #include "/program/IrisBindings.glsl"
-#include "/lib/LumistralGridTable.glsl"
+#include "/lib/sampling/LightGridTable.glsl"
 #include "/lib/lighting/EmitterUpdates.glsl"
 
 layout(local_size_x = 64) in;

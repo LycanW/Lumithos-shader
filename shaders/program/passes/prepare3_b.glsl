@@ -1,6 +1,6 @@
 #define LUMISTRAL_SAMPLING_BUILD
 #include "/program/IrisBindings.glsl"
-#include "/lib/LumistralPath.glsl"
+#include "/lib/sampling/PathContinuation.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(64, 8, 1);

@@ -3,8 +3,8 @@
 
 #include "/lib/frame/Projection.glsl"
 
-#include "/lib/DiffuseSampling.glsl"
-#include "/lib/SpecularSampling.glsl"
+#include "/lib/sampling/DiffuseSampling.glsl"
+#include "/lib/sampling/SpecularSampling.glsl"
 #include "/lib/SurfaceGuide.glsl"
 
 uniform sampler2D lightGuideTex;

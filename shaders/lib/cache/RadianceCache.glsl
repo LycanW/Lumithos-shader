@@ -1,9 +1,9 @@
 #ifndef LIB_RADIANCE_CACHE_GLSL
 #define LIB_RADIANCE_CACHE_GLSL
 
-#include "/lib/SurfaceCacheStorage.glsl"
-#include "/lib/SurfaceCacheKey.glsl"
-#include "/lib/LumistralCommon.glsl"
+#include "/lib/cache/SurfaceCacheStorage.glsl"
+#include "/lib/cache/SurfaceCacheKey.glsl"
+#include "/lib/sampling/SamplingMath.glsl"
 
 // ============================================================================
 // Luminolith SHaRC port (luminolith/shaders/cache.slang) on Lumithos' existing
