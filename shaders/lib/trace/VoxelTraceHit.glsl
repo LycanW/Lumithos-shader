@@ -93,7 +93,6 @@ vec3 makeCornerSafeRayOrigin(vec3 worldPos, vec3 geoNormal, vec3 toCam, float ca
     return orig;
 }
 
-#ifndef LUMI_VGR_RECORD_TRACE
 struct VoxelHitSample {
     vec3 rawNormal;
     vec2 uv;
@@ -140,56 +139,5 @@ TraceHit finishVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tint
     result.skyLight = unpackSky(tintAndSky);
     return result;
 }
-
-// Used by both immediate hits and the deferred consumer of a VGR hit record.
-TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tintAndSky,
-                               vec3 voxelOrigin, vec3 safeDir, float distance, vec3 throughput,
-                               float atlasLod, vec2 invAtlasSize, bool includeEntities) {
-    vec3 rawNormal = vec3(0.0);
-    vec2 hitUV;
-    vec4 tex;
-    vec3 tint;
-    float emit;
-    if ((winner & VGR_CUBE_HIT) != 0u) {
-        bool isTinted, isTranslucent;
-        vec3 localHit = (voxelOrigin + safeDir * distance) - vec3(voxel);
-        hitUV = decodeFaceAtlasUV(winner, faceIdx, localHit, invAtlasSize, tintAndSky, isTinted, isTranslucent, emit);
-        tint = unpackFaceTint(tintAndSky, isTinted);
-        tex = textureLod(lumiBlockAtlas, hitUV, atlasLod);
-        if (!isTranslucent) tex.a = 1.0;
-    } else {
-        uint primitive = winner & PRIM_END;
-        uvec4 packedShade = readScenePrimMaterial(primitive);
-        uint material = packedShade.w;
-        vec3 p0, e1, e2;
-        uvec2 info = PRIM_TRAVERSAL(primitive).xy;
-        uvec4 geo = PRIM_GEO(primitive);
-        unpackScenePrimGeo(geo, info.x, p0, e1, e2);
-        vec3 pvec = cross(safeDir, e2);
-        float invDet = 1.0 / dot(e1, pvec);
-        vec3 localOrigin = voxelOrigin - vec3(voxel);
-        vec3 tvec = localOrigin - p0;
-        float u = dot(tvec, pvec) * invDet;
-        float v = dot(safeDir, cross(tvec, e1)) * invDet;
-        hitUV = scenePrimHitUV(packedShade, u, v);
-        rawNormal = cross(e1, e2);
-        #if defined(ENTITY_REFLECTIONS_ENABLED) && defined(LUMI_TRACE_ENTITIES)
-            bool entity = includeEntities && (winner & VGR_ENTITY_HIT) != 0u;
-            if (entity) {
-                tex = sampleEntityPatch(readScenePrimTexturePatch(primitive), hitUV);
-            } else
-        #endif
-        {
-            tex = scenePrimWater(material) ? vec4(1.0) : textureLod(lumiBlockAtlas, hitUV, atlasLod);
-            if (!scenePrimTranslucent(material)) tex.a = 1.0;
-        }
-        tint = unpackUnorm4x8(material).rgb;
-        emit = unpackScenePrimEmission(material);
-    }
-    VoxelHitSample hitSample = VoxelHitSample(rawNormal, hitUV, vec4(tex.rgb * tint, tex.a), emit);
-    return finishVoxelSurfaceHit(winner, faceIdx, voxel, tintAndSky, voxelOrigin, safeDir,
-                                 distance, throughput, hitSample, includeEntities);
-}
-#endif
 
 #endif

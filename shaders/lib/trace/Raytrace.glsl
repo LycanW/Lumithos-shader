@@ -6,14 +6,11 @@
 #include "/lib/trace/VoxelTraceHit.glsl"
 #include "/lib/scene/VoxelCellBounds.glsl"
 
-#define TRACE_TERRAIN_GROUPS
 #define VOXEL_TRACE_CELL_BOUNDS(cell, slot) (((cell) & (CELL_PRIMITIVES | CELL_UNIFORM_CUBE)) != 0u ? voxelCellBounds.records[slot] : uvec2(PRIM_END, 0u))
 // Trace and shade within one invocation. Keep the winning material sample.
-#define VOXEL_TRACE_KEEP_HIT_SAMPLE
 #define VOXEL_TRACE_FUNCTION traceScene
 #include "/lib/trace/VoxelRayTraversal.glsl"
 #undef VOXEL_TRACE_FUNCTION
-#undef VOXEL_TRACE_KEEP_HIT_SAMPLE
 
 #ifdef LUMI_TRACE_VISIBILITY
 #define VOXEL_TRACE_VISIBILITY
@@ -29,7 +26,6 @@ vec3 traceVisibility(vec3 vOrigin, vec3 rayDir, float distanceToLight, float atl
 }
 #endif
 #undef VOXEL_TRACE_CELL_BOUNDS
-#undef TRACE_TERRAIN_GROUPS
 
 TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, float atlasLod, bool passTranslucent, bool includeEntities) {
     return traceScene(worldOrigin, rayDir, VOXEL_TRACE_MAX_STEPS, atlasLod, passTranslucent, includeEntities);
