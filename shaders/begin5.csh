@@ -1,4 +1,4 @@
 #version 430 compatibility
 // Shader stage entry point.
 #define LUMITHOS_OVERWORLD
-#include "/fx/program/passes/begin5.glsl"
+#include "/program/passes/begin5.glsl"

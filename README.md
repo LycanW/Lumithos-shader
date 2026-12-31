@@ -157,7 +157,7 @@ Update your graphics driver, check the requirements for your chosen backend, and
 A few implementation choices behind the visuals:
 
 - **Two geometry tracks**: full cubes use compact six-face descriptors; non-cube models use triangle records, preserving shapes that a cube-only scene would lose. Terrain is captured in the shadow vertex stage without a geometry shader, while entities use triangle capture. A **16³ → 4³ → 1³** hierarchy skips empty space during tracing.
-  - Terrain capture: [`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl).
+  - Terrain capture: [`shadow_solid_vertex.glsl`](shaders/program/passes/shadow_solid_vertex.glsl), [`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl).
   - Geometry and tracing: [`SceneGeo.glsl`](shaders/fx/lib/SceneGeo.glsl), [`Raytrace.glsl`](shaders/lib/Raytrace.glsl). Entity capture uses [`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl).
 - **Lighting cached on surfaces**. A world-space hash table stores RGB irradiance by surface location and orientation at four levels of detail. Each frame gathers new samples separately. The next frame publishes them before tracing begins.
   - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl), [`composite.glsl`](shaders/program/passes/composite.glsl), [`prepare4.glsl`](shaders/program/passes/prepare4.glsl).
