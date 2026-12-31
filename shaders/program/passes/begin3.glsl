@@ -14,7 +14,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(24, 14, 1); // covers 192 x 112 >= 192 x 108
 
 vec3 skyLightScatter(AtmoSegment segment, vec2 phase, float radius, float mu) {
-    float visibility = atmoHitsGround(radius, mu) ? 0.0 : 1.0;
+    float visibility = atmoHitsGround(radius, mu) ? 0.0 : atmoWeatherLight(radius - ATMO_BOTTOM_R);
     return atmoLightScatter(segment, phase, radius, mu, mu, visibility);
 }
 
@@ -23,7 +23,7 @@ vec3 skyLightScatter(AtmoSegment segment, vec2 phase, float radius, float mu) {
 vec3 cameraSunlight() {
     vec3 sunDir = getSunDir();
     float camR = atmoCameraRadius();
-    float rainAtten = 1.0 - 0.84 * rainStrength;
+    float rainAtten = atmoWeatherLight(camR - ATMO_BOTTOM_R);
 
     bool night = isNight();
     float mu = night ? -sunDir.y : sunDir.y;
@@ -34,10 +34,30 @@ vec3 cameraSunlight() {
     return irradiance * trans * (horizonFade * rainAtten);
 }
 
+// Finite sight lines share the camera medium. Only the optical path is
+// compressed (15 m of air per block); world altitudes stay in metres.
+void publishCameraAir() {
+    const float opticalScale = 0.015 * float(FOG_DENSITY);
+    float radius = atmoCameraRadius();
+    AtmoSegment medium = atmoSegment(radius - ATMO_BOTTOM_R, 0.0);
+    float sunY = getSunDir().y;
+    vec3 multi = ATMO_SUN_IRRADIANCE  * sampleAtmoMultiScatter(radius,  sunY)
+               + ATMO_MOON_IRRADIANCE * sampleAtmoMultiScatter(radius, -sunY);
+    lumiFrame.airRayleigh = vec4(medium.rayleigh * opticalScale, 0.0);
+    lumiFrame.airMie = vec4(medium.mie * opticalScale, 0.0);
+    lumiFrame.airExtinction = vec4(medium.extinction * opticalScale, 0.0);
+    lumiFrame.airAmbient = vec4((medium.rayleigh + medium.mie) * opticalScale * multi, 0.0);
+}
+
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(px, ATMO_SKY_RES))) return;
-    if (all(equal(px, ivec2(0)))) lumiFrame.sunlight = vec4(cameraSunlight(), 0.0);
+    if (all(equal(px, ivec2(0)))) {
+        lumiFrame.sunlight = vec4(cameraSunlight(), 0.0);
+        #ifdef AERIAL_PERSPECTIVE
+            publishCameraAir();
+        #endif
+    }
 
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
     if (all(equal(px, ivec2(0)))) {

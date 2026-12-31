@@ -1,6 +1,6 @@
 
 // Pass: Hillaire 2020 Transmittance LUT (256 x 64)
-// Integrates exact spectral optical depth through Rayleigh + Mie + 25km Ozone atmosphere.
+// Integrates spectral optical depth through Rayleigh + Mie + 25km Ozone atmosphere.
 #define STAGE_ATMO_TRANS_WRITE
 #include "/program/IrisBindings.glsl"
 #include "/lib/environment/Atmosphere.glsl"
@@ -26,11 +26,17 @@ void main() {
     }
 
     const int STEPS = 40;
-    float dt = distTop / float(STEPS);
+    float start = 0.0;
     vec3 opticalDepth = vec3(0.0);
 
     for (int i = 0; i < STEPS; ++i) {
-        float t = (float(i) + 0.5) * dt;
+        // Near-surface droplets and aerosols occupy only a small part of a
+        // vertical chord. Integrate the true widths of the quadratic cells.
+        float u = float(i + 1) / float(STEPS);
+        float end = distTop * (u * u);
+        float dt = end - start;
+        float t = (start + end) * 0.5;
+        start = end;
         float ri = sqrt(max(r * r + t * t + 2.0 * r * t * mu, ATMO_BOTTOM_R * ATMO_BOTTOM_R));
         vec3 sR, sM, ext;
         atmoSampleMedium(ri - ATMO_BOTTOM_R, rainStrength, sR, sM, ext);

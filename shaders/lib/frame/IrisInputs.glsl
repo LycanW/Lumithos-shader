@@ -11,6 +11,7 @@ uniform float near;
 uniform float far;
 #ifdef DISTANT_HORIZONS
 uniform float dhFarPlane;
+uniform int dhRenderDistance;
 #endif
 #ifdef VOXY
 uniform int vxRenderDistance;

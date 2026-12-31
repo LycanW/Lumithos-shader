@@ -11,7 +11,7 @@
 // - ReconstructPrevDepth via atomicMax into binding 7 SSBO.
 // - Writes raw reactive / transparency-composition masks + farthestDepthInMeters -> scratchImg tile (1, 0).
 
-#include "/lib/history/GuideLayout.glsl"
+#include "/lib/history/CurrentDepth.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
@@ -21,9 +21,7 @@
 #include "/lib/upscale/FSR3.glsl"
 #include "/lib/translucency/CompositeSurface.glsl"
 
-uniform sampler2D prevGuideTex;
 
-layout(rgba16f) uniform writeonly image2D scratchImg;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
 
 // Official AMD FSR 3.1.4 ReconstructPrevDepth (ffx_fsr3upscaler_prepare_inputs.h).

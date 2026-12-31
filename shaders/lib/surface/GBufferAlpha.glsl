@@ -6,6 +6,8 @@
 #include "/lib/translucency/TranslucentLayer.glsl"
 #ifdef TRANSLUCENT_HAND
 uniform ivec2 eyeBrightness;
+#else
+#include "/lib/translucency/LayerAir.glsl"
 #endif
 uniform sampler2D gtexture;
 uniform sampler2D lightmap;
@@ -66,6 +68,9 @@ void main() {
         vec3 radiance = albedo * lighting;
         vec3 view = screenToView(vec3(gl_FragCoord.xy * texelSize(), gl_FragCoord.z));
         if (isEyeInWater == 1) immerseWaterLayer(view, vec3(0.0), radiance);
+        #ifdef LUMI_AIR_PATH
+            radiance = worldLayerRadiance(ivec2(gl_FragCoord.xy), view, radiance, vec3(0.0));
+        #endif
         writeLayerRGB(radiance * coverage, vec3(1.0 - coverage), layerR, layerG, layerB);
     #endif
 }

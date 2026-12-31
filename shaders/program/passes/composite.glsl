@@ -2,6 +2,9 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "/program/IrisBindings.glsl"
 
 #include "/lib/upscale/FSR3.glsl"
+// Each invocation consumes its own cloud payload before FSR overwrites both tiles.
+layout(rgba16f) uniform image2D scratchImg;
+#define READ_AIR_END_IMAGE
 #include "/lib/translucency/SceneComposition.glsl"
 #include "/lib/upscale/PrepareFsrInputs.glsl"
 

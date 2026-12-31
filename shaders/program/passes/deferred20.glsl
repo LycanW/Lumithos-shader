@@ -92,7 +92,7 @@ void main() {
     } else {
         shadeDistantGlass(view, N, surfaceColor, raw0.a, lodLight, light, T, L);
     }
-    vec4 layer = distantLayerRadiance(lodWorldPos, eyeRay, lodLight.y, L, T);
+    vec4 layer = distantLayerRadiance(px, view, L, T);
     if (water) {
         vec4 prev4 = imageLoad(colorimg4, px);
         imageStore(colorimg3, px, layer);

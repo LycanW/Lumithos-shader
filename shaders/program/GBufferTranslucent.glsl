@@ -13,7 +13,7 @@
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
 
-#include "/lib/translucency/TranslucentLayer.glsl"
+#include "/lib/translucency/LayerAir.glsl"
 #include "/lib/translucency/WaterSurface.glsl"
 #include "/lib/sampling/SpecularTrace.glsl"
 #include "/lib/environment/MirrorSky.glsl"
@@ -37,13 +37,20 @@ in float vSkyLight;
 #else
     in float vBlockEmit;
     flat in int vMatId;
-    /* RENDERTARGETS: 6,7,14,8 */
+    #ifdef LUMI_AIR_PATH
+        /* RENDERTARGETS: 6,7,14,8,3 */
+    #else
+        /* RENDERTARGETS: 6,7,14,8 */
+    #endif
 #endif
 layout(location = 0) out vec4 layerR;
 layout(location = 1) out vec4 layerG;
 layout(location = 2) out vec4 layerB;
 #ifndef TRANSLUCENT_ENTITY
 layout(location = 3) out vec4 layerDepthOut;
+#ifdef LUMI_AIR_PATH
+layout(location = 4) out vec4 waterDistanceOut;
+#endif
 #endif
 
 void main() {
@@ -403,18 +410,16 @@ void main() {
     T = clamp(T, vec3(0.0), vec3(1.0));
     if (isEyeInWater == 1 && !isWater) immerseWaterLayer(viewPos, T, L);
 
-    // Exact algebraically non-double-fogging Aerial Perspective for distant oceans & translucents:
-    // since opaque background `bg` already carries T_ap + L_ap, writing L' = L*T_ap + L_ap*(1 - T)
-    // yields bg_fogged * T + L' == (bg * T + L) * T_ap + L_ap identically!
-    if (!viewFromInside && isEyeInWater == 0) {
-        vec3 apTrans, apInscatter;
-        evalAerialPerspective(vWorldPos, -V, vSkyLight, apTrans, apInscatter);
-        L = layerAerialPerspective(L, T, apTrans, apInscatter);
-    }
+    L = worldLayerRadiance(fragPx, viewPos, L, T);
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
 
     writeLayerRGB(L, T, layerR, layerG, layerB);
     #ifndef TRANSLUCENT_ENTITY
+        #ifdef LUMI_AIR_PATH
+            // ONE, SRC_ALPHA retains a previous water surface through glass.
+            // A native water hit also retires the separate LOD water payload.
+            waterDistanceOut = isWater ? vec4(camDist, 0.0, 0.0, 0.0) : vec4(0.0, 0.0, 0.0, 1.0);
+        #endif
         // Alpha multiplies across layers independently from the nearest split depth.
         layerDepthOut = vec4(packLayerDepth(gl_FragCoord.z), 0.0, isWater ? 0.0 : 1.0);
     #endif

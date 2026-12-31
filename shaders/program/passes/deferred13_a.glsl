@@ -56,28 +56,17 @@ void main() {
     float patches = 0.72 * fogPatch((grid - drift) / 8.0, 63)
                   + 0.28 * fogPatch((grid.yx - drift.yx) / 4.0, 127);
     float basin = smoothstep(1.0, 16.0, relief);
-    float moist = max(rainStrength, wetness);
-
-    // Diurnal radiation-fog cycle: densest and deepest from pre-dawn through early morning,
-    // burning off under midday sun, lightly returning at dusk; rain/wetness keeps valleys misty all day.
-    vec2 diurnal = fogDiurnalFactors();
-    float clearDiurnal = min(0.18 + 0.92 * diurnal.x + 0.22 * diurnal.y, 1.15);
-    float diurnalScale = mix(clearDiurnal, 1.0, moist);
-
-    float patchCover = smoothstep(0.48 - 0.18 * max(moist, diurnal.x * 0.65), 0.78, patches);
-    // Keep a thin layer over open ground too. Wind and weather determine its
-    // shape and lifetime, while terrain only increases the local extinction.
-    float cover = mix(0.38, 1.0, patchCover);
-    float thickness = (6.0 + 3.0 * diurnal.x + 3.0 * moist) * (0.65 + 0.7 * cover);
-    // Exposed slopes retain less of the extra density associated with hollows.
+    // Cold air collects in depressions. Residual ground moisture outlasts
+    // rainfall, while the airborne droplet term belongs to the atmosphere.
+    float lowSun = 1.0 - smoothstep(0.0, 0.55, getSunDir().y);
+    float moisture = max(rainStrength, wetness);
+    float cover = smoothstep(0.44 - 0.18 * moisture, 0.77, patches);
     float retention = 1.0 - smoothstep(6.0, 26.0, downhill - 0.5 * min(relief, 24.0));
-    // Nearby cells clear together over minutes. Offset the 180-second cycle
-    // by region so distant valleys do not all fade out at the same time.
-    float phase = TWO_PI * (20.0 * clock + fogPatch(grid / 32.0, 15));
-    float clearing = 1.0 - smoothstep(-0.99, -0.80, cos(phase));
-    float persistence = 1.0 - clearing * (1.0 - max(moist, diurnal.x * 0.75));
-    float extinction = cover * persistence * diurnalScale * float(FOG_DENSITY)
-                     * (0.0012 + 0.005 * moist + 0.0114 * basin * retention);
+    float pool = basin * retention;
+    float thickness = (4.0 + 3.0 * lowSun + 5.0 * moisture) * (0.55 + 0.6 * pool);
+    float extinction = float(FOG_DENSITY) * mix(0.32, 1.0, cover)
+                     * (pool * (0.0012 + 0.0055 * lowSun + 0.010 * moisture)
+                        + 0.0028 * moisture * retention * cover);
     float floorY = float(ground) / 16.0 - cameraPositionFract.y;
     imageStore(exposureImg, fogTexel, vec4(floorY, thickness, extinction, 1.0));
     if (extinction > 0.0) {

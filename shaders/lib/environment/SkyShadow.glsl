@@ -7,6 +7,12 @@
 
 #include "/lib/environment/Clouds.glsl"
 
+// Blocker search needs a single depth, independent of the comparison sampler.
+float shadowDepthAt(sampler2D depthMap, vec2 uv) {
+    ivec2 tap = clamp(ivec2(uv * float(shadowMapResolution)), ivec2(0), ivec2(shadowMapResolution - 1));
+    return texelFetch(depthMap, tap, 0).r;
+}
+
 vec3 shadowRawClip(vec3 worldPos) {
     vec3 view = (shadowModelView * vec4(worldPos, 1.0)).xyz;
     return (shadowProjection * vec4(view, 1.0)).xyz;
@@ -80,10 +86,10 @@ vec3 shadowTransmission(float opaque, float coverage, vec3 tint) {
 
 // Evaluate single shadow tap with opaque (shadowtex1) + colored translucent (shadowtex0 + shadowcolor0).
 vec3 evalShadowTapColored(vec2 uv, float zRef) {
-    float dOpaque = textureLod(shadowtex1, uv, 0.0).r;
+    float dOpaque = shadowDepthAt(shadowtex1, uv);
     if (zRef > dOpaque) return vec3(0.0);
 
-    float dAll = textureLod(shadowtex0, uv, 0.0).r;
+    float dAll = shadowDepthAt(shadowtex0, uv);
     if (zRef > dAll) {
         vec4 sc = textureLod(shadowcolor0, uv, 0.0);
         if (sc.a < 0.05) {
@@ -132,7 +138,7 @@ vec3 evalShadowTapBilinear(vec2 uv, float zRef, vec2 depthGrad, float invRes, fl
     vec4 sc = textureLod(shadowcolor0, uv, 0.0);
     vec3 tint;
     if (sc.a < 0.05) {
-        float dCenter = textureLod(shadowtex0, uv, 0.0).r;
+        float dCenter = shadowDepthAt(shadowtex0, uv);
         float waterPath = max(zRef - dCenter, 0.0) / max(zPerBlock, 1e-6);
         tint = pow(max(sc.rgb, vec3(1e-4)), vec3(waterPath));
     } else {
@@ -213,11 +219,11 @@ vec3 sampleShadowPCSS(vec3 worldPos, vec3 normal, float blueNoise01, out float o
         vec2 uvOff = vec2(cos(a), sin(a)) * r;
         float tapZRef = zRef + clamp(dot(uvOff, depthGrad), -maxPlaneDelta, maxPlaneDelta);
         vec2 tapUV = sp.xy + uvOff;
-        float d = textureLod(shadowtex0, tapUV, 0.0).r;
+        float d = shadowDepthAt(shadowtex0, tapUV);
         if (d < tapZRef) {
             blockerSum += max(tapZRef - d, 0.0);
             ++blockerCount;
-            if (textureLod(shadowtex1, tapUV, 0.0).r < tapZRef) ++opaqueBlockers;
+            if (shadowDepthAt(shadowtex1, tapUV) < tapZRef) ++opaqueBlockers;
         }
     }
 
@@ -246,7 +252,7 @@ vec3 sampleShadowPCSS(vec3 worldPos, vec3 normal, float blueNoise01, out float o
     }
 
     // 1 L1-cached center tap detects water entry depth along lightDir for exact underwater caustics.
-    float centerAll = textureLod(shadowtex0, sp.xy, 0.0).r;
+    float centerAll = shadowDepthAt(shadowtex0, sp.xy);
     if (zRef > centerAll) {
         vec4 centerSc = textureLod(shadowcolor0, sp.xy, 0.0);
         if (centerSc.a < 0.05) {
@@ -324,7 +330,7 @@ vec3 evalShadowSSS(vec3 worldPos, vec3 geoNormal, vec3 lightDir, bool isFoliage,
         float r = sqrt((float(i) + 0.5) * 0.25) * radiusUV;
         float a = float(i) * GOLDEN_ANGLE + angle;
         vec2 uv = sp.xy + vec2(cos(a), sin(a)) * r;
-        float dOpaque = textureLod(shadowtex1, uv, 0.0).r;
+        float dOpaque = shadowDepthAt(shadowtex1, uv);
         // On a back-lit solid wall, a tap with dOpaque >= sp.z stepped off the grazing edge into background air.
         if (!isFoliage && dOpaque >= sp.z - 0.005 * zPerBlock) continue;
         float thickness = max(sp.z - dOpaque, 0.0) / max(zPerBlock, 1e-6);

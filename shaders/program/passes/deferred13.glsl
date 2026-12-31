@@ -294,12 +294,15 @@ void main() {
     }
     imageStore(colorimg5, px, vec4(localHit, mat.emission));
 
-    // Physical Aerial Perspective (distant Rayleigh+Mie haze & seamless horizon dissolve).
-    if (!mat.isHand && isEyeInWater == 0) {
-        vec3 apTrans, apInscatter;
-        evalAerialPerspective(worldPos, -viewDir, mat.skyLight, apTrans, apInscatter);
-        finalLit = finalLit * apTrans + apInscatter;
-    }
+    // Overworld camera transport waits for the current terrain grid and
+    // water interfaces. Screen-space reflections need the local lighting here.
+    #if defined(AERIAL_PERSPECTIVE) && !defined(LUMITHOS_OVERWORLD)
+        if (!mat.isHand && isEyeInWater == 0) {
+            vec3 trans, scatter;
+            evalDimensionFog(worldPos, -viewDir, trans, scatter);
+            finalLit = finalLit * trans + scatter;
+        }
+    #endif
 
     // Optional Debug Visualizations
     #if DEBUG_VIEW == 1 || DEBUG_VIEW == 2

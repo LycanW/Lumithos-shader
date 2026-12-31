@@ -8,11 +8,11 @@
 
 // ============================================================================
 // Physically-Based Spherical Atmosphere (Hillaire 2020):
-// - 3-Media Optical Model: Rayleigh + Cornette-Shanks Mie + 25km Ozone Band
+// - 3-Media Optical Model: Rayleigh + dual-lobe Henyey-Greenstein Mie + 25km Ozone Band
 // - Real-Time Precomputed LUTs: Transmittance (256x64), Multi-Scattering (32x32),
 //   Non-Linear Horizon-Focused Sky-View (192x108)
 // - Physical Sun Disc (limb darkening + exact transmittance), Lunar Disc,
-//   Atmospheric-Extincted Stars + Milky Way, Weather Coupling & Aerial Perspective
+//   Atmospheric-Extincted Stars + Milky Way, Weather Coupling
 // ============================================================================
 
 const float ATMO_BOTTOM_R = 6360.0; // Earth radius (km)
@@ -21,6 +21,9 @@ const float ATMO_H_RAYLEIGH = 8.0;  // Rayleigh scale height (km)
 const float ATMO_H_MIE      = 1.2;  // Mie aerosol scale height (km)
 
 const vec3 ATMO_RAYLEIGH_SCATTER = vec3(5.802e-3, 13.558e-3, 33.100e-3);
+// Total aerosol extinction includes absorption. Scattering is the albedo fraction.
+const float ATMO_MIE_EXTINCTION = 4.440e-3;
+const float ATMO_MIE_ALBEDO = 0.90;
 const vec3 ATMO_OZONE_ABSORB     = vec3(0.650e-3,  1.881e-3,  0.085e-3);
 const vec3 ATMO_GROUND_ALBEDO    = vec3(0.18, 0.20, 0.16);
 
@@ -129,13 +132,18 @@ void atmoSampleMedium(float altKm, float rain,
     float dM = exp(-h / ATMO_H_MIE);
     float dO = max(0.0, 1.0 - abs(h - 25.0) / 15.0);
 
-    float mieBoost = mix(1.0, 4.2, rain);
-    vec3 mieScatBase = vec3(3.996e-3) * mieBoost;
-    vec3 mieAbsBase  = vec3(mix(4.400e-3, 1.600e-3, rain)) * mieBoost;
-
+    float aerosol = ATMO_MIE_EXTINCTION * dM;
+    // Suspended droplets are a low-altitude scattering medium. The LUTs and
+    // finite sight lines see the same change in visibility during rain.
+    float droplets = 0.086 * rain * exp(-h / 0.65);
     scatterR   = ATMO_RAYLEIGH_SCATTER * dR;
-    scatterM   = mieScatBase * dM;
-    extinction = scatterR + (mieScatBase + mieAbsBase) * dM + ATMO_OZONE_ABSORB * dO;
+    scatterM   = vec3(aerosol * ATMO_MIE_ALBEDO + droplets);
+    extinction = scatterR + vec3(aerosol + droplets) + ATMO_OZONE_ABSORB * dO;
+}
+
+// Direct illumination lost to the overcast deck, separate from in-air extinction.
+float atmoWeatherLight(float altitudeKm) {
+    return 1.0 - 0.84 * rainStrength * (1.0 - smoothstep(0.65, 2.5, altitudeKm));
 }
 
 // A homogeneous segment, independent of how the integrator chooses its endpoints.
@@ -245,11 +253,15 @@ vec3 sampleAtmoMultiScatter(float r, float sunMu) {
 
 #if !defined(STAGE_ATMO_TRANS_WRITE) && !defined(STAGE_ATMO_MULTI_WRITE)
 // Direct visibility varies by caller. Multiple scattering always uses the unclamped light direction.
+vec3 atmoScatteringLobe(AtmoSegment segment, vec2 phase) {
+    return segment.rayleigh * phase.x + segment.mie * phase.y;
+}
+
 vec3 atmoLightScatter(AtmoSegment segment, vec2 phase, float radius, float mu,
                       float directMu, float visibility) {
     vec3 singleScatter = vec3(0.0);
     if (visibility > 1e-4) {
-        vec3 direct = segment.rayleigh * phase.x + segment.mie * phase.y;
+        vec3 direct = atmoScatteringLobe(segment, phase);
         singleScatter = direct * sampleAtmoTransmittance(radius, directMu) * visibility;
     }
     vec3 total = segment.rayleigh + segment.mie;
@@ -608,132 +620,6 @@ vec3 evalVisibleSky(vec3 dir, float angularFootprint) {
         return evalSkyAtmosphere(dir, true);
     #else
         return evalDimensionSky(dir, angularFootprint, true);
-    #endif
-}
-
-#if defined(AERIAL_PERSPECTIVE) && defined(LUMITHOS_OVERWORLD)
-struct AerialPath {
-    AtmoSegment medium;
-    float midR;
-    float rainBlend;
-    float dissolve;
-    bool rainy;
-    bool blendSky;
-};
-
-// Both overlays and full fog need the same attenuation. Only full fog samples the sky.
-bool sampleAerialPath(vec3 worldPos, float skyLight, out AerialPath path) {
-    float dist = length(worldPos);
-    if (dist <= 2.0) return false;
-
-    // Keep caves clear while allowing fog over distant shaded cliffs seen from outdoors.
-    float eyeSky = smoothedEyeLightmap().y;
-    float skyMask = smoothstep(0.02, 0.35, max(skyLight, eyeSky * smoothstep(24.0, 96.0, dist)));
-    if (skyMask <= 1e-4) return false;
-
-    float camR = atmoCameraRadius();
-    float surfR = atmoRadiusAtWorldHeight(cameraPosition.y + worldPos.y);
-    path.midR = 0.5 * (camR + surfR);
-    float midAltKm = max(path.midR - ATMO_BOTTOM_R, 0.0);
-    float nearRamp = smoothstep(4.0, 40.0, dist);
-    float opticalKm = dist * (0.0055 * float(FOG_DENSITY)) * nearRamp * skyMask;
-    path.medium = atmoSegment(midAltKm, opticalKm);
-
-    #ifdef LOD_MOD_ACTIVE
-        float maxViewDist = max(lodFarPlane(), 64.0);
-    #else
-        float maxViewDist = max(far, 64.0);
-    #endif
-    float dissolveT = smoothstep(maxViewDist * 0.58, maxViewDist * 0.96, dist) * skyMask;
-    path.dissolve = dissolveT * dissolveT * (0.5 + 0.5 * dissolveT);
-    path.rainy = rainStrength > 1e-3;
-    path.blendSky = path.rainy || path.dissolve > 1e-4;
-    path.rainBlend = 0.0;
-    if (path.rainy) {
-        path.rainBlend = (1.0 - exp(-opticalKm * (0.20 * rainStrength))) * 0.72;
-    }
-    return true;
-}
-
-vec3 finishAerialPath(AerialPath path, vec3 horizonSky, inout vec3 physInscatter) {
-    vec3 trans = path.medium.transmittance;
-    if (path.blendSky) {
-        if (path.rainy) {
-            trans *= (1.0 - path.rainBlend);
-            physInscatter = physInscatter * (1.0 - path.rainBlend) + horizonSky * path.rainBlend;
-        }
-        trans *= (1.0 - path.dissolve);
-        physInscatter = physInscatter * (1.0 - path.dissolve) + horizonSky * path.dissolve;
-    }
-    return saturate(trans);
-}
-#endif
-
-// Transmittance-only counterpart of evalAerialPerspective for callers that attenuate
-// additive specular contributions without needing atmospheric in-scattering.
-vec3 evalAerialTransmittance(vec3 worldPos, vec3 rayDir, float skyLight) {
-    #ifndef AERIAL_PERSPECTIVE
-        return vec3(1.0);
-    #elif !defined(LUMITHOS_OVERWORLD)
-        vec3 trans, inscatter;
-        evalDimensionFog(worldPos, rayDir, trans, inscatter);
-        return trans;
-    #else
-        AerialPath path;
-        if (!sampleAerialPath(worldPos, skyLight, path)) return vec3(1.0);
-        vec3 unused = vec3(0.0);
-        return finishAerialPath(path, vec3(0.0), unused);
-    #endif
-}
-
-// Physical aerial perspective and smooth horizon dissolve.
-// Integrates finite-path Rayleigh + Mie + Ozone single & multiple scattering directly
-// from the same atmospheric medium as the Sky-View LUT (avoiding double-Rayleigh color
-// distortion), then smoothly dissolves chunk edges into the live sky horizon.
-void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
-                           out vec3 outTransmittance, out vec3 outInscatter) {
-    #ifndef AERIAL_PERSPECTIVE
-        outTransmittance = vec3(1.0);
-        outInscatter = vec3(0.0);
-        return;
-    #elif !defined(LUMITHOS_OVERWORLD)
-        evalDimensionFog(worldPos, rayDir, outTransmittance, outInscatter);
-        return;
-    #else
-    AerialPath path;
-    if (!sampleAerialPath(worldPos, skyLight, path)) {
-        outTransmittance = vec3(1.0);
-        outInscatter = vec3(0.0);
-        return;
-    }
-
-    vec3 d = normalize(rayDir);
-    vec3 sunDir = getSunDir();
-    vec3 moonDir = -sunDir;
-
-    float midR = path.midR;
-    AtmoSegment segment = path.medium;
-    vec3 integ = atmoSegmentIntegral(segment);
-
-    float muHoriz = atmoHorizonCos(midR);
-    float rainDirect = 1.0 - 0.72 * rainStrength;
-    float sunAbove = smoothstep(muHoriz - 0.015, muHoriz + 0.015, sunDir.y) * rainDirect;
-    float moonAbove = smoothstep(muHoriz - 0.015, muHoriz + 0.015, moonDir.y) * rainDirect;
-
-    vec3 inScatter = atmoLightScatter(segment, atmoLightPhase(d, sunDir), midR, sunDir.y,
-                                      max(sunDir.y, muHoriz), sunAbove) * ATMO_SUN_IRRADIANCE;
-    inScatter += atmoLightScatter(segment, atmoLightPhase(d, moonDir), midR, moonDir.y,
-                                  max(moonDir.y, muHoriz), moonAbove) * ATMO_MOON_IRRADIANCE;
-
-    vec3 physInscatter = max(inScatter * integ, vec3(0.0));
-
-    vec3 horizonSky = vec3(0.0);
-    if (path.blendSky) {
-        vec3 fogDir = normalize(vec3(d.x, max(d.y, 0.0), d.z));
-        horizonSky = diffuseAtmosphere(fogDir);
-    }
-    outTransmittance = finishAerialPath(path, horizonSky, physInscatter);
-    outInscatter = max(physInscatter, vec3(0.0));
     #endif
 }
 

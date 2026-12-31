@@ -117,7 +117,7 @@ void main() {
     }
     // Only the coarse fluid can be replaced by native water. Keep glass on the
     // ordinary translucent layer even where it overlaps either water mesh.
-    vec4 layer = distantLayerRadiance(lodWorldPos, eyeRay, lodLight.y, L, T);
+    vec4 layer = distantLayerRadiance(px, view, L, T);
     waterRadianceOut = water ? layer : vec4(0.0);
     waterTransmitOut = water ? vec4(T, 1.0) : vec4(1.0);
     writeLayerRGB(water ? vec3(0.0) : layer.rgb, water ? vec3(1.0) : T, layerR, layerG, layerB);

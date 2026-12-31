@@ -103,7 +103,7 @@ vec3 nubisDirect(vec3 p, vec3 direction) {
     float mu = dot(normal, direction);
     vec3 power = isNight() ? ATMO_MOON_IRRADIANCE : ATMO_SUN_IRRADIANCE;
     return power * sampleAtmoTransmittance(radius, max(mu, 0.0))
-         * smoothstep(-0.01, 0.05, mu) * (1.0 - 0.84 * rainStrength);
+         * smoothstep(-0.01, 0.05, mu) * atmoWeatherLight(radius - ATMO_BOTTOM_R);
 }
 
 void nubisViewSpans(vec3 origin, vec3 ray, float limit, out vec2 first, out vec2 second) {

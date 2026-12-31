@@ -12,10 +12,12 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
 
-#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
+#if defined(VOLUMETRIC_CLOUDS) && DEBUG_VIEW == 0
 #define SCREEN_CLOUD_TILES_WRITE
 #include "/lib/environment/ScreenCloud.glsl"
-layout(rgba16f) uniform writeonly image2D scratchImg;
+#endif
+
+#if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 shared uvec4 requests[64];
 
 uvec4 cloudFootprintRequests(vec3 ray) {
@@ -138,13 +140,6 @@ void main() {
     }
 
     vec4 cloud = traceClouds(rayDir, sceneDist, 52);
-    if (cloud.a > 0.9995 && maxOf(cloud.rgb) <= 1e-5) return;
-
-    vec3 lit = imageLoad(colorimg0, px).rgb;
-    vec3 outCol = max(lit * cloud.a + cloud.rgb, vec3(0.0));
-    imageStore(colorimg0, px, vec4(outCol, 1.0));
-    if (isSky) {
-        imageStore(colorimg5, px, vec4(outCol, 1.0));
-    }
+    compositeScreenCloud(px, cloud, isSky);
     #endif
 }

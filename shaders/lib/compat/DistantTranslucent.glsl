@@ -6,7 +6,7 @@
 #include "/lib/frame/Projection.glsl"
 
 #include "/lib/compat/DistantDepth.glsl"
-#include "/lib/translucency/TranslucentLayer.glsl"
+#include "/lib/translucency/LayerAir.glsl"
 #include "/lib/translucency/WaterVolume.glsl"
 #include "/lib/lighting/RasterLighting.glsl"
 #include "/lib/environment/Clouds.glsl"
@@ -65,12 +65,8 @@ void shadeDistantGlass(vec3 view, vec3 N, vec3 color, float alpha, vec2 lightmap
     if (isEyeInWater == 1) immerseWaterLayer(view, T, L);
 }
 
-vec4 distantLayerRadiance(vec3 worldPos, vec3 eyeRay, float skyLight, vec3 L, vec3 T) {
-    if (isEyeInWater == 0) {
-        vec3 airT, airL;
-        evalAerialPerspective(worldPos, eyeRay, skyLight, airT, airL);
-        L = layerAerialPerspective(L, T, airT, airL);
-    }
+vec4 distantLayerRadiance(ivec2 px, vec3 view, vec3 L, vec3 T) {
+    L = worldLayerRadiance(px, view, L, T);
     return packLayerRadiance(L, T);
 }
 #endif

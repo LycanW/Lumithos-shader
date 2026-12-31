@@ -15,7 +15,8 @@ ResolvedScene resolveSceneColor(ivec2 q, CompositeSurface surface) {
     float transMask = 0.0;
     bool hasWorldTranslucent = false;
     bool onlyLodWater = false;
-    vec3 bg = texelFetch(colortex0, q, 0).rgb;
+    vec4 background = texelFetch(colortex0, q, 0);
+    vec3 bg = background.rgb;
     #if DEBUG_VIEW == 0
     vec3 L, T;
     readLayerRGB(texelFetch(colortex6, q, 0).rg, texelFetch(colortex7, q, 0).rg,
@@ -42,15 +43,10 @@ ResolvedScene resolveSceneColor(ivec2 q, CompositeSurface surface) {
     vec2 uv = (vec2(q) + 0.5) * texelSize();
     vec3 unitViewRay = normalize(screenToView(vec3(uv, 0.5)));
     vec3 worldDir = normalize(mat3(gbufferModelViewInverse) * unitViewRay);
-    #ifdef TERRAIN_FOG
-        float farDist = maxVolumetricFogDistance();
-    #else
-        float farDist = deepWaterDistance;
-    #endif
-    float frontDist = sceneSkyDepth(frontDepth) ? farDist : min(length(screenToSceneView(uv, frontDepth)), farDist);
-    float opaqueDist = sceneSkyDepth(opaqueDepth) ? farDist : min(length(screenToSceneView(uv, opaqueDepth)), farDist);
 
     if (isEyeInWater == 1) {
+        float frontDist = sceneSkyDepth(frontDepth) ? deepWaterDistance
+                        : min(length(screenToSceneView(uv, frontDepth)), deepWaterDistance);
         if (maxOf(T) > 0.0) {
             // Attenuate the opaque ray even behind glass, particles or entities.
             // Water exit faces resolve both secondary rays and have zero remaining T.
@@ -78,24 +74,31 @@ ResolvedScene resolveSceneColor(ivec2 q, CompositeSurface surface) {
             bg += traceUnderwaterGodrays(gbufferModelViewInverse[3].xyz, worldDir, frontDist, q);
         }
     } else {
-        #ifdef TERRAIN_FOG
-            // Air behind non-water translucents (stained glass / particles), never inside water.
-            if (isEyeInWater == 0 && !isWaterPixel && hasTranslucent && !isHand && frontDist < opaqueDist - 0.05) {
-                applyVolumetricFog(bg, worldDir, frontDist, opaqueDist, q);
-            }
-        #endif
-        if (hasTranslucent) {
-            bg = bg * T + L;
-        }
-        #ifdef TERRAIN_FOG
-            if (isEyeInWater == 0 && (!isHand || hasTranslucent)) {
-                #ifdef HALF_RES_FRONT_FOG
-                    applyFrontFog(bg, worldDir, frontDist, q, frontDepth, isWaterPixel, isHand);
-                #else
-                    applyVolumetricFog(bg, worldDir, 0.0, frontDist, q);
+        #ifdef LUMI_AIR_PATH
+            if (isEyeInWater == 0 && !isHand && maxOf(T) > 0.0) {
+                bool sky = !isWaterPixel && sceneSkyDepth(opaqueDepth);
+                float distanceBlocks = 0.0;
+                if (nativeWater) {
+                    distanceBlocks = texelFetch(colortex3, q, 0).r;
+                }
+                #ifdef LOD_MOD_ACTIVE
+                    else if (hasLodWater) {
+                        vec3 waterView;
+                        if (distantViewAt(LOD_DEPTH_LIVE, q, waterView)) distanceBlocks = length(waterView);
+                    }
                 #endif
+                else if (!sky) {
+                    distanceBlocks = length(screenToSceneView(uv, opaqueDepth));
+                }
+                vec4 cloud = vec4(0.0, 0.0, 0.0, 1.0);
+                #ifdef VOLUMETRIC_CLOUDS
+                    if (background.a == 0.0) cloud = imageLoad(scratchImg, q);
+                #endif
+                AirPath air = airToDepth(q, distanceBlocks, sky, cloud, !isWaterPixel);
+                bg = bg * air.T + air.L;
             }
         #endif
+        if (hasTranslucent) bg = bg * T + L;
     }
 
     if (hasTranslucent) {
