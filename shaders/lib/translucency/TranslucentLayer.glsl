@@ -1,6 +1,6 @@
 #ifndef FX_LIB_TRANSLUCENT_LAYER_GLSL
 #define FX_LIB_TRANSLUCENT_LAYER_GLSL
-#include "/lib/core/Common.glsl"
+#include "/lib/core/Color.glsl"
 
 // colortex8.rg stores the rounded depth and its residual. Zero marks an unwritten layer.
 const float LAYER_DEPTH_SCALE = 2048.0;
