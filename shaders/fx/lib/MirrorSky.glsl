@@ -1,6 +1,9 @@
 #ifndef LIB_MIRROR_SKY_GLSL
 #define LIB_MIRROR_SKY_GLSL
 
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/frame/Projection.glsl"
+
 #include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/Atmosphere.glsl"
 #ifndef STAGE_OPAQUE_SPECULAR

@@ -1,5 +1,10 @@
 #ifndef LIB_TRANSLUCENT_SSR_GLSL
 #define LIB_TRANSLUCENT_SSR_GLSL
+
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
+
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/SurfaceGuide.glsl"
 #include "/fx/lib/MirrorSky.glsl"
@@ -26,7 +31,7 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3
     if (voxelFallback && directional) {
         vec3 eyeRay = screenToView(vec3((vec2(hit.pixel) + 0.5) / res, 0.5));
         vec3 surface = screenGuideViewPosition(guide, eyeRay);
-        vec3 normal = mat3(gbufferModelView) * unpackNormal16(uint(guide.x));
+        vec3 normal = mat3(gbufferModelView) * lumiUnpackNormal16(uint(guide.x));
         if (dot(normal, surface) > 0.0) normal = -normal;
         vec3 hitWorld = viewToWorld(surface - normal * 0.004);
         if (hasReflectionVoxel(worldToVoxelCell(hitWorld))) return 0.0;

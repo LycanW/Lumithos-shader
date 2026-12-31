@@ -4,6 +4,7 @@
 #define STAGE_VOXEL_GRID_WRITE
 #define STAGE_BRICK_WRITE
 #define STAGE_SUPER_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/lib/SurfaceCacheStorage.glsl"
 #include "/lib/LumistralSamplingStorage.glsl"
 #include "/lib/SceneReset.glsl"

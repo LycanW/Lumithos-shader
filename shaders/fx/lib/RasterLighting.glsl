@@ -1,6 +1,9 @@
 #ifndef LIB_RASTER_LIGHTING_GLSL
 #define LIB_RASTER_LIGHTING_GLSL
 
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/GBuffer.glsl"
+
 #include "/lib/compat/DistantDepth.glsl"
 #include "/lib/surface/GBufferEncoding.glsl"
 
@@ -51,7 +54,7 @@ vec2 rasterFaceLightmap(GBufferMat mat, vec3 worldPos, vec3 viewPos, ivec2 res, 
         vec3 samplePos = fastScreenToViewNdc(ndc, depth);
         if (abs(dot(viewNormal, samplePos - viewPos)) > 0.04) continue;
         uvec2 surface = texelFetch(colortex2, q, 0).rg;
-        if (!gBufferIsGridFace(surface.y) || dot(unpackNormal16(surface.x & 65535u), mat.geoNormal) < 0.999) continue;
+        if (!gBufferIsGridFace(surface.y) || dot(lumiUnpackNormal16(surface.x & 65535u), mat.geoNormal) < 0.999) continue;
         vec2 neighbour = unpackGBufferLight(surface.y).xy;
         vec2 weight = 1.0 - abs(offset);
         result += weight.x * weight.y * (neighbour - local);

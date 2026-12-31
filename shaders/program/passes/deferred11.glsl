@@ -1,3 +1,4 @@
+#include "/program/IrisBindings.glsl"
 #include "/lib/LightFilter.glsl"
 #ifdef DENSE_LIGHT_INPUT
     #define FILTER_SOURCE 3

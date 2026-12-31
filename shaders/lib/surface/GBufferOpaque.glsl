@@ -1,4 +1,6 @@
-#include "/lib/Resources.glsl"
+#include "/lib/surface/GBuffer.glsl"
+#include "/lib/surface/LabPBR.glsl"
+
 #include "/lib/surface/GBufferOpaqueFeatures.glsl"
 
     #include "/lib/surface/MaterialMaps.glsl"

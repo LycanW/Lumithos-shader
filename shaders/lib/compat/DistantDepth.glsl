@@ -1,6 +1,7 @@
 #ifndef LIB_DISTANT_DEPTH_GLSL
 #define LIB_DISTANT_DEPTH_GLSL
-#include "/lib/Resources.glsl"
+
+#include "/lib/frame/Projection.glsl"
 
 #if defined(DISTANT_HORIZONS) || defined(VOXY)
 #define LOD_MOD_ACTIVE

@@ -1,7 +1,6 @@
 #ifndef LIB_EMITTER_STORAGE_GLSL
 #define LIB_EMITTER_STORAGE_GLSL
 
-#include "/lib/Resources.glsl"
 
 struct SceneLight {
     vec4 posAndPower;  // xyz: voxel-space emitter center/centroid, w: local sampling reach [4..16]

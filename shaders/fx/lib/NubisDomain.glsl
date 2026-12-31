@@ -1,7 +1,6 @@
 #ifndef LIB_NUBIS_DOMAIN_GLSL
 #define LIB_NUBIS_DOMAIN_GLSL
 
-#include "/lib/Resources.glsl"
 #include "/fx/lib/NubisLowPreset.glsl"
 
 const mat2 nubisQuarterTurn = mat2(0.0, 1.0, -1.0, 0.0);

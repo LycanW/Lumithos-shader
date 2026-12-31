@@ -1,6 +1,9 @@
 #ifndef LIB_SCREEN_REFLECTION_TRACE_GLSL
 #define LIB_SCREEN_REFLECTION_TRACE_GLSL
 
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/frame/Projection.glsl"
+
 #include "/lib/compat/DistantDepth.glsl"
 
 // Current-frame depth pyramid for water and other translucent reflectors.
@@ -20,7 +23,7 @@ vec3 screenGuideViewPosition(vec4 guide, vec3 eyeRay) {
 }
 
 vec3 screenGuideViewNormal(float encoded, vec3 eyeRay) {
-    vec3 normal = mat3(gbufferModelView) * unpackNormal16(uint(encoded) & 65535u);
+    vec3 normal = mat3(gbufferModelView) * lumiUnpackNormal16(uint(encoded) & 65535u);
     return dot(normal, eyeRay) > 0.0 ? -normal : normal;
 }
 

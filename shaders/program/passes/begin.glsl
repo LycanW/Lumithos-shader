@@ -3,6 +3,7 @@
 // Uses last frame's L1-resident superOccTex (600B) + L2-resident brickOccTex (38KB) so ~95% of
 // empty air/underground workgroups exit in 1 cached texture read without touching voxelGridImg!
 #define STAGE_VOXEL_GRID_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/lib/LumistralSamplingStorage.glsl"
 #include "/lib/SceneReset.glsl"
 #include "/lib/EmitterOrder.glsl"

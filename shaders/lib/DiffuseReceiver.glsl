@@ -1,6 +1,9 @@
 #ifndef LIB_DIFFUSE_RECEIVER_GLSL
 #define LIB_DIFFUSE_RECEIVER_GLSL
 
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/GBuffer.glsl"
+
 #include "/lib/DiffuseSampling.glsl"
 #include "/fx/lib/VoxelTraceHit.glsl"
 

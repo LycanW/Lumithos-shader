@@ -1,4 +1,5 @@
-#include "/lib/Resources.glsl"
+#include "/program/IrisBindings.glsl"
+#include "/lib/surface/GBuffer.glsl"
 #include "/lib/compat/DistantSurface.glsl"
 
 in vec4 lodColor;

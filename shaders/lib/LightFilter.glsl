@@ -1,6 +1,8 @@
 #ifndef LIB_LIGHT_FILTER_GLSL
 #define LIB_LIGHT_FILTER_GLSL
 
+#include "/lib/frame/Projection.glsl"
+
 #include "/lib/DiffuseSampling.glsl"
 #include "/lib/SpecularSampling.glsl"
 #include "/lib/SurfaceGuide.glsl"

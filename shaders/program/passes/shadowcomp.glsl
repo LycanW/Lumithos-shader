@@ -1,6 +1,7 @@
 // Fast path dispatches one invocation and touches only the count header.
 // Sorting and hole reuse are confined to an overfull resource domain.
 #define SELECT_SCENE_SOURCES
+#include "/program/IrisBindings.glsl"
 #include "/lib/SourceBudget.glsl"
 
 layout(local_size_x = 1) in;

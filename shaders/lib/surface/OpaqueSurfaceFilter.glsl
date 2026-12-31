@@ -1,5 +1,9 @@
 #ifndef LIB_OPAQUE_SURFACE_FILTER_GLSL
 #define LIB_OPAQUE_SURFACE_FILTER_GLSL
+
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/frame/Projection.glsl"
+
 #include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/ScreenReflectionTrace.glsl"
 
@@ -9,7 +13,7 @@ vec3 filteredOpaqueSurface(ivec2 px, vec2 pixelPos, vec4 hitGuide, float toleran
     vec2 offset = clamp(pixelPos - (vec2(px) + 0.5), vec2(-0.5), vec2(0.5));
     ivec2 side = ivec2(sign(offset));
     vec2 f = abs(offset);
-    vec3 hitNormal = unpackNormal16(uint(hitGuide.x));
+    vec3 hitNormal = lumiUnpackNormal16(uint(hitGuide.x));
     vec3 center = opaqueRadianceTexel(px);
     vec3 color = center;
     for (int i = 1; i < 4; ++i) {
@@ -17,7 +21,7 @@ vec3 filteredOpaqueSurface(ivec2 px, vec2 pixelPos, vec4 hitGuide, float toleran
         ivec2 q = clamp(px + corner * side, ivec2(0), lastPx);
         vec4 other = texelFetch(prevGuideTex, q + guideOffset, 0);
         if (!screenDepthMatches(other.w, abs(other.w - hitGuide.w), tolerance)) continue;
-        if (!screenNormalMatches(dot(hitNormal, unpackNormal16(uint(other.x))), 0.9)) continue;
+        if (!screenNormalMatches(dot(hitNormal, lumiUnpackNormal16(uint(other.x))), 0.9)) continue;
         if (limitEmission && texelFetch(colortex5, q, 0).a > 0.0) continue;
         color += bilinearTapWeight(f, corner) * (opaqueRadianceTexel(q) - center);
     }

@@ -1,7 +1,6 @@
 #ifndef LIB_SCENE_GEO_GLSL
 #define LIB_SCENE_GEO_GLSL
 
-#include "/lib/Resources.glsl"
 
 ivec2 sceneAtlasSize() {
     return max(textureSize(lumiBlockAtlas, 0), ivec2(1));

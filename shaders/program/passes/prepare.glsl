@@ -1,7 +1,7 @@
 
 // Pass: Build Level-1 4x4x4 brick occupancy (40 x 24 x 40) from voxelGridTex.
 #define STAGE_BRICK_WRITE
-#include "/lib/Resources.glsl"
+#include "/program/IrisBindings.glsl"
 
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 const ivec3 workGroups = ivec3(10, 6, 10); // exact 40 x 24 x 40 bricks

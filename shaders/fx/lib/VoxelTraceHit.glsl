@@ -1,6 +1,8 @@
 #ifndef LIB_VOXEL_TRACE_HIT_GLSL
 #define LIB_VOXEL_TRACE_HIT_GLSL
 
+#include "/lib/surface/LabPBR.glsl"
+
 #include "/fx/lib/SceneGeo.glsl"
 
 const uint VGR_CUBE_HIT = 1u << 31u;

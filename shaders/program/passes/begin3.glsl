@@ -2,6 +2,7 @@
 // Pass: Hillaire 2020 Non-Linear Horizon-Focused Sky-View LUT (192 x 108)
 // Integrates Sun + Moon single & multi-scattering through Rayleigh + Mie + Ozone + Rain Overcast.
 #define STAGE_ATMO_SKY_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/Atmosphere.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1

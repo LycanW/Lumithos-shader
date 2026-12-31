@@ -1,3 +1,6 @@
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/frame/Projection.glsl"
+
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(LIB_VOXEL_GLOBAL_REFLECTION_GLSL)
 #include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/ScreenReflectionTrace.glsl"
@@ -5,7 +8,7 @@
 // and normal describe that very surface, including at its filtering taps.
 bool rasterMatchesReflectionHit(ivec2 px, vec4 guide, TraceHit hit, vec2 res, float voxelId, float tolerance) {
     if (guide.w <= 0.0 || guide.y != voxelId) return false;
-    vec3 normal = unpackNormal16(uint(guide.x) & 65535u);
+    vec3 normal = lumiUnpackNormal16(uint(guide.x) & 65535u);
     if (dot(normal, hit.normal) < 0.9) return false;
 
     vec3 eyeRay = screenToView(vec3((vec2(px) + 0.5) / res, 0.5));

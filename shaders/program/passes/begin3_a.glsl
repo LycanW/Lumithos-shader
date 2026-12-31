@@ -1,5 +1,6 @@
 
 #define STAGE_NUBIS_WEATHER_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/Atmosphere.glsl"
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #include "/fx/lib/NubisLowClouds.glsl"

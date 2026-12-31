@@ -1,6 +1,8 @@
 #ifndef LIB_EMITTER_ATLAS_GLSL
 #define LIB_EMITTER_ATLAS_GLSL
 
+#include "/lib/surface/LabPBR.glsl"
+
 #include "/fx/lib/SceneGeo.glsl"
 #include "/lib/EmitterStorage.glsl"
 

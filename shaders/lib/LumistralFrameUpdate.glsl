@@ -1,6 +1,9 @@
 #ifndef LIB_LUMISTRAL_FRAME_UPDATE_GLSL
 #define LIB_LUMISTRAL_FRAME_UPDATE_GLSL
 
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/GBuffer.glsl"
+
 #include "/lib/LumistralPath.glsl"
 
 // ============================================================================

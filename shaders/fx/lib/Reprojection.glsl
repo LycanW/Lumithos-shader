@@ -1,7 +1,6 @@
 #ifndef LIB_REPROJECTION_GLSL
 #define LIB_REPROJECTION_GLSL
 
-#include "/lib/Resources.glsl"
 
 #ifdef ENTITY_REFLECTION_HISTORY
 uniform sampler2D glossHistoryTex;

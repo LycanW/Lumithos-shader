@@ -7,6 +7,14 @@
 // - DilateMotionVector (official FSR 3.1 sign: mv = prevUV - currUV) -> lightGuideImg (rgba32f).
 // - ReconstructPrevDepth via atomicMax into binding 7 SSBO.
 // - Writes raw reactive / transparency-composition masks + farthestDepthInMeters -> scratchImg tile (1, 0).
+
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/camera/HdrLayout.glsl"
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/GBuffer.glsl"
+#include "/lib/surface/LabPBR.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
+
 #include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/CompositeDepth.glsl"
 #include "/fx/lib/WaterVolume.glsl"

@@ -1,4 +1,4 @@
-#include "/lib/Resources.glsl"
+#include "/lib/frame/Projection.glsl"
 
 in vec4 at_tangent;
 #ifndef TRANSLUCENT_ENTITY

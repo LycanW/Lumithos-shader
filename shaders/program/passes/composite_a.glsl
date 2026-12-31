@@ -3,6 +3,8 @@
 // Reference: ffx_fsr3upscaler_shading_change_pyramid.h + ffx_fsr3upscaler_luma_pyramid.h
 // Runs at render resolution (16x16 workgroups -> 1 pixel/thread, zero dynamic array indexing)
 // and reduces in shared memory into Mip 0 (rRes/2) + FarthestDepthMip1, Mip 1 (rRes/4), Mip 2 (rRes/8).
+#include "/program/IrisBindings.glsl"
+#include "/lib/frame/Projection.glsl"
 #include "/fx/lib/FSR3.glsl"
 
 layout(local_size_x = 16, local_size_y = 16) in;

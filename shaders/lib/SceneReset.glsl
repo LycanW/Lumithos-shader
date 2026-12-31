@@ -1,7 +1,6 @@
 #ifndef LIB_SCENE_RESET_GLSL
 #define LIB_SCENE_RESET_GLSL
 
-#include "/lib/Resources.glsl"
 
 void resetSurface(uint slot) {
     for (int f = 0; f < 6; ++f) surfacePool.surfaces[slot].face[f] = 0u;

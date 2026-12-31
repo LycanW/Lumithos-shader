@@ -1,3 +1,4 @@
+#include "/program/IrisBindings.glsl"
 #include "/lib/LightFilter.glsl"
 #ifdef DENSE_LIGHT_INPUT
     // One 8-direction ring, with an independent projected radius per lobe.

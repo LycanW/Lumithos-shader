@@ -1,5 +1,6 @@
 // Count coarse claims. Only a potentially overfull table needs a
 // second pass to exclude false positives before the stable selection.
+#include "/program/IrisBindings.glsl"
 #include "/lib/EmitterOrder.glsl"
 layout(local_size_x = 512) in;
 #include "/lib/EmitterScan.glsl"

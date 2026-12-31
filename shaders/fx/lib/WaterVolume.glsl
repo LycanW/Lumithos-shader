@@ -1,5 +1,9 @@
 #ifndef LIB_WATER_VOLUME_GLSL
 #define LIB_WATER_VOLUME_GLSL
+
+#include "/lib/surface/EyeLightmap.glsl"
+#include "/lib/frame/ShadowProjection.glsl"
+
 #include "/lib/core/Math.glsl"
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"

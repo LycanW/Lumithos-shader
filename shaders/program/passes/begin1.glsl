@@ -2,6 +2,7 @@
 // Pass: Hillaire 2020 Transmittance LUT (256 x 64)
 // Integrates exact spectral optical depth through Rayleigh + Mie + 25km Ozone atmosphere.
 #define STAGE_ATMO_TRANS_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/Atmosphere.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

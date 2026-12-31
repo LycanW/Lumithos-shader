@@ -1,6 +1,9 @@
 #ifndef LIB_EMITTER_CONTRIBUTION_GLSL
 #define LIB_EMITTER_CONTRIBUTION_GLSL
 
+#include "/lib/surface/LabPBR.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
+
 #include "/lib/EmitterGeometry.glsl"
 #include "/lib/EmitterIndex.glsl"
 #include "/fx/lib/VoxelTraceHit.glsl"

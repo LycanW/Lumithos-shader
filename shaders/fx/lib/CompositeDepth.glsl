@@ -1,5 +1,8 @@
 #ifndef LIB_COMPOSITE_DEPTH_GLSL
 #define LIB_COMPOSITE_DEPTH_GLSL
+
+#include "/lib/frame/Projection.glsl"
+
 #include "/fx/lib/TranslucentLayer.glsl"
 
 #include "/fx/lib/FSR3.glsl"

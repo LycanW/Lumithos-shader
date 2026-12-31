@@ -1,4 +1,4 @@
-#include "/lib/Resources.glsl"
+#include "/lib/frame/ShadowProjection.glsl"
 
 void readShadowVertex(out vec3 voxelPos, out vec2 texCoord, out float skyLight) {
     vec3 viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;

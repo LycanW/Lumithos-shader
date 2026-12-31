@@ -1,5 +1,6 @@
 // Compact accepted emitter IDs into per-cell ranges for the camera
 // and publish the emitter snapshot used to refresh the alias grid.
+#include "/program/IrisBindings.glsl"
 #include "/lib/EmitterIndex.glsl"
 #include "/lib/EmitterUpdates.glsl"
 #include "/lib/EmitterOrder.glsl"

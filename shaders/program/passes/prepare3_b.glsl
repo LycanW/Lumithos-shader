@@ -1,4 +1,5 @@
 #define LUMISTRAL_SAMPLING_BUILD
+#include "/program/IrisBindings.glsl"
 #include "/lib/LumistralPath.glsl"
 
 layout(local_size_x = 64) in;

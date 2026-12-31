@@ -4,6 +4,11 @@
 // D0 selects an emitter at the primary receiver and traces its visibility.
 // D1 and D2 reuse the proposal identity for reverse MIS. No cache history is
 // overwritten: only this frame's guide tiles are borrowed until reconstruction.
+#include "/program/IrisBindings.glsl"
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/surface/GBuffer.glsl"
+#include "/lib/surface/LabPBR.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
 #include "/lib/LumistralPath.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

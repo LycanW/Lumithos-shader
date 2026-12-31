@@ -1,6 +1,6 @@
 // Scan one sprite per workgroup, including the one-texel border in each mip.
 // A zero result always means full geometry. Recompute even for animated tiles.
-#include "/lib/Resources.glsl"
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/VoxelOccupancy.glsl"
 layout(local_size_x = 32) in;
 const ivec3 workGroups = ivec3(2048, 1, 1);

@@ -1,4 +1,5 @@
 layout(local_size_x = 128) in;
+#include "/program/IrisBindings.glsl"
 #include "/lib/EmitterOrder.glsl"
 #include "/lib/EmitterScan.glsl"
 const ivec3 workGroups = ivec3(512, 1, 1);

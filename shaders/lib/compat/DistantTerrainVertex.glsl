@@ -1,4 +1,5 @@
-#include "/lib/Resources.glsl"
+#include "/lib/frame/Projection.glsl"
+
 #include "/lib/compat/DistantBlockLight.glsl"
 
 uniform mat4 dhProjection;

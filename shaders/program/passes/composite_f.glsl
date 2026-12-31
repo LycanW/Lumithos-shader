@@ -4,6 +4,7 @@
 // SHaRC samples separately so full-screen FSR threads never carry a ray path.
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(0.0625, 0.0625);
+#include "/program/IrisBindings.glsl"
 #include "/lib/LumistralFrameUpdate.glsl"
 
 void main() {

@@ -1,6 +1,7 @@
 // Non-terrain shadow draws use assembled triangles to capture entity geometry and textures.
-#define STAGE_VOXEL_GRID_WRITE
-#define STAGE_ENTITY_CAPTURE
+
+#include "/lib/surface/LabPBR.glsl"
+
 #include "/fx/lib/SceneGeo.glsl"
 
 layout(triangles) in;

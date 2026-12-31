@@ -1,4 +1,5 @@
 
+#include "/program/IrisBindings.glsl"
 #include "/lib/ShadowVertex.glsl"
 
 out vec3  vVoxelPos;

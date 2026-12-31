@@ -2,6 +2,8 @@
 // Official AMD FidelityFX FSR 3.1.4 Pass 5: Accumulate (MIT).
 // Reference: ffx_fsr3upscaler_accumulate.h + ffx_fsr3upscaler_upsample.h + ffx_fsr3upscaler_reproject.h
 // Runs at full display resolution (displayRes) for both 1.0x Native AA and 0.5x..0.77x Upscaling.
+#include "/program/IrisBindings.glsl"
+#include "/lib/frame/Projection.glsl"
 #include "/fx/lib/FSR3.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

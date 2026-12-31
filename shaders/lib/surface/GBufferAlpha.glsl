@@ -1,3 +1,6 @@
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/EyeLightmap.glsl"
+
 #include "/fx/lib/TranslucentLayer.glsl"
 #ifdef TRANSLUCENT_HAND
 uniform ivec2 eyeBrightness;

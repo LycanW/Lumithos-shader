@@ -3,6 +3,10 @@
 // 1) Downsample Bloom L3 -> L4 (resolution-independent stride loop).
 // 2) Meter scene HDR and update temporal auto exposure.
 // 3) Estimate the illuminant for auto white balance.
+#include "/program/IrisBindings.glsl"
+#include "/lib/camera/HdrLayout.glsl"
+#include "/lib/surface/GBuffer.glsl"
+#include "/lib/surface/LabPBR.glsl"
 #include "/fx/lib/Bloom.glsl"
 #include "/fx/lib/Camera.glsl"
 

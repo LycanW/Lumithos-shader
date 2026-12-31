@@ -1,7 +1,6 @@
 #ifndef LIB_WATER_GLSL
 #define LIB_WATER_GLSL
 
-#include "/lib/Resources.glsl"
 #include "/lib/frame/FrameAtlas.glsl"
 
 // ============================================================================

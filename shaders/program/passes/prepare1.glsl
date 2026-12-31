@@ -1,5 +1,5 @@
 #define STAGE_SUPER_WRITE
-#include "/lib/Resources.glsl"
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/VoxelOccupancy.glsl"
 
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;

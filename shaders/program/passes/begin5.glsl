@@ -1,5 +1,6 @@
 
 #define STAGE_CLOUD_LIGHT_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/Clouds.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

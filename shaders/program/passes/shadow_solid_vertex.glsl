@@ -5,6 +5,7 @@
 #define LUMI_TERRAIN_QUADS
 
 #define STAGE_VOXEL_GRID_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/SceneGeo.glsl"
 #include "/lib/ShadowVertex.glsl"
 #include "/fx/lib/TerrainGrid.glsl"

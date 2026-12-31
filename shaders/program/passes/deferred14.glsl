@@ -1,4 +1,8 @@
 
+#include "/program/IrisBindings.glsl"
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/GBuffer.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
 #include "/fx/lib/Clouds.glsl"
 #include "/lib/compat/DistantDepth.glsl"
 #include "/lib/surface/GBufferEncoding.glsl"

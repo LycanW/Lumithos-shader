@@ -15,6 +15,7 @@
     const bool colortex5Clear = false;
 */
 
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/CameraOutput.glsl"
 #include "/fx/lib/TranslucentLayer.glsl"
 #if defined(CAMERA_VIEWFINDER) && DEBUG_VIEW == 0

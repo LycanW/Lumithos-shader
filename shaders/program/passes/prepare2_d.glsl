@@ -1,4 +1,6 @@
 #define STAGE_VOXEL_CELL_BOUNDS
+#define STAGE_VOXEL_GRID_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/VoxelClassification.glsl"
 #include "/lib/VoxelCellBounds.glsl"
 #include "/fx/lib/VoxelPrimitiveBounds.glsl"

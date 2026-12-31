@@ -1,7 +1,6 @@
 #ifndef LIB_SURFACE_CACHE_STORAGE_GLSL
 #define LIB_SURFACE_CACHE_STORAGE_GLSL
 
-#include "/lib/Resources.glsl"
 
 // Only the first reservation of a slot can publish a job. Thus the queue
 // needs at most SC_TOTAL_SLOTS entries, even at higher render resolutions.

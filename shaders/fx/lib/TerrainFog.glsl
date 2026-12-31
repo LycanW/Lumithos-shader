@@ -1,5 +1,9 @@
 #ifndef LIB_TERRAIN_FOG_GLSL
 #define LIB_TERRAIN_FOG_GLSL
+
+#include "/lib/surface/EyeLightmap.glsl"
+#include "/lib/frame/ShadowProjection.glsl"
+
 #include "/fx/lib/TerrainGrid.glsl"
 
 #ifdef TERRAIN_FOG

@@ -1,4 +1,5 @@
-#include "/lib/Resources.glsl"
+#include "/lib/frame/Projection.glsl"
+
 #include "/lib/surface/GBufferOpaqueFeatures.glsl"
 
     in vec4 at_tangent;

@@ -1,3 +1,4 @@
+#include "/program/IrisBindings.glsl"
 #include "/lib/EmitterScratch.glsl"
 #include "/lib/EmitterBuild.glsl"
 #include "/fx/lib/SceneGeo.glsl"

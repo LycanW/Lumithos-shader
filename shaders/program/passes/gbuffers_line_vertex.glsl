@@ -1,5 +1,6 @@
 
-#include "/lib/Resources.glsl"
+#include "/program/IrisBindings.glsl"
+#include "/lib/frame/Projection.glsl"
 
 in float LineWidth;
 out vec4 vColor;

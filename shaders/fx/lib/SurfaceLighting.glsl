@@ -1,6 +1,8 @@
 #ifndef LIB_SURFACE_LIGHTING_GLSL
 #define LIB_SURFACE_LIGHTING_GLSL
 
+#include "/lib/surface/LabPBR.glsl"
+
 #include "/fx/lib/VoxelTraceHit.glsl"
 
 // Response of a traced surface to incident direct and cached light.

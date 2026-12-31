@@ -1,4 +1,6 @@
 #define STAGE_COMPUTE
+#include "/program/IrisBindings.glsl"
+#include "/lib/frame/Projection.glsl"
 #include "/lib/compat/DistantTranslucent.glsl"
 
 // Voxy renders its translucent pass during opaque G-Buffer generation, before

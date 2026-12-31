@@ -1,6 +1,5 @@
 #ifndef LIB_TERRAIN_GRID_GLSL
 #define LIB_TERRAIN_GRID_GLSL
-#include "/lib/Resources.glsl"
 
 uint terrainHashMix(uint h) {
     h = (h ^ (h >> 16u)) * 0x21f0aaadu;

@@ -1,3 +1,6 @@
+#include "/program/IrisBindings.glsl"
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/frame/Projection.glsl"
 #include "/lib/core/Bilinear.glsl"
 #include "/lib/LightFilter.glsl"
 #include "/lib/SurfaceGuide.glsl"
@@ -32,7 +35,7 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
         ivec2 k=bilinearCorner(i), q=b.origin+k;
         if(!inFrame(q)) continue;
         vec4 prev=texelFetch(prevGuideTex,q+prevGuideOffset(frameCounter-1),0);
-        if(prev.w<=0.0 || dot(s.face,unpackNormal16(uint(prev.x)))<0.9) continue;
+        if(prev.w<=0.0 || dot(s.face,lumiUnpackNormal16(uint(prev.x)))<0.9) continue;
         #ifdef SPECULAR_REFLECTIONS
             if (historyHasGloss(prev) != (s.rough >= 0.0)) continue;
         #endif
@@ -40,7 +43,7 @@ Footprint previousFootprint(vec2 pos,vec3 receiver,FilterSurface s,vec2 jitter,f
         vec3 ray=vec3((ndc+gbufferPreviousProjection[2].xy)/vec2(gbufferPreviousProjection[0][0],gbufferPreviousProjection[1][1]),-1.0);
         float gap=abs(dot(prev.w*ray-receiver,n));
         if(gap>max(0.008,-receiver.z*(0.01+2.0*texelSize().y))) continue;
-        float cosine=dot(s.normal,unpackNormal16(uint(prev.y)));
+        float cosine=dot(s.normal,lumiUnpackNormal16(uint(prev.y)));
         if(cosine<0.0) continue;
         float tapWeight=bilinearTapWeight(f,k);
         b.weights[i]=tapWeight;

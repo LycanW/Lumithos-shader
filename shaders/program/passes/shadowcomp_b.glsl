@@ -1,6 +1,7 @@
 
 // Finish the integral with a column-wise scan.
 #define STAGE_EMITTER_ATLAS_BUILD
+#include "/program/IrisBindings.glsl"
 #include "/lib/EmitterAtlas.glsl"
 
 layout(local_size_x = 128) in;

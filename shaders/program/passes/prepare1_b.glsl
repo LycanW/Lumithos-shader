@@ -1,3 +1,4 @@
+#include "/program/IrisBindings.glsl"
 #include "/lib/EmitterOrder.glsl"
 #include "/lib/EmitterMeasure.glsl"
 layout(local_size_x = 128) in;

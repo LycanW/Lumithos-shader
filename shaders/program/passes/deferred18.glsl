@@ -1,4 +1,5 @@
-#include "/lib/Resources.glsl"
+#include "/program/IrisBindings.glsl"
+#include "/lib/history/GuideLayout.glsl"
 
 // The lighting denoiser has finished with lightGuideImg. Composite overwrites
 // it after translucency. Store depth bounds here without another frame buffer.

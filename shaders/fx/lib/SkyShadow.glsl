@@ -1,6 +1,8 @@
 #ifndef LIB_SKY_SHADOW_GLSL
 #define LIB_SKY_SHADOW_GLSL
 
+#include "/lib/frame/ShadowProjection.glsl"
+
 #include "/fx/lib/Clouds.glsl"
 
 vec3 shadowRawClip(vec3 worldPos) {

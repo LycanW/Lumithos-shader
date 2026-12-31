@@ -1,7 +1,6 @@
 #ifndef LIB_SPECULAR_SAMPLING_GLSL
 #define LIB_SPECULAR_SAMPLING_GLSL
 
-#include "/lib/Resources.glsl"
 
 int glossRowParity(int x) {
     return (x ^ frameCounter) & 1;

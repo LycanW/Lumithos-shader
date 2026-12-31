@@ -1,7 +1,6 @@
 #ifndef LIB_CAMERA_GLSL
 #define LIB_CAMERA_GLSL
 
-#include "/lib/Resources.glsl"
 
 const uint CAMERA_METER_BINS = 128u;
 const float CAMERA_METER_MIN_LOG = -16.0;

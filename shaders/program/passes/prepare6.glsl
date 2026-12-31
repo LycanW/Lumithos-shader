@@ -1,5 +1,6 @@
 #define WRITE_WATER_BEAMS
 #define UPDATE_WATER_HEIGHT
+#include "/program/IrisBindings.glsl"
 #include "/lib/core/Math.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/Water.glsl"

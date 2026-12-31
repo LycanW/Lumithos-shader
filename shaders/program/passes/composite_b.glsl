@@ -8,6 +8,8 @@
 // - UpdateAccumulation -> persists (currLuma, nextAccumulation) to taaHistImg tile (currSide, 2).
 // - ComputeThinFeatureConfidence -> writes NewLocks to taaHistImg tile (2, 1).
 // - Writes DilatedReactiveMasks (REACTIVE, DISOCCLUSION, SHADING_CHANGE, ACCUMULATION) -> diffuseWorkImg tile (0, 0).
+#include "/program/IrisBindings.glsl"
+#include "/lib/frame/Projection.glsl"
 #include "/fx/lib/FSR3.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

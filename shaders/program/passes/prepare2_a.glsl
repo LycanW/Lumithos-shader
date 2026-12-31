@@ -1,5 +1,6 @@
 // Reserve whole distributions in stable claim order. On overflow, skip
 // a distribution that cannot fit and continue. Geometry stays visible.
+#include "/program/IrisBindings.glsl"
 #include "/lib/EmitterScratch.glsl"
 layout(local_size_x = 512) in;
 #include "/lib/EmitterScan.glsl"

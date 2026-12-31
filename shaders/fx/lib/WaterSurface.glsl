@@ -1,5 +1,9 @@
 #ifndef FX_LIB_WATER_SURFACE_GLSL
 #define FX_LIB_WATER_SURFACE_GLSL
+
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/frame/Projection.glsl"
+
 #include "/fx/lib/TranslucentLayer.glsl"
 #include "/fx/lib/WaterVolume.glsl"
 #include "/lib/TranslucentSSR.glsl"
@@ -62,7 +66,7 @@ bool waterBoundaryReceiver(vec3 view, vec3 dir, vec3 entryNormal, float estimate
         vec3 cameraRay = screenToView(vec3(center, 0.5));
         vec3 toFace = screenGuideViewPosition(guide, cameraRay) - view;
         if (dot(toFace, viewNormal) >= -0.001) break;
-        vec3 n = mat3(gbufferModelView) * unpackNormal16(uint(guide.x));
+        vec3 n = mat3(gbufferModelView) * lumiUnpackNormal16(uint(guide.x));
         float facing = -dot(viewDir, n);
         if (facing < 0.001) break;
         t = -dot(toFace, n) / facing;

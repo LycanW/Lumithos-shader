@@ -1,3 +1,4 @@
+#include "/program/IrisBindings.glsl"
 #include "/lib/compat/DistantSurface.glsl"
 #include "/lib/compat/DistantBlockLight.glsl"
 #include "/lib/compat/DistantTranslucent.glsl"

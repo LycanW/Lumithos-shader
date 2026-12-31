@@ -2,6 +2,7 @@
 // Pass: Hillaire 2020 Isotropic Multi-Scattering LUT (32 x 32)
 // 1 workgroup per texel (64 Fibonacci sphere directions reduced in shared memory) -> ~0.015ms!
 #define STAGE_ATMO_MULTI_WRITE
+#include "/program/IrisBindings.glsl"
 #include "/fx/lib/Atmosphere.glsl"
 
 layout(local_size_x = 64, local_size_y = 1) in;

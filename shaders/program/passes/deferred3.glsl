@@ -1,3 +1,6 @@
+#include "/program/IrisBindings.glsl"
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/GBuffer.glsl"
 #include "/lib/LightFilter.glsl"
 #include "/lib/SurfaceGuide.glsl"
 
@@ -12,7 +15,7 @@ layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
 vec4 diffuseInput(ivec2 p, uint normals, float z) {
     if (z <= 0.0 || !diffuseField(p)) return vec4(0,0,0,-1);
     if (diffuseTraced(p)) return texelFetch(colortex3,p,0);
-    vec3 face = unpackNormal16(normals & 65535u), n = unpackNormal16(normals >> 16u);
+    vec3 face = lumiUnpackNormal16(normals & 65535u), n = lumiUnpackNormal16(normals >> 16u);
     vec4 sum = vec4(0.0);
     float total = 0.0;
     for (int y = -1; y <= 1; y += 2) for (int x = -1; x <= 1; x += 2) {

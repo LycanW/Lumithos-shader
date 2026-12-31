@@ -4,22 +4,8 @@
 layout(location = 0) out uvec2 materialOut;
 layout(location = 1) out uvec2 surfaceOut;
 
-vec2 voxyOctEncode(vec3 n) {
-    n /= (abs(n.x) + abs(n.y) + abs(n.z) + 1e-8);
-    if (n.z < 0.0) {
-        vec2 s = vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-        n.xy = (1.0 - abs(n.yx)) * s;
-    }
-    return n.xy * 0.5 + 0.5;
-}
-
-uint voxyPackNormal16(vec3 n) {
-    uvec2 q = uvec2(round(clamp(voxyOctEncode(n), 0.0, 1.0) * 254.0));
-    return q.x | (q.y << 8u);
-}
-
 uvec2 voxyPackGBuffer1(vec3 normal, vec2 lightmap) {
-    uint n16 = voxyPackNormal16(normal);
+    uint n16 = lumiPackNormal16(normal);
     return uvec2(n16 | (n16 << 16u), packGBufferLight(lightmap, 1.0, false));
 }
 

@@ -1,6 +1,8 @@
 #ifndef LIB_CAMERA_OUTPUT_GLSL
 #define LIB_CAMERA_OUTPUT_GLSL
 
+#include "/lib/camera/HdrLayout.glsl"
+
 #include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/Bloom.glsl"
 #include "/fx/lib/Camera.glsl"

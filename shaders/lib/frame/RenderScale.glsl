@@ -1,6 +1,5 @@
 #ifndef LIB_RENDER_SCALE_GLSL
 #define LIB_RENDER_SCALE_GLSL
-#include "/lib/Resources.glsl"
 
 #if defined(TAA_ENABLED) && RENDER_SCALE == 1
 const vec2 dispatchScale = vec2(0.7693, 0.3847);

@@ -1,7 +1,6 @@
 #ifndef LIB_DIFFUSE_SAMPLING_GLSL
 #define LIB_DIFFUSE_SAMPLING_GLSL
 
-#include "/lib/Resources.glsl"
 
 // Matches the indirect dispatch dimensions in shaders.properties.
 #if DEBUG_VIEW == 1 || DIFFUSE_TRACE_RES == 2

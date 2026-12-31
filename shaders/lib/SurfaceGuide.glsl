@@ -1,7 +1,9 @@
 #ifndef LIB_SURFACE_GUIDE_GLSL
 #define LIB_SURFACE_GUIDE_GLSL
 
-#include "/lib/Resources.glsl"
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/GBuffer.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
 
 // Current-frame filtering and next-frame reprojection classify the same lobe.
 // Their depths, normal encodings and invalid-pixel sentinels are distinct.
@@ -48,11 +50,11 @@ bool historyHasGloss(vec4 guide) {
 // Sky writes zero in the lighting pass. Negative depth identifies the hand.
 vec4 surfaceHistoryGuide(GBufferMat mat, vec3 viewPos) {
     if (mat.isHand) return vec4(0.0, 0.0, 0.0, -1.0);
-    uint face = packNormal16(mat.geoNormal);
+    uint face = lumiPackNormal16(mat.geoNormal);
     #ifdef SPECULAR_REFLECTIONS
         if (filterGloss(mat.roughness, mat.f0, mat.isHand)) face |= HISTORY_GLOSS_BIT;
     #endif
-    return vec4(float(face), float(packNormal16(mat.shadeNormal)), mat.roughness, -viewPos.z);
+    return vec4(float(face), float(lumiPackNormal16(mat.shadeNormal)), mat.roughness, -viewPos.z);
 }
 
 #endif

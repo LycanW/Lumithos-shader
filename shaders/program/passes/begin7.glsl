@@ -1,5 +1,6 @@
 // Iris binds the live atlas at begin. Both direct and reverse consumers
 // must see this frame's level-zero emission, even on a same-size reload.
+#include "/program/IrisBindings.glsl"
 #include "/lib/EmitterAtlas.glsl"
 layout(local_size_x = 128) in;
 const ivec3 workGroups = ivec3(1, 1, 1);

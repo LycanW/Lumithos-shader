@@ -1,8 +1,6 @@
 #ifndef LIB_VOXEL_CLASSIFICATION_GLSL
 #define LIB_VOXEL_CLASSIFICATION_GLSL
 
-#define STAGE_VOXEL_GRID_WRITE
-#include "/lib/Resources.glsl"
 
 #include "/fx/lib/VoxelOccupancy.glsl"
 

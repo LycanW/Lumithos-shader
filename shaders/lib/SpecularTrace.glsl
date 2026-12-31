@@ -1,6 +1,9 @@
 #ifndef LIB_SPECULAR_TRACE_GLSL
 #define LIB_SPECULAR_TRACE_GLSL
 
+#include "/lib/surface/LabPBR.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
+
 #define VOXEL_TRACE_ALLOW_ENTITIES
 #if defined(LUMI_SPECULAR_NEE)
     #define TRACE_LOCAL_LIGHTS

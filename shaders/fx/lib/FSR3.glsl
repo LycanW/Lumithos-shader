@@ -1,6 +1,8 @@
 #ifndef LIB_FSR3_GLSL
 #define LIB_FSR3_GLSL
 
+#include "/lib/frame/Projection.glsl"
+
 // Official AMD FidelityFX FSR 3.1.4 Upscaler common constants, math, and atlas layout (MIT).
 // Reference: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK Kits/FidelityFX/upscalers/fsr3/include/gpu/fsr3upscaler/*
 

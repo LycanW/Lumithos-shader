@@ -7,7 +7,7 @@
 // Combines domain-warped periodic Worley island separation with isotropic multi-octave FBM so
 // clouds form distinct, naturally varied cumulus islands with generous open sky channels.
 #define STAGE_CLOUD_NOISE_WRITE
-#include "/lib/Resources.glsl"
+#include "/program/IrisBindings.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 const ivec3 workGroups = ivec3(33, 33, 1);

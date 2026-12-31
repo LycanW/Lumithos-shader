@@ -1,6 +1,10 @@
 #ifndef LIB_LUMISTRAL_SAMPLING_GLSL
 #define LIB_LUMISTRAL_SAMPLING_GLSL
 
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/GBuffer.glsl"
+#include "/lib/surface/LabPBR.glsl"
+
 #include "/lib/EmitterSampling.glsl"
 #include "/lib/HitLighting.glsl"
 #include "/lib/LumistralSamplingStorage.glsl"

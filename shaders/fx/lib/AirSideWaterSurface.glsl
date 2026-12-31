@@ -1,5 +1,8 @@
 #ifndef LIB_AIR_SIDE_WATER_SURFACE_GLSL
 #define LIB_AIR_SIDE_WATER_SURFACE_GLSL
+
+#include "/lib/surface/LabPBR.glsl"
+
 #include "/fx/lib/TranslucentLayer.glsl"
 
 void shadeAirSideWater(vec3 worldPosition, vec3 viewPosition, vec3 N, vec3 geoNormal, vec3 toEye,

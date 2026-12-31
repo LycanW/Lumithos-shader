@@ -1,6 +1,14 @@
 
 // Pass: Combine Direct Sunlight + Emission + Diffuse GI + Specular GI + Sky + Debug Views,
 // and publish prevGuideImg and local surface lighting for screen-space hits.
+#include "/program/IrisBindings.glsl"
+#include "/lib/history/GuideLayout.glsl"
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/EyeLightmap.glsl"
+#include "/lib/lighting/RasterWeights.glsl"
+#include "/lib/surface/GBuffer.glsl"
+#include "/lib/surface/LabPBR.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
 #include "/fx/lib/SkyShadow.glsl"
 #include "/fx/lib/Clouds.glsl"
 #include "/lib/RadianceCache.glsl"

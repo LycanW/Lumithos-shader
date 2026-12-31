@@ -1,6 +1,8 @@
 #ifndef LIB_SCREEN_CLOUD_GLSL
 #define LIB_SCREEN_CLOUD_GLSL
 
+#include "/lib/frame/Projection.glsl"
+
 #include "/fx/lib/ScreenCloudTiles.glsl"
 
 vec3 screenCloudRay(ivec2 px) {

@@ -4,6 +4,11 @@
 //   analytical Beer-Lambert water fog & directional scattering.
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
 // - Air-side reflections use volume visibility in range. Screen hits can fill a grid exit.
+
+#include "/lib/frame/Projection.glsl"
+#include "/lib/surface/LabPBR.glsl"
+#include "/lib/surface/SpecularResponse.glsl"
+
 #include "/fx/lib/WaterSurface.glsl"
 #include "/lib/surface/MaterialMaps.glsl"
 

@@ -1,7 +1,6 @@
 #ifndef LIB_SURFACE_CACHE_KEY_GLSL
 #define LIB_SURFACE_CACHE_KEY_GLSL
 
-#include "/lib/Resources.glsl"
 
 const vec3 scLodBoundary = vec3(14.0, 36.0, 80.0);
 const vec3 scLodBoundarySq = scLodBoundary * scLodBoundary;
