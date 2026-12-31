@@ -2,6 +2,31 @@
 #define LIB_LUMISTRAL_GRID_BUILD_GLSL
 
 #include "/lib/sampling/LightGridTable.glsl"
+// ---- Emitter table accessors (adapted from Luminolith EmitterQuad) ----
+vec3 lumEmitterCenter(uint rawIdx) {
+    return voxelToWorldPos(lightList.lights[rawIdx].posAndPower.xyz);
+}
+
+float lumEmitterWeight(uint rawIdx, vec3 cmin, vec3 cmax, vec3 faceN) {
+    float flux = lumEmitterFlux(rawIdx);
+    if (flux <= 0.0) return 0.0;
+    vec3 p = lumEmitterCenter(rawIdx);
+    vec3 cBack = vec3(
+        faceN.x >= 0.0 ? cmin.x : cmax.x,
+        faceN.y >= 0.0 ? cmin.y : cmax.y,
+        faceN.z >= 0.0 ? cmin.z : cmax.z
+    );
+    float projR = dot(faceN, p - cBack);
+    if (projR <= 0.0) return 0.0;
+    vec3 closest = clamp(p, cmin, cmax);
+    float d2Near = dot(p - closest, p - closest);
+    vec3 center = 0.5 * (cmin + cmax);
+    float d2Center = dot(p - center, p - center);
+    float d2 = 0.7 * d2Near + 0.3 * d2Center + 0.75;
+    float cosR = min(1.0, projR * inversesqrt(d2));
+    return flux * cosR / d2;
+}
+
 shared uint lumCellSunHits;
 
 void lumSortCand128Desc(uint lane) {

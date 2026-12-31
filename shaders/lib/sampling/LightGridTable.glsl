@@ -1,8 +1,7 @@
 #ifndef LIB_LUMISTRAL_GRID_TABLE_GLSL
 #define LIB_LUMISTRAL_GRID_TABLE_GLSL
 
-#include "/lib/lighting/EmitterIndex.glsl"
-#include "/lib/sampling/SamplingStorage.glsl"
+#include "/lib/sampling/LightPage.glsl"
 
 // Per-group scratch for the top-64 reduction, alias table and reverse lookup.
 shared uint  lumCandIds[128];
@@ -61,7 +60,7 @@ void lumPublishAliases(uint slotIdx, uint size, uint lane) {
                 for (uint probe = 0u; probe < LUM_GRID_HASH_SIZE; ++probe) {
                     uint h = lumGridHashIndex(eid, probe);
                     if (lumHashScratch[h] == 0u) {
-                        lumHashScratch[h] = (eid << 8u) | (i + 1u);
+                        lumHashScratch[h] = lumReverseEntry(eid, i);
                         break;
                     }
                 }
@@ -77,23 +76,15 @@ void lumPublishAliases(uint slotIdx, uint size, uint lane) {
     uint nOut = lumAliasCount;
     if (lane < LUM_GRID_K) {
         if (lane < nOut) {
-            lumSampling.pages[slotIdx].aliases[lane] = uvec4(
-                floatBitsToUint(lumVoseThresh[lane]),
-                emitterWorldKey(lumCandIds[lane]),
-                lumVosePartner[lane],
-                floatBitsToUint(lumVoseProbs[lane])
-            );
+            lumSampling.pages[slotIdx].aliases[lane] = packLightChoice(
+                lumVoseThresh[lane], emitterWorldKey(lumCandIds[lane]),
+                lumVosePartner[lane], lumVoseProbs[lane]);
         } else {
             lumSampling.pages[slotIdx].aliases[lane] = uvec4(0u);
         }
     }
     lumSampling.pages[slotIdx].reverseHash[lane] = lumHashScratch[lane];
     lumSampling.pages[slotIdx].reverseHash[lane + 64u] = lumHashScratch[lane + 64u];
-}
-
-uint lumPageDistribution(float total, uint count) {
-    uint irr16 = packHalf2x16(vec2(min(total, 65000.0), 0.0)) & 0xffffu;
-    return (irr16 << 8u) | count;
 }
 
 #endif
