@@ -1,6 +1,6 @@
 #define WRITE_WATER_BEAMS
 #define UPDATE_WATER_HEIGHT
-#include "/fx/lib/Math.glsl"
+#include "/lib/core/Math.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/Water.glsl"
 

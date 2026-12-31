@@ -163,7 +163,7 @@ A few implementation choices behind the visuals:
   - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl), [`composite.glsl`](shaders/program/passes/composite.glsl), [`prepare4.glsl`](shaders/program/passes/prepare4.glsl).
 - **Shared `Lumi-FX` visual core**: clouds, atmosphere, Milky Way, End nebulae, block relief, water optics, FSR 3.1 TAAU, and camera metering live in `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)):
   - **Volumetric clouds**: [`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl), [`Clouds.glsl`](shaders/fx/lib/Clouds.glsl), [`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl).
-  - **Per-texel relief intersections**: [`BlockParallax.glsl`](shaders/fx/lib/BlockParallax.glsl), [`GBufferOpaque.glsl`](shaders/fx/program/GBufferOpaque.glsl).
+  - **Per-texel relief intersections**: [`BlockParallax.glsl`](shaders/lib/surface/BlockParallax.glsl), [`GBufferOpaque.glsl`](shaders/lib/surface/GBufferOpaque.glsl).
   - **Procedural Milky Way**: [`Atmosphere.glsl`](shaders/fx/lib/Atmosphere.glsl) (`evalStarfield()`, `galacticStars()`).
   - **End nebula & flash bursts**: [`DimensionEnvironment.glsl`](shaders/fx/lib/DimensionEnvironment.glsl) (`endRiftCoordinate()`, `endBurstCenter()`, `evalEndEnvironment()`).
 

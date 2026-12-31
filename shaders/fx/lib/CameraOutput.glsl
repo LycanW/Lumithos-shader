@@ -1,7 +1,7 @@
 #ifndef LIB_CAMERA_OUTPUT_GLSL
 #define LIB_CAMERA_OUTPUT_GLSL
 
-#include "/fx/lib/Bilinear.glsl"
+#include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/Bloom.glsl"
 #include "/fx/lib/Camera.glsl"
 #include "/fx/lib/CameraWhiteBalance.glsl"

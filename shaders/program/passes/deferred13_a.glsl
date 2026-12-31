@@ -5,7 +5,7 @@ const ivec3 workGroups = ivec3(8, 8, 1);
 
 #ifdef LUMI_FOG_TERRAIN_GRID
 #define WRITE_FRAME_ATLAS
-#include "/fx/lib/FrameAtlas.glsl"
+#include "/lib/frame/FrameAtlas.glsl"
 
 int groundAt(ivec2 cell) {
     if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(fogGridSide)))) return fogMissing;

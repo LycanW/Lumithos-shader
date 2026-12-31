@@ -3,7 +3,7 @@
 
 #include "/lib/Resources.glsl"
 #include "/fx/lib/DimensionEnvironment.glsl"
-#include "/fx/lib/DistantDepth.glsl"
+#include "/lib/compat/DistantDepth.glsl"
 
 // ============================================================================
 // Physically-Based Spherical Atmosphere (Hillaire 2020):

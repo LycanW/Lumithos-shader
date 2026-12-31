@@ -1,5 +1,5 @@
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(LIB_VOXEL_GLOBAL_REFLECTION_GLSL)
-#include "/fx/lib/Bilinear.glsl"
+#include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/ScreenReflectionTrace.glsl"
 // A projected voxel hit may reuse raster lighting only when the raster depth
 // and normal describe that very surface, including at its filtering taps.

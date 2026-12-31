@@ -1,3 +1,3 @@
 #define VSH
 #define TRANSLUCENT_HAND
-#include "/fx/program/GBufferAlphaVertex.glsl"
+#include "/lib/surface/GBufferAlphaVertex.glsl"

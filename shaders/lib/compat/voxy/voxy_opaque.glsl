@@ -1,6 +1,6 @@
 // Voxy opaque LOD fragment patch: writes native packed G-Buffer (colortex1, colortex2).
 // Appended to Voxy's #version 460 core quads.frag.
-#include "/fx/lib/GBufferEncoding.glsl"
+#include "/lib/surface/GBufferEncoding.glsl"
 layout(location = 0) out uvec2 materialOut;
 layout(location = 1) out uvec2 surfaceOut;
 

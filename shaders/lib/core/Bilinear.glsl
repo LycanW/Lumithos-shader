@@ -1,7 +1,7 @@
 #ifndef LIB_BILINEAR_GLSL
 #define LIB_BILINEAR_GLSL
 
-#include "/fx/lib/Math.glsl"
+#include "/lib/core/Math.glsl"
 
 // Match bilinearWeights component order, with x varying fastest.
 ivec2 bilinearCorner(int index) {

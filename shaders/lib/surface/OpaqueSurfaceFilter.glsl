@@ -1,6 +1,6 @@
 #ifndef LIB_OPAQUE_SURFACE_FILTER_GLSL
 #define LIB_OPAQUE_SURFACE_FILTER_GLSL
-#include "/fx/lib/Bilinear.glsl"
+#include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/ScreenReflectionTrace.glsl"
 
 // The caller supplies the opaque radiance texel from its current pass. Reject

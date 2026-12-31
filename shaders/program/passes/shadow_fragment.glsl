@@ -1,4 +1,4 @@
-#include "/fx/lib/Common.glsl"
+#include "/lib/core/Common.glsl"
 uniform sampler2D gtexture;
 
 in vec2 gTexCoord;

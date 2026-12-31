@@ -23,7 +23,7 @@ const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 
 #include "/fx/lib/VoxelOccupancy.glsl"
 
 #define WRITE_FRAME_ATLAS
-#include "/fx/lib/FrameAtlas.glsl"
+#include "/lib/frame/FrameAtlas.glsl"
 
 float waterHash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);

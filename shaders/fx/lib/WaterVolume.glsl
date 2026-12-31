@@ -1,6 +1,6 @@
 #ifndef LIB_WATER_VOLUME_GLSL
 #define LIB_WATER_VOLUME_GLSL
-#include "/fx/lib/Math.glsl"
+#include "/lib/core/Math.glsl"
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/SkyShadow.glsl"

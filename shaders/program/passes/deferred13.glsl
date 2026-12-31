@@ -9,7 +9,7 @@
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/RasterLighting.glsl"
-#include "/fx/lib/DistantBlockLight.glsl"
+#include "/lib/compat/DistantBlockLight.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 

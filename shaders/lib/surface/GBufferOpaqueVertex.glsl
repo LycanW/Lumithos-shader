@@ -1,5 +1,5 @@
 #include "/lib/Resources.glsl"
-#include "/fx/program/GBufferOpaqueFeatures.glsl"
+#include "/lib/surface/GBufferOpaqueFeatures.glsl"
 
     in vec4 at_tangent;
     #ifdef STAGE_TERRAIN

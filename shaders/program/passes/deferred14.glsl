@@ -1,7 +1,7 @@
 
 #include "/fx/lib/Clouds.glsl"
-#include "/fx/lib/DistantDepth.glsl"
-#include "/fx/lib/GBufferEncoding.glsl"
+#include "/lib/compat/DistantDepth.glsl"
+#include "/lib/surface/GBufferEncoding.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f) uniform image2D colorimg0;

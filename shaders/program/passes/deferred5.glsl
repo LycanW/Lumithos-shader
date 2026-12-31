@@ -1,4 +1,4 @@
-#include "/fx/lib/Bilinear.glsl"
+#include "/lib/core/Bilinear.glsl"
 #include "/lib/LightFilter.glsl"
 #include "/lib/SurfaceGuide.glsl"
 #include "/lib/EmitterUpdates.glsl"

@@ -4,10 +4,10 @@
 // Official AMD FidelityFX FSR 3.1.4 Upscaler common constants, math, and atlas layout (MIT).
 // Reference: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK Kits/FidelityFX/upscalers/fsr3/include/gpu/fsr3upscaler/*
 
-#include "/fx/lib/Bilinear.glsl"
+#include "/lib/core/Bilinear.glsl"
 #include "/fx/lib/Reprojection.glsl"
 #include "/fx/lib/Camera.glsl"
-#include "/fx/lib/DistantDepth.glsl"
+#include "/lib/compat/DistantDepth.glsl"
 
 float fsr3SceneDepth(ivec2 px, float nativeDepth, bool opaqueOnly) {
     #ifdef LOD_MOD_ACTIVE
@@ -68,7 +68,7 @@ uint fsr3ReconDepthIndex(ivec2 px, ivec2 rRes) {
 }
 
 // ---- Atlas Tile Offsets (zero extra custom images beyond Iris's 16-image cap) ----
-#include "/fx/lib/FsrHistoryLayout.glsl"
+#include "/lib/upscale/FsrHistoryLayout.glsl"
 
 // scratchImg (2x1 display tiles, transient per-frame before Bloom):
 //   Tile (0, 0) [rRes]: ResolvedInputColor (rgb = un-exposed HDR, a = currLuma or -1.0 for hand)

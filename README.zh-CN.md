@@ -163,7 +163,7 @@ Lumithos 默认采用**全分辨率漫反射与镜面追踪**，镜面反射最�
   - [`RadianceCache.glsl`](shaders/lib/RadianceCache.glsl)、[`composite.glsl`](shaders/program/passes/composite.glsl)、[`prepare4.glsl`](shaders/program/passes/prepare4.glsl)。
 - **共享 `Lumi-FX` 视觉核心**：体积云、大气透视、银河、末地星云、方块视差、水体光学、FSR 3.1 TAAU 与相机测光均通过 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）提供：
   - **体积云与分块缓存**：[`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl)、[`Clouds.glsl`](shaders/fx/lib/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl)。
-  - **逐纹素视差求交**：[`BlockParallax.glsl`](shaders/fx/lib/BlockParallax.glsl)、[`GBufferOpaque.glsl`](shaders/fx/program/GBufferOpaque.glsl)。
+  - **逐纹素视差求交**：[`BlockParallax.glsl`](shaders/lib/surface/BlockParallax.glsl)、[`GBufferOpaque.glsl`](shaders/lib/surface/GBufferOpaque.glsl)。
   - **程序化银河**：[`Atmosphere.glsl`](shaders/fx/lib/Atmosphere.glsl)（`evalStarfield()`、`galacticStars()`）。
   - **末地星云与闪光爆发**：[`DimensionEnvironment.glsl`](shaders/fx/lib/DimensionEnvironment.glsl)（`endRiftCoordinate()`、`endBurstCenter()`、`evalEndEnvironment()`）。
 

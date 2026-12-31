@@ -1,10 +1,10 @@
 #ifndef LIB_RASTER_LIGHTING_GLSL
 #define LIB_RASTER_LIGHTING_GLSL
 
-#include "/fx/lib/DistantDepth.glsl"
-#include "/fx/lib/GBufferEncoding.glsl"
+#include "/lib/compat/DistantDepth.glsl"
+#include "/lib/surface/GBufferEncoding.glsl"
 
-#include "/fx/lib/FrameAtlas.glsl"
+#include "/lib/frame/FrameAtlas.glsl"
 
 vec4 handSkyForNormal(vec3 normal, int row) {
     vec3 weight = normal * normal;

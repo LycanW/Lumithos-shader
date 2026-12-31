@@ -1,11 +1,11 @@
 #ifndef LIB_RESOURCES_GLSL
 #define LIB_RESOURCES_GLSL
 
-#include "/lib/Config.glsl"
-#include "/fx/lib/Common.glsl"
-#include "/fx/lib/GBufferEncoding.glsl"
-#include "/fx/lib/FsrHistoryLayout.glsl"
-#include "/fx/lib/FrameControl.glsl"
+#include "/lib/core/Config.glsl"
+#include "/lib/core/Common.glsl"
+#include "/lib/surface/GBufferEncoding.glsl"
+#include "/lib/upscale/FsrHistoryLayout.glsl"
+#include "/lib/frame/FrameControl.glsl"
 
 // ---- Standard Iris Uniforms ----
 uniform int   frameCounter;

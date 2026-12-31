@@ -2,7 +2,7 @@
 #define LIB_WATER_GLSL
 
 #include "/lib/Resources.glsl"
-#include "/fx/lib/FrameAtlas.glsl"
+#include "/lib/frame/FrameAtlas.glsl"
 
 // ============================================================================
 // Physical Water Optics: Anisotropic Swells, Wave Parallax, Chromatic Caustics,

@@ -1,5 +1,5 @@
 #include "/lib/Resources.glsl"
-#include "/fx/lib/DistantSurface.glsl"
+#include "/lib/compat/DistantSurface.glsl"
 
 in vec4 lodColor;
 in vec2 lodLight;

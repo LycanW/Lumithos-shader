@@ -1,5 +1,5 @@
 #define STAGE_COMPUTE
-#include "/fx/lib/DistantTranslucent.glsl"
+#include "/lib/compat/DistantTranslucent.glsl"
 
 // Voxy renders its translucent pass during opaque G-Buffer generation, before
 // deferred lighting and the Hi-Z depth pyramid exist. voxy_translucent.glsl stages

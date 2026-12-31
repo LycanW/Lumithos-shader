@@ -1,3 +1,3 @@
 #define VSH
 #define STAGE_TERRAIN
-#include "/fx/program/GBufferOpaqueVertex.glsl"
+#include "/lib/surface/GBufferOpaqueVertex.glsl"

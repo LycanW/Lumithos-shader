@@ -1,6 +1,6 @@
 {
     "unusedString": "
-        #include "/lib/Config.glsl"
+        #include "/lib/core/Config.glsl"
     ",
     "version": 1,
     "excludeLodsFromVanillaDepth": true,

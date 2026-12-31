@@ -25,7 +25,7 @@ float waterColumnHeight(ivec2 cell) {
 }
 
 #ifndef WRITE_WATER_BEAMS
-#include "/fx/lib/FrameAtlas.glsl"
+#include "/lib/frame/FrameAtlas.glsl"
 vec4 waterHeightQuad(ivec2 c) {
     vec2 uv = vec2(waterHeightOrigin + c + 1) / vec2(frameAtlasSize);
     // Gather returns 01, 11, 10, 00. Mask neighbours outside the height tile.

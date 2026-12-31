@@ -1,6 +1,6 @@
-#include "/fx/lib/DistantSurface.glsl"
-#include "/fx/lib/DistantBlockLight.glsl"
-#include "/fx/lib/DistantTranslucent.glsl"
+#include "/lib/compat/DistantSurface.glsl"
+#include "/lib/compat/DistantBlockLight.glsl"
+#include "/lib/compat/DistantTranslucent.glsl"
 
 in vec3 lodWorldPos;
 in vec4 lodColor;

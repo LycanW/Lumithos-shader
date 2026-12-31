@@ -3,7 +3,7 @@
 #define LUMI_OPAQUE_TERRAIN_TRACE
 #include "/lib/EmitterSampling.glsl"
 #define WRITE_FRAME_ATLAS
-#include "/fx/lib/FrameAtlas.glsl"
+#include "/lib/frame/FrameAtlas.glsl"
 
 layout(local_size_x = CAMERA_BATCH) in;
 const ivec3 workGroups = ivec3(32, 1, 1); // MAX_SCENE_LIGHTS / 128

@@ -5,7 +5,7 @@
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
 // - Air-side reflections use volume visibility in range. Screen hits can fill a grid exit.
 #include "/fx/lib/WaterSurface.glsl"
-#include "/fx/lib/MaterialMaps.glsl"
+#include "/lib/surface/MaterialMaps.glsl"
 
 uniform sampler2D gtexture;
 uniform sampler2D normals;

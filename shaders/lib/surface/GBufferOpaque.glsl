@@ -1,9 +1,9 @@
 #include "/lib/Resources.glsl"
-#include "/fx/program/GBufferOpaqueFeatures.glsl"
+#include "/lib/surface/GBufferOpaqueFeatures.glsl"
 
-    #include "/fx/lib/MaterialMaps.glsl"
+    #include "/lib/surface/MaterialMaps.glsl"
     #ifdef TERRAIN_PARALLAX
-        #include "/fx/lib/BlockParallax.glsl"
+        #include "/lib/surface/BlockParallax.glsl"
         uniform int renderStage;
         in vec3 vParallaxViewPos;
         flat in vec4 vParallaxBounds;

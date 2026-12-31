@@ -1,7 +1,7 @@
 #ifndef LIB_SCREEN_REFLECTION_TRACE_GLSL
 #define LIB_SCREEN_REFLECTION_TRACE_GLSL
 
-#include "/fx/lib/DistantDepth.glsl"
+#include "/lib/compat/DistantDepth.glsl"
 
 // Current-frame depth pyramid for water and other translucent reflectors.
 uniform sampler2D prevGuideTex;

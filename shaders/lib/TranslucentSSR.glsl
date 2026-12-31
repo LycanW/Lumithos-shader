@@ -3,13 +3,13 @@
 #include "/lib/SpecularTrace.glsl"
 #include "/lib/SurfaceGuide.glsl"
 #include "/fx/lib/MirrorSky.glsl"
-#include "/fx/lib/DistantDepth.glsl"
+#include "/lib/compat/DistantDepth.glsl"
 
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
 layout(rgba16f) uniform readonly image2D colorimg0;
 
 vec3 opaqueRadianceTexel(ivec2 px) { return imageLoad(colorimg0, px).rgb; }
-#include "/fx/lib/OpaqueSurfaceFilter.glsl"
+#include "/lib/surface/OpaqueSurfaceFilter.glsl"
 
 float traceTranslucentSSR(vec3 viewPos, vec3 viewR, bool voxelFallback, out vec3 hitCol, out float hitDist) {
     hitCol = vec3(0.0);

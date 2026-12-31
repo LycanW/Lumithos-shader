@@ -1,1 +1,1 @@
-#include "/fx/program/DistantTerrainVertex.glsl"
+#include "/lib/compat/DistantTerrainVertex.glsl"

@@ -1,7 +1,7 @@
 #ifndef LIB_CAMERA_WHITE_BALANCE_GLSL
 #define LIB_CAMERA_WHITE_BALANCE_GLSL
 
-#include "/lib/Config.glsl"
+#include "/lib/core/Config.glsl"
 
 // Bradford cone response for linear Rec.709 with a D65 reference white.
 const mat3 CAMERA_RGB_TO_XYZ = mat3(

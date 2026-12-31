@@ -6,7 +6,7 @@
 #include "/lib/LumistralSamplingStorage.glsl"
 #include "/lib/SceneReset.glsl"
 #include "/lib/EmitterOrder.glsl"
-#include "/fx/lib/RenderScale.glsl"
+#include "/lib/frame/RenderScale.glsl"
 #include "/fx/lib/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS
 #include "/fx/lib/WaterBeamField.glsl"

@@ -1,5 +1,5 @@
 #include "/lib/Resources.glsl"
-#include "/fx/lib/DistantBlockLight.glsl"
+#include "/lib/compat/DistantBlockLight.glsl"
 
 uniform mat4 dhProjection;
 out vec3 lodWorldPos;

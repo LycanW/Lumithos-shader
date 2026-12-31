@@ -1,7 +1,7 @@
 #ifndef LIB_COMMON_GLSL
 #define LIB_COMMON_GLSL
 
-#include "/fx/lib/Math.glsl"
+#include "/lib/core/Math.glsl"
 
 vec3 surfaceToEye(vec3 eyeToSurface, out float eyeDistance) {
     eyeDistance = length(eyeToSurface);

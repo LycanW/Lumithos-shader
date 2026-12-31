@@ -12,7 +12,7 @@ const ivec3 workGroups = ivec3(1, 1, 1);
 
 uniform ivec2 eyeBrightness;
 #define RESOLVE_CAMERA_LIGHT
-#include "/fx/lib/FrameAtlas.glsl"
+#include "/lib/frame/FrameAtlas.glsl"
 
 shared vec3 skyDirections[64];
 shared vec3 openSky[64];
