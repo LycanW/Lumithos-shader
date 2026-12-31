@@ -8,8 +8,11 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f) uniform writeonly image2D colorimg3;
 layout(rgba16f) uniform image2D colorimg4;
+#ifdef VOXY
 layout(rgba16f) uniform image2D colorimg6;
 layout(rgba16f) uniform image2D colorimg7;
+layout(rg16f) uniform writeonly image2D colorimg14;
+#endif
 
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -18,8 +21,8 @@ void main() {
     vec4 raw0 = imageLoad(colorimg6, px);
     if (raw0.a <= 0.0) return;
     vec4 raw1 = imageLoad(colorimg7, px);
-    imageStore(colorimg6, px, vec4(0.0));
-    imageStore(colorimg7, px, vec4(1.0));
+    imageStore(colorimg6, px, vec4(0.0, 1.0, 0.0, 0.0));
+    imageStore(colorimg7, px, vec4(0.0, 1.0, 0.0, 0.0));
 
     vec3 view;
     if (!distantViewAt(vxDepthTexTrans, px, view)) return;
@@ -85,8 +88,9 @@ void main() {
         imageStore(colorimg3, px, layer);
         imageStore(colorimg4, px, vec4(T, prev4.a));
     } else {
-        imageStore(colorimg6, px, layer);
-        imageStore(colorimg7, px, vec4(T, 1.0));
+        imageStore(colorimg6, px, vec4(layer.r, T.r, 0.0, 0.0));
+        imageStore(colorimg7, px, vec4(layer.g, T.g, 0.0, 0.0));
+        imageStore(colorimg14, px, vec4(layer.b, T.b, 0.0, 0.0));
     }
 #endif
 }

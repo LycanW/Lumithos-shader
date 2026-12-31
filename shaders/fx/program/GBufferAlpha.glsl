@@ -1,3 +1,4 @@
+#include "/fx/lib/TranslucentLayer.glsl"
 #ifdef TRANSLUCENT_HAND
 uniform ivec2 eyeBrightness;
 #endif
@@ -12,12 +13,13 @@ in vec3 vGeoNormal;
 #endif
 
 #ifdef TRANSLUCENT_HAND
-    /* RENDERTARGETS: 9,13 */
+    /* RENDERTARGETS: 9,13,15 */
 #else
-    /* RENDERTARGETS: 6,7 */
+    /* RENDERTARGETS: 6,7,14 */
 #endif
-layout(location = 0) out vec4 radianceOut;
-layout(location = 1) out vec4 transmitOut;
+layout(location = 0) out vec4 layerR;
+layout(location = 1) out vec4 layerG;
+layout(location = 2) out vec4 layerB;
 
 void main() {
     if (renderScaleFactor < 1.0 && any(greaterThanEqual(ivec2(gl_FragCoord.xy), renderRes()))) discard;
@@ -52,14 +54,13 @@ void main() {
         vec3 lighting = handGI + direct;
         float diffuseOpacity = smoothstep(0.62, 0.98, coverage);
         vec3 T = (1.0 - diffuseOpacity) * evalGlassTransmittance(tex.rgb, coverage);
-        radianceOut = vec4(albedo * lighting * diffuseOpacity, 1.0 - luma(T));
-        transmitOut = vec4(T, 1.0);
+        writeLayerRGB(albedo * lighting * diffuseOpacity, T, layerR, layerG, layerB);
+        layerR.b = any(lessThan(T, vec3(1.0))) ? 1.0 : 0.0;
     #else
         vec3 lighting = srgbToLinear(texture(lightmap, clamp(vLightmap, vec2(0.03125), vec2(0.96875))).rgb);
         vec3 radiance = albedo * lighting;
         vec3 view = screenToView(vec3(gl_FragCoord.xy * texelSize(), gl_FragCoord.z));
         if (isEyeInWater == 1) immerseWaterLayer(view, vec3(0.0), radiance);
-        radianceOut = vec4(radiance * coverage, coverage);
-        transmitOut = vec4(vec3(1.0 - coverage), 1.0);
+        writeLayerRGB(radiance * coverage, vec3(1.0 - coverage), layerR, layerG, layerB);
     #endif
 }

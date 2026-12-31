@@ -23,7 +23,7 @@ struct EmitterSample {
 const float CAMERA_PROBE_LOD = 1.0;
 
 bool evaluateEmitterMaterial(EmitterSample point, float atlasLod, ivec2 specSize, out vec3 albedo, out float emission) {
-    vec4 tex = textureLod(colortex14, point.uv, atlasLod);
+    vec4 tex = textureLod(lumiBlockAtlas, point.uv, atlasLod);
     if (tex.a < 0.1) return false;
     albedo = srgbToLinear(tex.rgb * point.tint);
     float coverage = point.translucent ? tex.a : 1.0;

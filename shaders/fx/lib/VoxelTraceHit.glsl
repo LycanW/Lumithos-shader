@@ -137,7 +137,7 @@ TraceHit finishVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tint
     } else {
         result.normal = faceIndexToNormal(faceIdx);
     }
-    ivec2 specTexSize = max(textureSize(colortex15, 0), ivec2(1));
+    ivec2 specTexSize = max(textureSize(lumiSpecAtlas, 0), ivec2(1));
     readHitMaterial(result, hitSample.uv, specTexSize, hitSample.tintedTexel.rgb,
                     hitSample.emission, hitSample.tintedTexel.a);
     result.skyLight = unpackSky(tintAndSky);
@@ -158,7 +158,7 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
         vec3 localHit = (voxelOrigin + safeDir * distance) - vec3(voxel);
         hitUV = decodeFaceAtlasUV(winner, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, emit);
         tint = unpackFaceTint(tintAndSky, isTinted);
-        tex = textureLod(colortex14, hitUV, atlasLod);
+        tex = textureLod(lumiBlockAtlas, hitUV, atlasLod);
         if (!isTranslucent) tex.a = 1.0;
     } else {
         uint primitive = winner & PRIM_END;
@@ -186,7 +186,7 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
             } else
         #endif
         {
-            tex = scenePrimWater(material) ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
+            tex = scenePrimWater(material) ? vec4(1.0) : textureLod(lumiBlockAtlas, hitUV, atlasLod);
             if (!scenePrimTranslucent(material)) tex.a = 1.0;
         }
         tint = unpackUnorm4x8(material).rgb;

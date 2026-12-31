@@ -24,7 +24,7 @@ void main() {
         ivec2 base = ivec2(uvec2(key, key >> 10u) & 1023u) * width;
         int first = width + 1, last = -2;
         for (int y = -1; y <= width; ++y) {
-            if (texelFetch(colortex14, base + ivec2(x, y), lod).a >= 0.099) {
+            if (texelFetch(lumiBlockAtlas, base + ivec2(x, y), lod).a >= 0.099) {
                 first = min(first, y);
                 last = y;
             }
@@ -38,9 +38,9 @@ void main() {
             // samples. Only waive its half-texel support on a sharp step.
             if (first > 0) {
                 vec2 edge = vec2(base + ivec2(x, first)) + vec2(0.5, 0.0);
-                vec2 size = vec2(textureSize(colortex14, lod));
-                float before = textureLod(colortex14, (edge - vec2(0.0, 0.0625)) / size, float(lod)).a;
-                float after = textureLod(colortex14, (edge + vec2(0.0, 0.0625)) / size, float(lod)).a;
+                vec2 size = vec2(textureSize(lumiBlockAtlas, lod));
+                float before = textureLod(lumiBlockAtlas, (edge - vec2(0.0, 0.0625)) / size, float(lod)).a;
+                float after = textureLod(lumiBlockAtlas, (edge + vec2(0.0, 0.0625)) / size, float(lod)).a;
                 if (after - before > 0.25) atomicOr(pointLevels, 1u << lod);
             }
         }

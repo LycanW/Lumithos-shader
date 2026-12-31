@@ -30,10 +30,24 @@ bool hasReflectionVoxel(ivec3 voxel) {
     return inVoxelBounds(voxel) && cellHasTerrain(texelFetch(voxelGridTex, voxel, 0).r);
 }
 
+#if SPECULAR_BOUNCES > 1 && !defined(STAGE_OPAQUE_SPECULAR)
+// The GGX peak at normal incidence relative to a unit Lambertian BRDF is
+// F / (4 * alpha^2). Use the path-weighted peak as a directionality proxy.
+// Only a broad, weak lobe can be closed with cached irradiance. The first
+// hit, its emission, sharp chains and underwater rays keep their full weight.
+float cachedLayerShare(TraceHit hit, float noV, float share, vec3 throughput, vec3 interfaceResponse) {
+    if (share <= 0.0 || usesMirrorDirection(hit.roughness) || maxOf(interfaceResponse) >= 1.0) return 0.0;
+    float alpha = max(hit.roughness * hit.roughness, 0.002);
+    vec3 f = fresnelSchlick(evalLabPBRF0(hit.f0, hit.albedo), saturate(noV));
+    float peak = maxOf(interfaceResponse * throughput * f) / (4.0 * alpha * alpha);
+    return share * (1.0 - smoothstep(0.25, 1.0, peak));
+}
+#endif
+
 vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
                             out float hitDist, out uint entityPose, out vec3 skyThroughput,
                             vec3 lightOrigin, uint lumSlot, uint lumCount, float lumPNee,
-                            float lumPdfSpec, bool useLumNee) {
+                            float lumPdfSpec, bool useLumNee, vec3 interfaceResponse) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
     #if SPECULAR_BOUNCES > 1
@@ -76,10 +90,15 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
         #else
             const float share = 0.0;
         #endif
+        #if SPECULAR_BOUNCES > 1 && !defined(STAGE_OPAQUE_SPECULAR)
+            float cachedShare = cachedLayerShare(hit, noV, share, throughput, interfaceResponse);
+        #else
+            const float cachedShare = 0.0;
+        #endif
         vec3 cached = vec3(0.0);
         // Interior misses read full irradiance. Only a surface hit queues
         // a seed and excludes direct sunlight, evaluated separately below.
-        if (!metal || (share <= 0.0 && !usesMirrorDirection(hit.roughness))) {
+        if (!metal || cachedShare > 0.0 || (share <= 0.0 && !usesMirrorDirection(hit.roughness))) {
             uint seed = !hit.hit || roughness < 0.25
                 ? sharcPositionSeed(hit.worldPos)
                 : sharcNoiseSeed(stbn2D(bnPx, frameCounter, 6u));
@@ -107,7 +126,10 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
 
         vec3 direct = evaluateHitDirect(hit, rayDir, lightDir);
 
-        vec3 local = secondaryHitLighting(hit, rayDir, lightDir, direct, cached, usesMirrorDirection(roughness));
+        // Terminal conductors use the local environment. A continuing
+        // conductor receives its environment only through the split below.
+        vec3 localCache = metal && share > 0.0 ? vec3(0.0) : cached;
+        vec3 local = secondaryHitLighting(hit, rayDir, lightDir, direct, localCache, usesMirrorDirection(roughness));
         if (share <= 0.0) {
             radiance += throughput * local;
             break;
@@ -118,6 +140,13 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
             vec3 envWeight = evalEnvBRDF(f0, noV, hit.roughness);
             radiance += throughput * local * (metal ? vec3(1.0) : vec3(1.0) - share * envWeight);
 
+            #if !defined(STAGE_OPAQUE_SPECULAR)
+                // Reserve the full lobe once. Only the traced remainder
+                // goes through the directional estimator and roulette.
+                radiance += throughput * (cachedShare * envWeight) * cached;
+                share -= cachedShare;
+                if (share <= 0.0) break;
+            #endif
             vec3 nextDir = reflect(rayDir, hit.normal);
             vec3 nextWeight = fresnelSchlick(f0, noV);
             if (!usesMirrorDirection(hit.roughness)) {
@@ -142,19 +171,11 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
                 uint draw = lumMixBits(uint(bnPx.x) + (uint(bnPx.y) << 16u))
                           ^ lumMixBits(uint(frameCounter) * LUM_RNG_STEP + 0x610c4c3du + uint(bounce));
                 float u = lumRand(draw);
-                #if defined(TRACK2_RAY_ORDER) && !defined(SPECULAR_CHECKERBOARD) && (defined(STAGE_OPAQUE_SPECULAR) || defined(LUMI_LAYER_RAYS))
-                    // Stratify the same draw for both producers. Each half of
-                    // the tile draws in an opposite eighth. Randomising the
-                    // eighth per bounce keeps each ray's marginal uniform.
-                    #ifdef STAGE_OPAQUE_SPECULAR
-                        // Opaque paths are grouped by the order table.
-                        uvec2 tile = gl_WorkGroupID.xy;
-                        uint stripe = (gl_LocalInvocationIndex & 32u) >> 3u;
-                    #else
-                        // Translucent paths keep raster order and sample IDs.
-                        uvec2 tile = uvec2(bnPx) >> 3u;
-                        uint stripe = uint(bnPx.y) & 4u;
-                    #endif
+                #if defined(TRACK2_RAY_ORDER) && !defined(SPECULAR_CHECKERBOARD) && defined(STAGE_OPAQUE_SPECULAR)
+                    // Only the reordered opaque queue has a spatial reconstruction pass.
+                    // Raster neighbors on water need independent suffix decisions.
+                    uvec2 tile = gl_WorkGroupID.xy;
+                    uint stripe = (gl_LocalInvocationIndex & 32u) >> 3u;
                     uint phase = lumMixBits(uint(frameCounter) * LUM_RNG_STEP + 0x3ba92a17u + uint(bounce));
                     uint band = lumMixBits(phase ^ (tile.x | (tile.y << 16u))) >> 29u;
                     u = float(((band ^ stripe) << 21u) | uint(u * 2097152.0)) * (1.0 / 16777216.0);
@@ -171,10 +192,10 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
     return radiance;
 }
 
-vec3 traceVoxelReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
-                          out float hitDist, out uint entityPose, out vec3 skyThroughput) {
+vec3 traceLayerReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
+                          vec3 interfaceResponse, out float hitDist, out uint entityPose, out vec3 skyThroughput) {
     return traceVoxelReflectionEx(rayOrig, rayDir, roughness, bnPx, hitDist, entityPose, skyThroughput,
-                                  vec3(0.0), 0u, 0u, 0.0, 1.0, false);
+                                  vec3(0.0), 0u, 0u, 0.0, 1.0, false, interfaceResponse);
 }
 
 #endif

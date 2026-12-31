@@ -14,9 +14,9 @@ void main() {
     uint limit = min(primPool.primCount, terrainPrimitiveCapacity());
     uint id = gl_GlobalInvocationID.x;
     if (id >= limit) return;
-    ivec2 size = textureSize(colortex14, 0);
+    ivec2 size = textureSize(lumiBlockAtlas, 0);
     bool supported = all(greaterThanEqual(size, ivec2(32))) && all(lessThanEqual(size, ivec2(16384)))
-                  && all(equal(size & 1, ivec2(0))) && textureQueryLevels(colortex14) >= 2;
+                  && all(equal(size & 1, ivec2(0))) && textureQueryLevels(lumiBlockAtlas) >= 2;
     if (!supported) return;
     for (; id < limit; id += gl_NumWorkGroups.x * gl_WorkGroupSize.x) {
         uint descriptor = cutoutKey(PRIM_MATERIAL(id), vec2(size));

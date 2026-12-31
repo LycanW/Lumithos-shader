@@ -4,12 +4,12 @@
 #include "/lib/Resources.glsl"
 
 ivec2 sceneAtlasSize() {
-    return max(textureSize(colortex14, 0), ivec2(1));
+    return max(textureSize(lumiBlockAtlas, 0), ivec2(1));
 }
 
 vec4 fetchSceneSpecular(vec2 uv, ivec2 specSize) {
     ivec2 px = clamp(ivec2(uv * vec2(specSize)), ivec2(0), specSize - 1);
-    return texelFetch(colortex15, px, 0);
+    return texelFetch(lumiSpecAtlas, px, 0);
 }
 
 void faceBasis(uint faceIdx, out vec3 tangent, out vec3 bitangent) {

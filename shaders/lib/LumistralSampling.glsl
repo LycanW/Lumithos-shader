@@ -298,7 +298,7 @@ bool lumSampleEmitterPoint(uint rawIdx, vec3 vPos, vec3 normal, vec2 surfaceRand
 
     vec3 albedo;
     float emission;
-    if (!evaluateEmitterMaterial(point, LUM_CONNECTION_LOD, textureSize(colortex15, 0), albedo, emission)) return false;
+    if (!evaluateEmitterMaterial(point, LUM_CONNECTION_LOD, textureSize(lumiSpecAtlas, 0), albedo, emission)) return false;
     vec3 vis = traceVisibility(vPos, lDir, dist, LUM_CONNECTION_LOD, point.primitive);
     if (maxOf(vis) <= 1e-4) return false;
 

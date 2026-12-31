@@ -16,8 +16,8 @@ void main() {
     lightList.previousClaimLimit = lightList.claimLimit;
     lightList.claimLimit = CLAIM_MASK;
 
-    ivec2 pixels = textureSize(colortex14, 0);
-    bool ready = all(equal(textureSize(colortex15, 0), pixels))
+    ivec2 pixels = textureSize(lumiBlockAtlas, 0);
+    bool ready = all(equal(textureSize(lumiSpecAtlas, 0), pixels))
               && all(greaterThan(pixels, ivec2(1)));
     ivec2 size = ready ? pixels : ivec2(0);
     bool rebuild = ready && (any(notEqual(size, lightList.atlasLayout.xy))

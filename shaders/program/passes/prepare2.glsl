@@ -40,7 +40,7 @@ void integrateEmitterTriangle(vec2 a, vec2 b, vec2 c, vec3 origin, vec3 e1, vec3
     for (int s = 0; s < 6; ++s) {
         vec2 uv = baryUV[s];
         vec2 atlasUV = a * (1.0 - uv.x - uv.y) + b * uv.x + c * uv.y;
-        vec4 tex = textureLod(colortex14, atlasUV, 0.0);
+        vec4 tex = textureLod(lumiBlockAtlas, atlasUV, 0.0);
         if (tex.a < 0.1) continue;
         vec3 albedo = srgbToLinear(tex.rgb * tintSrgb);
         bool authored;
@@ -102,7 +102,7 @@ void main() {
     SurfaceVoxel sv = readSurface(slot);
     ivec2 atlasTexSize = sceneAtlasSize();
     vec2  invAtlasSize = 1.0 / vec2(atlasTexSize);
-    ivec2 specSize = textureSize(colortex15, 0);
+    ivec2 specSize = textureSize(lumiSpecAtlas, 0);
 
     // 1) Track 1 full-cube emitters: integrate all 6 faces (both vanilla block emission and pure LabPBR emission).
     float faceFlux[6];
@@ -140,7 +140,7 @@ void main() {
                                + B * ((float(sy) + 0.5) * 0.5 - 0.5);
                     vec2 uv = decodeFaceAtlasUV(d, f, local, invAtlasSize, isTinted, isTrans, blockEmit);
                     tintSrgb = unpackFaceTint(sv.tintAndSky, isTinted);
-                    vec4 tex = textureLod(colortex14, uv, 1.0);
+                    vec4 tex = textureLod(lumiBlockAtlas, uv, 1.0);
                     if (tex.a < 0.1) continue;
                     vec3 albLin = srgbToLinear(tex.rgb * tintSrgb);
                     bool authored;

@@ -138,10 +138,21 @@ const bool  shadowcolor0Nearest = true;
     const int colortex3Format = RGBA16F;  // Diffuse GI, then LOD water radiance
     const int colortex4Format = RGBA16F;  // Specular GI, then LOD water transmission (alpha retains mirror hit distance)
     const int colortex5Format = RGBA16F;  // Current local surface lighting and sky for translucent reflections
-    const int colortex6Format = RGBA16F;  // Translucent in-scattered + reflected radiance (rgb), layer opacity (a)
-    const int colortex7Format = RGBA16F;  // Transmittance (RGB); zero alpha where native water survived
-    const int colortex8Format = RG16F;    // Split world translucent depth
-    const int colortex9Format = RGBA16F;  // First-person translucent radiance and coverage
+*/
+#ifdef VOXY
+/*
+    const int colortex6Format = RGBA16F; // Voxy material staging, then red
+    const int colortex7Format = RGBA16F; // Voxy material staging, then green
+*/
+#else
+/*
+    const int colortex6Format = RG16F;    // World red (L,T)
+    const int colortex7Format = RG16F;    // World green (L,T)
+*/
+#endif
+/*
+    const int colortex8Format = RGBA16F;  // Split depth in RG, no-native-water flag in alpha
+    const int colortex9Format = RGBA16F;  // Hand red (L,T) with coverage in B
     const int colortex10Format = RGBA16F; // 128x64 cloud reflection dome
 */
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
@@ -155,7 +166,9 @@ const bool  shadowcolor0Nearest = true;
 #endif
 /*
     const int colortex12Format = RGBA16F; // Volumetric cloud shadow transmittance
-    const int colortex13Format = RGBA8;   // First-person translucent transmittance
+    const int colortex13Format = RG16F;   // Hand green
+    const int colortex14Format = RG16F;   // World blue
+    const int colortex15Format = RG16F;   // Hand blue
 
     const bool colortex0Clear = true;
     const bool colortex1Clear = false;
@@ -171,11 +184,15 @@ const bool  shadowcolor0Nearest = true;
     const bool colortex11Clear = false;
     const bool colortex12Clear = false;
     const bool colortex13Clear = true;
-    const vec4 colortex6ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
-    const vec4 colortex7ClearColor = vec4(1.0, 1.0, 1.0, 1.0);
-    const vec4 colortex8ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
-    const vec4 colortex9ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
-    const vec4 colortex13ClearColor = vec4(1.0, 1.0, 1.0, 1.0);
+    const bool colortex14Clear = true;
+    const bool colortex15Clear = true;
+    const vec4 colortex6ClearColor = vec4(0.0, 1.0, 0.0, 0.0);
+    const vec4 colortex7ClearColor = vec4(0.0, 1.0, 0.0, 0.0);
+    const vec4 colortex8ClearColor = vec4(0.0, 0.0, 0.0, 1.0);
+    const vec4 colortex9ClearColor = vec4(0.0, 1.0, 0.0, 0.0);
+    const vec4 colortex13ClearColor = vec4(0.0, 1.0, 0.0, 0.0);
+    const vec4 colortex14ClearColor = vec4(0.0, 1.0, 0.0, 0.0);
+    const vec4 colortex15ClearColor = vec4(0.0, 1.0, 0.0, 0.0);
 */
 
 #endif

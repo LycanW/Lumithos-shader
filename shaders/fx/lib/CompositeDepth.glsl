@@ -11,9 +11,9 @@ uniform sampler2D colortex9;
 
 float worldFrontDepth(ivec2 px) {
     float depth = texelFetch(depthtex0, px, 0).r;
-    bool handOverlay = texelFetch(colortex9, px, 0).a > 0.0;
+    bool handOverlay = texelFetch(colortex9, px, 0).b > 0.0;
     #ifdef LOD_MOD_ACTIVE
-        bool nativeWater = texelFetch(colortex7, px, 0).a < 0.5;
+        bool nativeWater = texelFetch(colortex8, px, 0).a < 0.5;
     #else
         const bool nativeWater = false;
     #endif

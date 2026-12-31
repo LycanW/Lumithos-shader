@@ -27,9 +27,9 @@ float lightTexelEmission(vec2 uv, ivec2 specSize, float blockEmit, vec3 albedo, 
 }
 
 vec4 emissiveAtlasTexel(ivec2 p) {
-    float emission = decodeLabPBREmission(texelFetch(colortex15, p, 0).a);
+    float emission = decodeLabPBREmission(texelFetch(lumiSpecAtlas, p, 0).a);
     if (emission <= 0.0) return vec4(0.0);
-    vec4 tex = texelFetch(colortex14, p, 0);
+    vec4 tex = texelFetch(lumiBlockAtlas, p, 0);
     if (tex.a < 0.1) return vec4(0.0);
     vec3 radiance = srgbToLinear(tex.rgb) * emission;
     return vec4(radiance, float(maxOf(radiance) > 0.0));

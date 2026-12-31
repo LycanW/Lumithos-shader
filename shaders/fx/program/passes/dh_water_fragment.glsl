@@ -7,11 +7,12 @@ in vec4 lodColor;
 in vec2 lodLight;
 flat in vec3 lodNormal;
 flat in int lodMaterial;
-/* RENDERTARGETS: 3,4,6,7 */
+/* RENDERTARGETS: 3,4,6,7,14 */
 layout(location = 0) out vec4 waterRadianceOut;
 layout(location = 1) out vec4 waterTransmitOut;
-layout(location = 2) out vec4 otherRadianceOut;
-layout(location = 3) out vec4 otherTransmitOut;
+layout(location = 2) out vec4 layerR;
+layout(location = 3) out vec4 layerG;
+layout(location = 4) out vec4 layerB;
 
 void main() {
     float waveDetail;
@@ -111,6 +112,5 @@ void main() {
     vec4 layer = distantLayerRadiance(lodWorldPos, eyeRay, lodLight.y, L, T);
     waterRadianceOut = water ? layer : vec4(0.0);
     waterTransmitOut = water ? vec4(T, 1.0) : vec4(1.0);
-    otherRadianceOut = water ? vec4(0.0) : layer;
-    otherTransmitOut = water ? vec4(1.0) : vec4(T, 1.0);
+    writeLayerRGB(water ? vec3(0.0) : layer.rgb, water ? vec3(1.0) : T, layerR, layerG, layerB);
 }

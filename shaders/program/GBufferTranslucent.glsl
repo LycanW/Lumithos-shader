@@ -1,15 +1,9 @@
 // Forward LabPBR shading for translucent terrain and entities.
-// Writes separable layers resolved in composite TAA so opaque speculars behind glass are preserved:
-//   colortex6.rgb = reflected + in-scattered + emitted radiance, .a = layer opacity (1 - luma(T))
-//   colortex7.rgb = per-channel transmittance (multiplicative blend, clear = 1)
-//   colortex8.rg  = split depth of the world layer before first-person translucents draw
+// Per-channel radiance and transmittance pairs in 6/7/14, world depth and water flag in 8.
 // - Water: multi-octave anisotropic swells + wave relief parallax, crisp liquid Fresnel & Snell's window,
 //   analytical Beer-Lambert water fog & directional scattering.
 // - Glass/Ice: smooth dielectric Fresnel, colored transmittance, diffuse frame/frost lighting.
 // - Air-side reflections use volume visibility in range. Screen hits can fill a grid exit.
-#ifndef TRANSLUCENT_ENTITY
-    #define LUMI_LAYER_RAYS
-#endif
 #include "/fx/lib/WaterSurface.glsl"
 #include "/fx/lib/MaterialMaps.glsl"
 
@@ -26,16 +20,17 @@ in float vSkyLight;
 #ifdef TRANSLUCENT_ENTITY
     const float vBlockEmit = 0.0;
     const int vMatId = 0;
-    /* RENDERTARGETS: 6,7 */
+    /* RENDERTARGETS: 6,7,14 */
 #else
     in float vBlockEmit;
     flat in int vMatId;
-    /* RENDERTARGETS: 6,7,8 */
+    /* RENDERTARGETS: 6,7,14,8 */
 #endif
-layout(location = 0) out vec4 radianceOut;
-layout(location = 1) out vec4 transmitOut;
+layout(location = 0) out vec4 layerR;
+layout(location = 1) out vec4 layerG;
+layout(location = 2) out vec4 layerB;
 #ifndef TRANSLUCENT_ENTITY
-layout(location = 2) out vec2 layerDepthOut;
+layout(location = 3) out vec4 layerDepthOut;
 #endif
 
 void main() {
@@ -143,7 +138,17 @@ void main() {
     #else
         bool analyticGlint = false;
     #endif
-    vec3 sunVis = (!isWater || analyticGlint) && maxOf(directCol) > 1e-4 && dot(geoN, lightDir) > 0.0
+    // The opaque fraction scatters diffuse light. A clear pane still has
+    // the full Fresnel path, including the analytic glint for rough glass.
+    #ifdef TRANSLUCENT_ENTITY
+        const bool scatterSurface = true;
+    #else
+        float diffuseOpacity = smoothstep(0.62, 0.98, saturate(tex.a));
+        bool scatterSurface = !isWater && !metal && diffuseOpacity > 0.0;
+    #endif
+    float NdotL = dot(N, lightDir);
+    bool shadeSun = (scatterSurface || analyticGlint) && NdotL > 0.0 && dot(geoN, lightDir) > 0.0;
+    vec3 sunVis = shadeSun && maxOf(directCol) > 1e-4
         ? sampleShadowPCSS(vWorldPos, geoN, stbn2D(fragPx, frameCounter, 13u).x)
         : vec3(0.0);
     #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
@@ -186,6 +191,71 @@ void main() {
     #else
         int rayCount = doAirTrace ? 1 : 0;
     #endif
+    // Consume glass and water material inputs before tracing. The resolved
+    // ray only needs the layer coefficient, transmission and emitted terms.
+    // Water still resolves its missing-sky term after the trace.
+    // A fully traced lobe has no ambient remainder, even if its ray missed.
+    #ifdef SPECULAR_REFLECTIONS
+        bool lightGlass = !isWater && (scatterSurface || traceWeight < 1.0);
+    #else
+        bool lightGlass = !isWater;
+    #endif
+    vec3 ambient = vec3(0.0);
+    vec3 env = vec3(0.0);
+    if (lightGlass) {
+        vec3 rcUp = readRadianceCache(vWorldPos + geoN * 0.3, geoN);
+        float skyFactor = smoothstep(0.35, 0.95, vSkyLight);
+        vec3 skyDirAmb = ambientReflectionSky(geoN, vSkyLight);
+        ambient = luma(rcUp) > 1e-5 ? mix(rcUp, max(rcUp, skyDirAmb), skyFactor) : skyDirAmb;
+        env = evalEnvBRDF(F0, NdotV, roughness) * ambient;
+    }
+    #ifdef SPECULAR_REFLECTIONS
+        vec3 reflected = env * (1.0 - traceWeight);
+    #else
+        vec3 reflected = isWater ? surfaceFresnel * ambientReflectionSky(geoN, vSkyLight) : env;
+    #endif
+
+    // ---- GGX sun glint (Height-Correlated Smith) ----
+    vec3 sunSpec = vec3(0.0);
+    if (analyticGlint && shadeSun && maxOf(sunVis) > 0.0) {
+        sunSpec = directCol * sunVis * translucentSunGlint(N, V, lightDir, F0, roughness, isWater);
+    }
+
+    vec3 L = vec3(0.0);
+    vec3 T = vec3(1.0);
+    float emissionWeight = 1.0;
+
+    #ifndef TRANSLUCENT_ENTITY
+    if (isWater) {
+        if (!viewFromInside) {
+            waterLookingIn(vWorldPos, -V, thickness, waterMedium(vColor.rgb, vSkyLight), T, L);
+        } else {
+            float depth = geoN.y < -0.5 ? max(vWorldPos.y - eyePos.y, 0.0) : 0.0;
+            waterSegment(eyePos, -V, camDist, depth, insideMedium, T, L);
+        }
+    } else
+    #endif
+    {
+        float coverage = saturate(tex.a);
+        vec3 surfaceLit = albedo * (INV_PI * directCol * sunVis * max(NdotL, 0.0) + ambient * ao);
+        #ifdef TRANSLUCENT_ENTITY
+            surfaceLit += evalMaterialSubsurface(vWorldPos, geoN, lightDir, V, directCol, albedo, sss, false,
+                                                 stbn2D(fragPx, frameCounter, 8u).x);
+            // Entity alpha covers the whole shaded surface, including reflection and emission.
+            L = coverage * (transmittedFraction * surfaceLit + reflected + sunSpec);
+            T = vec3(1.0 - coverage);
+            emissionWeight = coverage;
+        #else
+            vec3 glassT = evalGlassTransmittance(tex.rgb, coverage);
+            L = transmittedFraction * diffuseOpacity * surfaceLit + reflected + sunSpec;
+            T = transmittedFraction * (1.0 - diffuseOpacity) * glassT;
+        #endif
+    }
+
+    float emission = surfaceEmission(pbrEmission, vBlockEmit * tex.a, f0Raw, albedo);
+    vec3 emitted = albedo * (emission * EMISSIVE_SCALE * emissionWeight);
+    vec3 reflectionGain = airWeight * traceWeight;
+
     vec3 rayResult = vec3(0.0);
     vec3 airDirection = vec3(0.0);
     vec3 screenAir = vec3(0.0), voxelAir = vec3(0.0), airSky = vec3(0.0);
@@ -247,7 +317,9 @@ void main() {
                 if (runVoxel) {
                     uint entityPose;
                     float rayRough = viewFromInside ? 0.018 : roughness;
-                    local = traceVoxelReflection(worldStart, dir, rayRough, fragPx, hitDist, entityPose, skyThroughput);
+                    vec3 interfaceResponse = viewFromInside ? vec3(1.0) : reflectionGain;
+                    local = traceLayerReflection(worldStart, dir, rayRough, fragPx, interfaceResponse,
+                                                 hitDist, entityPose, skyThroughput);
                     #ifdef SPECULAR_SSR
                         // Only an exit from the first segment exposes distant
                         // receivers. A black hit or a cache value is resolved.
@@ -298,71 +370,22 @@ void main() {
             #endif
         }
     #endif
-    // The same irradiance lookup fills unresolved water and lights glass.
-    bool needsLocal = !isWater || (!viewFromInside && maxOf(unresolved) > 0.0);
-    vec3 rcUp = needsLocal ? readRadianceCache(vWorldPos + geoN * 0.3, geoN) : vec3(0.0);
-    vec3 ambient = vec3(0.0);
-    vec3 env = vec3(0.0);
-    if (!isWater) {
-        float skyFactor = smoothstep(0.35, 0.95, vSkyLight);
-        vec3 skyDirAmb = ambientReflectionSky(geoN, vSkyLight);
-        ambient = luma(rcUp) > 1e-5 ? mix(rcUp, max(rcUp, skyDirAmb), skyFactor) : skyDirAmb;
-        env = evalEnvBRDF(F0, NdotV, roughness) * ambient;
-    }
-    #ifdef SPECULAR_REFLECTIONS
-        vec3 reflected = env * (1.0 - traceWeight);
-        if (doAirTrace) {
-            reflected = mix(env, clamp(rayResult, vec3(0.0), vec3(roughness < 0.12 ? 32.0 : 12.0)) * airWeight, traceWeight);
-        }
-    #else
-        vec3 reflected = isWater ? surfaceFresnel * ambientReflectionSky(geoN, vSkyLight) : env;
-    #endif
-
-    // ---- GGX sun glint (Height-Correlated Smith) ----
-    vec3 sunSpec = vec3(0.0);
-    float NdotL = dot(N, lightDir);
-    if (analyticGlint && NdotL > 0.0 && dot(geoN, lightDir) > 0.0 && maxOf(sunVis) > 0.0) {
-        sunSpec = directCol * sunVis * translucentSunGlint(N, V, lightDir, F0, roughness, isWater);
-    }
-
-    vec3 L = vec3(0.0);
-    vec3 T = vec3(1.0);
-    float emissionWeight = 1.0;
-
+    vec3 traced = clamp(rayResult, vec3(0.0), vec3(roughness < 0.12 ? 32.0 : 12.0)) * reflectionGain;
     #ifndef TRANSLUCENT_ENTITY
     if (isWater) {
         if (!viewFromInside) {
-            waterLookingIn(vWorldPos, -V, thickness, waterMedium(vColor.rgb, vSkyLight), T, L);
-            composeWaterReflection(T, L, surfaceFresnel, reflected + sunSpec, unresolved, rcUp);
+            vec3 rcUp = maxOf(unresolved) > 0.0 ? readRadianceCache(vWorldPos + geoN * 0.3, geoN) : vec3(0.0);
+            composeWaterReflection(T, L, surfaceFresnel, reflected + sunSpec + traced, unresolved, rcUp);
         } else {
-            float depth = geoN.y < -0.5 ? max(vWorldPos.y - eyePos.y, 0.0) : 0.0;
-            vec3 wT, wL;
-            waterSegment(eyePos, -V, camDist, depth, insideMedium, wT, wL);
-            L = rayResult * wT + wL;
-            T = vec3(0.0); // Both directions at the interface are already accounted for.
+            L += rayResult * T;
+            T = vec3(0.0);
         }
     } else
     #endif
     {
-        float coverage = saturate(tex.a);
-        vec3 surfaceLit = albedo * (INV_PI * directCol * sunVis * max(NdotL, 0.0) + ambient * ao);
-        #ifdef TRANSLUCENT_ENTITY
-            surfaceLit += evalMaterialSubsurface(vWorldPos, geoN, lightDir, V, directCol, albedo, sss, false,
-                                                 stbn2D(fragPx, frameCounter, 8u).x);
-            // Entity alpha covers the whole shaded surface, including reflection and emission.
-            L = coverage * (transmittedFraction * surfaceLit + reflected + sunSpec);
-            T = vec3(1.0 - coverage);
-            emissionWeight = coverage;
-        #else
-            float diffuseOpacity = smoothstep(0.62, 0.98, coverage);
-            vec3 glassT = evalGlassTransmittance(tex.rgb, coverage);
-            L = transmittedFraction * diffuseOpacity * surfaceLit + reflected + sunSpec;
-            T = transmittedFraction * (1.0 - diffuseOpacity) * glassT;
-        #endif
+        L += traced * emissionWeight;
     }
-
-    float emission = surfaceEmission(pbrEmission, vBlockEmit * tex.a, f0Raw, albedo);
-    L += albedo * (emission * EMISSIVE_SCALE * emissionWeight);
+    L += emitted;
     L = max(L, vec3(0.0));
     T = clamp(T, vec3(0.0), vec3(1.0));
     if (isEyeInWater == 1 && !isWater) immerseWaterLayer(viewPos, T, L);
@@ -377,12 +400,9 @@ void main() {
     }
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
 
-    radianceOut = packLayerRadiance(L, T);
-    // Multiplication preserves the water claim through glass, rain and particles.
-    // At resolve this pixel can then choose just one representation of the fluid.
-    transmitOut = vec4(T, isWater ? 0.0 : 1.0);
+    writeLayerRGB(L, T, layerR, layerG, layerB);
     #ifndef TRANSLUCENT_ENTITY
-        // Split depth so a half-float target can still distinguish distant surfaces.
-        layerDepthOut = packLayerDepth(gl_FragCoord.z);
+        // Alpha multiplies across layers independently from the nearest split depth.
+        layerDepthOut = vec4(packLayerDepth(gl_FragCoord.z), 0.0, isWater ? 0.0 : 1.0);
     #endif
 }

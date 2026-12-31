@@ -55,7 +55,7 @@ void evalCameraDirectLight(uint idx, vec3 vPos, inout vec3 directAxis[6]) {
             if (pt.inverseAreaPdf <= 0.0) continue;
             vec3 albedo;
             float emission;
-            if (!evaluateEmitterMaterial(pt, CAMERA_PROBE_LOD, textureSize(colortex15, 0), albedo, emission)) continue;
+            if (!evaluateEmitterMaterial(pt, CAMERA_PROBE_LOD, textureSize(lumiSpecAtlas, 0), albedo, emission)) continue;
             delta = pt.position - vPos;
             normal = pt.normal;
             target = pt.primitive;

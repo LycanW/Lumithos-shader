@@ -66,8 +66,10 @@ uniform sampler2D  depthtex1;
 uniform sampler2D  shadowtex0;
 uniform sampler2D  shadowtex1;
 uniform sampler2D  shadowcolor0;
-uniform sampler2D  colortex14; // blocks atlas
-uniform sampler2D  colortex15; // blocks_s specular atlas
+uniform sampler2D  colortex14; // World blue layer
+uniform sampler2D  colortex15; // Hand blue layer
+uniform sampler2D  lumiBlockAtlas;
+uniform sampler2D  lumiSpecAtlas;
 
 // ---- Voxel Grid & 64-Way Occupancy Hierarchy ----
 #ifdef STAGE_VOXEL_GRID_WRITE

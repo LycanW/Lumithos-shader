@@ -2,7 +2,7 @@
 // Official AMD FidelityFX FSR 3.1.4 Pass 1: PrepareInputs (MIT).
 // Reference: ffx_fsr3upscaler_prepare_inputs.h
 // Runs at render resolution (renderRes).
-// - Resolves colortex0 + translucent layers (colortex6/7/8) + air volumetric fog / underwater fog & godrays -> scratchImg tile (0, 0).
+// - Resolves colortex0 + translucent layers (colortex6/7/14 and depth in 8) + air volumetric fog / underwater fog & godrays -> scratchImg tile (0, 0).
 // - 3x3 FindDepthExtents (nearest + farthest depth, excluding first-person hand).
 // - DilateMotionVector (official FSR 3.1 sign: mv = prevUV - currUV) -> lightGuideImg (rgba32f).
 // - ReconstructPrevDepth via atomicMax into binding 7 SSBO.
@@ -28,14 +28,15 @@ vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth
     onlyLodWater = false;
     vec3 bg = texelFetch(colortex0, q, 0).rgb;
     #if DEBUG_VIEW == 0
-    vec4 nativeTransmission = texelFetch(colortex7, q, 0);
-    vec3 T = nativeTransmission.rgb;
-    vec3 L = texelFetch(colortex6, q, 0).rgb;
+    vec3 L, T;
+    readLayerRGB(texelFetch(colortex6, q, 0).rg, texelFetch(colortex7, q, 0).rg,
+                 texelFetch(colortex14, q, 0).rg, L, T);
+    bool nativeWater = texelFetch(colortex8, q, 0).a < 0.5;
     bool hasLodWater = false;
     #ifdef LOD_MOD_ACTIVE
         // DH/Voxy water draws before native translucency. A surviving native water fragment
         // owns this pixel; otherwise composite the LOD water behind foreground layers.
-        if (nativeTransmission.a >= 0.5) {
+        if (!nativeWater) {
             vec4 lodWater = texelFetch(colortex3, q, 0);
             hasLodWater = lodWater.a > 0.0;
             onlyLodWater = hasLodWater && T == vec3(1.0) && L == vec3(0.0);
@@ -43,7 +44,7 @@ vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth
             T *= texelFetch(colortex4, q, 0).rgb;
         }
     #endif
-    bool isWaterPixel = (nativeTransmission.a < 0.5) || hasLodWater;
+    bool isWaterPixel = (nativeWater) || hasLodWater;
     float tMin = minOf(T);
     float lMax = maxOf(L);
     bool hasTranslucent = (tMin < 0.9999 || lMax > 0.0);
@@ -112,7 +113,7 @@ vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth
         vec2 depth = texelFetch(colortex8, q, 0).rg;
         if (depth == vec2(0.0)) {
             transMask = clamp(1.0 - tMin, 0.25, 0.85);
-        } else if (nativeTransmission.a < 0.5) {
+        } else if (nativeWater) {
             float dist = linearizeDepth(unpackLayerDepth(depth));
             transMask = mix(0.35, 0.08, smoothstep(32.0, 128.0, dist));
         }

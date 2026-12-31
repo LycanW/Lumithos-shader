@@ -16,6 +16,7 @@
 */
 
 #include "/fx/lib/CameraOutput.glsl"
+#include "/fx/lib/TranslucentLayer.glsl"
 #if defined(CAMERA_VIEWFINDER) && DEBUG_VIEW == 0
     #include "/fx/lib/CameraViewfinder.glsl"
 #endif
@@ -43,20 +44,22 @@ void main() {
     #elif DEBUG_VIEW != 0
         vec3 display = linearToSrgb(applyTonemap(hdr * float(EXPOSURE)));
     #else
-        vec4 hand;
-        vec3 handTransmission;
+        vec3 hand = vec3(0.0);
+        vec3 handTransmission = vec3(1.0);
         if (renderScaleFactor < 1.0) {
             ivec2 rRes = renderRes();
             vec2 rPos = (vec2(px) + 0.5) * renderScaleRatio();
-            hand = sampleRenderBilinear(colortex9, rPos, rRes);
-            handTransmission = hand.a > 0.0 ? sampleRenderBilinear(colortex13, rPos, rRes).rgb : vec3(1.0);
+            vec4 r = sampleRenderBilinear(colortex9, rPos, rRes);
+            if (r.b > 0.0) readLayerRGB(r.rg, sampleRenderBilinear(colortex13, rPos, rRes).rg,
+                                      sampleRenderBilinear(colortex15, rPos, rRes).rg, hand, handTransmission);
         } else {
-            hand = texelFetch(colortex9, px, 0);
-            handTransmission = hand.a > 0.0 ? texelFetch(colortex13, px, 0).rgb : vec3(1.0);
+            vec4 r = texelFetch(colortex9, px, 0);
+            if (r.b > 0.0) readLayerRGB(r.rg, texelFetch(colortex13, px, 0).rg,
+                                      texelFetch(colortex15, px, 0).rg, hand, handTransmission);
         }
         vec3 display = cameraDisplayColor(hdr, scratchTex, px, res,
                                          cameraExposure(exposureTex), cameraWhiteBalanceScale(exposureTex),
-                                         handTransmission, hand.rgb);
+                                         handTransmission, hand);
         #ifdef CAMERA_VIEWFINDER
             display = drawCameraViewfinder(display, vec2(px) + 0.5, res, exposureTex);
         #endif

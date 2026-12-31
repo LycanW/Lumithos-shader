@@ -179,7 +179,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         bool isTinted, isTranslucent;
                         float blockEmit;
                         vec2 atlasUV = decodeFaceAtlasUV(faceDesc, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, blockEmit);
-                        vec4 tex = textureLod(colortex14, atlasUV, atlasLod);
+                        vec4 tex = textureLod(lumiBlockAtlas, atlasUV, atlasLod);
                         if (tex.a >= 0.1) {
                             svTintAndSky = commonFace ? cellBounds.y : surfacePool.surfaces[slot].tintAndSky;
                             loadedTint = true;
@@ -319,7 +319,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         bool primTrans = scenePrimTranslucent(material);
                         float primEmit = unpackScenePrimEmission(material);
                         // Coverage, transmission and shading all use the ray's requested material LOD.
-                        vec4 tex = primWater ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
+                        vec4 tex = primWater ? vec4(1.0) : textureLod(lumiBlockAtlas, hitUV, atlasLod);
                         if (!primWater && tex.a < 0.1) continue;
 
                         if (passTranslucent && (primWater || (primTrans && primEmit <= 0.0 && tex.a < 0.98))) {
