@@ -2,12 +2,9 @@
 #define LIB_EMITTER_SCRATCH_GLSL
 #include "/lib/lighting/EmitterStorage.glsl"
 
-// Binding 9 is free after publication until prepare2_d. One temporary
-// flux/link per actual source and one per potential face of each light.
-// PRIM_END + 6 * MAX_SCENE_LIGHTS fits in TOTAL_VOXELS.
-layout(std430,binding = 9) restrict buffer EmissionScratch {
-    uvec2 records[];
-} emitScratch;
+#define LUMI_SCRATCH_LIGHT_MEASUREMENTS
+#include "/lib/scene/SceneScratch.glsl"
+
 #define MEASURED_PRIM(i) emitScratch.records[i]
 #define MEASURED_FACE(i,f) emitScratch.records[PRIM_END + 6u*(i) + (f)].x
 
