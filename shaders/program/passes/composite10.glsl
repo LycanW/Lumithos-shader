@@ -16,7 +16,7 @@ void main() {
     if (tid < CAMERA_VIEWFINDER_BINS) histogram[tid] = 0u;
     barrier();
 
-    // Uniform full-frame sampling of the final image before the viewfinder overlay.
+    // Meter the scene with bloom, before adding the hand layer and viewfinder.
     ivec2 res = displayRes();
     ivec2 grid = min(res, ivec2(64, 36));
     uint stride = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
@@ -25,7 +25,8 @@ void main() {
     for (uint i = tid; i < uint(grid.x * grid.y); i += stride) {
         uvec2 cell = uvec2(i % uint(grid.x), i / uint(grid.x));
         ivec2 px = ivec2((vec2(cell) + 0.5) * vec2(res) / vec2(grid));
-        vec3 rgb = cameraDisplayColor(sampleCameraHdr(taaHistTex, px, res), scratchTex, px, res, exposure, whiteBalanceScale);
+        vec3 hdr = cameraBloom(sampleCameraHdr(taaHistTex, px, res), scratchTex, px, res);
+        vec3 rgb = cameraDisplayColor(hdr, exposure, whiteBalanceScale);
         uint bin = min(uint(saturate(luma(rgb)) * float(CAMERA_VIEWFINDER_BINS)), CAMERA_VIEWFINDER_BINS - 1u);
         atomicAdd(histogram[bin], 1u);
     }
