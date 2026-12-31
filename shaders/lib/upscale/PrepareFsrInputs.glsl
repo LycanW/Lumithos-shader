@@ -16,7 +16,7 @@
 #include "/lib/surface/SpecularResponse.glsl"
 
 #include "/lib/core/Bilinear.glsl"
-#include "/lib/frame/CompositeDepth.glsl"
+#include "/lib/translucency/CompositeDepth.glsl"
 #include "/lib/translucency/WaterVolume.glsl"
 #include "/lib/environment/TerrainFog.glsl"
 
