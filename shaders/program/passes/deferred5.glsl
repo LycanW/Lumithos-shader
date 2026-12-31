@@ -3,8 +3,8 @@
 #include "/lib/history/GuideLayout.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/core/Bilinear.glsl"
-#include "/lib/LightFilter.glsl"
-#include "/lib/SurfaceGuide.glsl"
+#include "/lib/denoise/LightFilter.glsl"
+#include "/lib/history/SurfaceGuide.glsl"
 #include "/lib/lighting/EmitterUpdates.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
     #include "/lib/sampling/GlossLobe.glsl"

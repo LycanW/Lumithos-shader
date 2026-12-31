@@ -13,7 +13,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "/lib/lighting/DiffuseReceiver.glsl"
 #include "/lib/sampling/PrimarySampling.glsl"
-#include "/lib/SurfaceGuide.glsl"
+#include "/lib/history/SurfaceGuide.glsl"
 
 layout(rgba16f) uniform writeonly image2D colorimg3;
 layout(rgba16f) uniform readonly image2D scratchImg;

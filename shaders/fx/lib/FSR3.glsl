@@ -7,7 +7,7 @@
 // Reference: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK Kits/FidelityFX/upscalers/fsr3/include/gpu/fsr3upscaler/*
 
 #include "/lib/core/Bilinear.glsl"
-#include "/fx/lib/Reprojection.glsl"
+#include "/lib/history/Reprojection.glsl"
 #include "/fx/lib/Camera.glsl"
 #include "/lib/compat/DistantDepth.glsl"
 

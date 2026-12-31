@@ -14,7 +14,7 @@
 #include "/fx/lib/Clouds.glsl"
 #include "/lib/cache/RadianceCache.glsl"
 #include "/lib/sampling/LightSampling.glsl"
-#include "/lib/SurfaceGuide.glsl"
+#include "/lib/history/SurfaceGuide.glsl"
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/lib/lighting/RasterLighting.glsl"

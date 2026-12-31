@@ -1,8 +1,8 @@
 #include "/program/IrisBindings.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
-#include "/lib/LightFilter.glsl"
-#include "/lib/SurfaceGuide.glsl"
+#include "/lib/denoise/LightFilter.glsl"
+#include "/lib/history/SurfaceGuide.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;

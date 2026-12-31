@@ -1,5 +1,5 @@
 #include "/program/IrisBindings.glsl"
-#include "/lib/LightFilter.glsl"
+#include "/lib/denoise/LightFilter.glsl"
 #ifdef DENSE_LIGHT_INPUT
     #define FILTER_STEP 3
 #else
@@ -8,4 +8,4 @@
 #endif
 #define FILTER_SOURCE 1
 #define FILTER_RESOLVE
-#include "/program/LightSpatial.glsl"
+#include "/lib/denoise/LightSpatial.glsl"

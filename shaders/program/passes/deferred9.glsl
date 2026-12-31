@@ -1,5 +1,5 @@
 #include "/program/IrisBindings.glsl"
-#include "/lib/LightFilter.glsl"
+#include "/lib/denoise/LightFilter.glsl"
 #ifdef DENSE_LIGHT_INPUT
     // One 8-direction ring, with an independent projected radius per lobe.
     // Keep variance 1/2 sum(step^2) after the shared 7 and 3 pixel passes.
@@ -13,4 +13,4 @@
     #define FILTER_DEST 1
 #endif
 #define FILTER_SOURCE 0
-#include "/program/LightSpatial.glsl"
+#include "/lib/denoise/LightSpatial.glsl"

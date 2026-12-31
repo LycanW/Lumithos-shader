@@ -1,5 +1,5 @@
 #include "/lib/frame/AtlasLayout.glsl"
-#include "/lib/LightFilter.glsl"
+#include "/lib/denoise/LightFilter.glsl"
 
 float spatialTentWeight(int x, int y) {
     return float((2-abs(x))*(2-abs(y)));

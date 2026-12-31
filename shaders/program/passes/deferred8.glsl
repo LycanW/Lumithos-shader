@@ -2,4 +2,4 @@
 #define FILTER_SOURCE 3
 #define FILTER_DEST 0
 #include "/program/IrisBindings.glsl"
-#include "/program/LightSpatial.glsl"
+#include "/lib/denoise/LightSpatial.glsl"

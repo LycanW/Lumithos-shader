@@ -1,5 +1,5 @@
 #include "/program/IrisBindings.glsl"
-#include "/lib/LightFilter.glsl"
+#include "/lib/denoise/LightFilter.glsl"
 #include "/lib/sampling/GlossLobe.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

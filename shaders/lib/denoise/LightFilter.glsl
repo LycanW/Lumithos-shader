@@ -5,7 +5,7 @@
 
 #include "/lib/sampling/DiffuseSampling.glsl"
 #include "/lib/sampling/SpecularSampling.glsl"
-#include "/lib/SurfaceGuide.glsl"
+#include "/lib/history/SurfaceGuide.glsl"
 
 uniform sampler2D lightGuideTex;
 uniform sampler2D diffuseWorkTex;
