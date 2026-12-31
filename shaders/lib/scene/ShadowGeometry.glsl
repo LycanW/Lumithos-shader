@@ -107,12 +107,8 @@ bool captureEntityTexture(float area2, out vec2 uv[3], uint source, out vec4 lig
 void stageHeldLight(uint source, vec4 moment) {
     vec3 worldPos = voxelToWorldPos(moment.xyz / moment.w);
     vec3 viewPos = (gbufferModelView * vec4(worldPos, 1.0)).xyz;
-    bool mainTorch = heldItemId == HELD_TORCH_ID;
-    bool offTorch = heldItemId2 == HELD_TORCH_ID;
-    // If both carry the same torch, separate their draw geometry in view space.
-    int hand = !mainTorch || (offTorch && viewPos.x < 0.0) ? 1 : 0;
     ivec4 fixedMoment = ivec4(round(vec4(viewPos, 1.0) * (moment.w * HELD_LIGHT_MOMENT_SCALE)));
-    setPatchLight(source, hand, fixedMoment);
+    setPatchLight(source, fixedMoment);
 }
 #endif
 

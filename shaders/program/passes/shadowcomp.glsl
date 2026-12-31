@@ -1,4 +1,4 @@
-// Fast path dispatches one invocation and touches only the count header.
+// One invocation settles the count header and any paired torch patches.
 // Sorting and hole reuse are confined to an overfull resource domain.
 #define SELECT_SCENE_SOURCES
 #include "/program/IrisBindings.glsl"
@@ -17,6 +17,7 @@ void main() {
         tExtra = extraCount;
     }
 #ifdef ENTITY_REFLECTIONS_ENABLED
+    resolvePairedTorches();
     admitted.yz = uvec2(e + primPool.entityExtra, primPool.reservedTexels);
     if (admitted.y > budgetEntities() || admitted.z > budgetTexels()
         || (primPool.captureLoss & (SOURCE_STAGING_ENTITIES | SOURCE_STAGING_PATCH)) != 0u) {

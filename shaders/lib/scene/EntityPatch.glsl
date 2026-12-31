@@ -3,6 +3,10 @@
 
 // A patch owns two addresses. Capture never moves. Admission may repack only
 // the published range. Ordering compares the content, independent of either address.
+#if defined(STAGE_ENTITY_CAPTURE) || defined(SELECT_SCENE_SOURCES) || defined(STAGE_ENTITY_PUBLISH)
+#include "/lib/scene/HeldLightMoments.glsl"
+#endif
+
 const uint PATCH_WORDS = 8u;
 const uint PATCH_HAND_FIELD = 3u;
 const uint ENTITY_CAPTURE_TEXELS = 2u * ENTITY_TEXEL_CAPACITY;
@@ -41,11 +45,52 @@ void capturePatchTexel(uint address, vec4 rgba) {
     PATCH_CAPTURE_TEXEL(address) = packUnorm4x8(rgba);
 }
 
-void setPatchLight(uint src, int hand, ivec4 fixedMoment) {
-    PATCH_HAND_WORD(src) = uint(hand + 1);
+void setPatchLight(uint src, ivec4 fixedMoment) {
+    bool mainTorch = heldItemId == HELD_TORCH_ID;
+    bool paired = mainTorch && heldItemId2 == HELD_TORCH_ID;
+    if (paired && fixedMoment.w > 0) {
+        PATCH_HAND_WORD(src) = linkTorchPatch(src);
+    } else {
+        PATCH_HAND_WORD(src) = mainTorch ? 1u : 2u;
+    }
     for (uint k = 0u; k < 4u; ++k) PATCH_MOMENT_WORD(src, k) = uint(fixedMoment[k]);
 }
 #elif defined(SELECT_SCENE_SOURCES)
+vec3 torchPatchCenter(uint src) {
+    ivec4 m;
+    for (uint k = 0u; k < 4u; ++k) m[k] = int(PATCH_MOMENT_WORD(src, k));
+    return vec3(m.xyz) / float(m.w);
+}
+
+// Atomic capture order must not decide between equal projected positions.
+bool torchBefore(vec3 a, vec3 b) {
+    if (a.x != b.x) return a.x < b.x;
+    if (a.z != b.z) return a.z < b.z;
+    return a.y < b.y;
+}
+
+// The camera can turn independently of the arms. Both flames may be on
+// the same side of the view. Separate their emitting geometry in 3D, then
+// recover the ordinary hand tags before sorting or publishing any patch.
+void resolvePairedTorches() {
+    uint first = takeTorchPatches();
+    if (first == 0u) return;
+    vec3 left = torchPatchCenter(first - 1u);
+    vec3 right = left;
+    for (uint id = PATCH_HAND_WORD(first - 1u); id != 0u; id = PATCH_HAND_WORD(id - 1u)) {
+        vec3 p = torchPatchCenter(id - 1u);
+        if (torchBefore(p, left)) left = p;
+        if (torchBefore(right, p)) right = p;
+    }
+    vec3 midpoint = 0.5 * (left + right);
+    for (uint id = first; id != 0u; ) {
+        uint src = id - 1u;
+        id = PATCH_HAND_WORD(src);
+        vec3 offset = torchPatchCenter(src) - midpoint;
+        PATCH_HAND_WORD(src) = dot(offset, right - left) < 0.0 ? 2u : 1u;
+    }
+}
+
 void assignPatchRange(uint src, uint offset) {
     PATCH_PUBLISHED_WORD(src) = offset;
 }
@@ -67,7 +112,6 @@ int compareEntityPatches(uint a, uint b) {
     return 0;
 }
 #elif defined(STAGE_ENTITY_PUBLISH)
-#include "/lib/scene/HeldLightMoments.glsl"
 
 void publishEntityPatch(uint src) {
     uint first = PATCH_CAPTURE_WORD(src);
