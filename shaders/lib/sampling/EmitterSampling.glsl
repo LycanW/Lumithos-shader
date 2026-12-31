@@ -1,9 +1,10 @@
 #ifndef LIB_EMITTER_SAMPLING_GLSL
 #define LIB_EMITTER_SAMPLING_GLSL
 
-#define TRACE_LOCAL_LIGHTS
+#ifndef LUMI_TRACE_VISIBILITY
+#error Emitter sampling requires a visibility segment in the pass
+#endif
 #include "/lib/trace/Raytrace.glsl"
-#undef TRACE_LOCAL_LIGHTS
 #include "/lib/lighting/EmitterContribution.glsl"
 #include "/lib/lighting/EmitterTextureSampling.glsl"
 

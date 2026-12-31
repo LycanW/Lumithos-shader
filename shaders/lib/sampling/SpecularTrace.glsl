@@ -4,13 +4,10 @@
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
 
-#define VOXEL_TRACE_ALLOW_ENTITIES
-#if defined(LUMI_SPECULAR_NEE)
-    #define TRACE_LOCAL_LIGHTS
+#ifndef LUMI_TRACE_ENTITIES
+#error Reflection passes must request entity hits before including trace modules
 #endif
 #include "/lib/trace/Raytrace.glsl"
-#undef TRACE_LOCAL_LIGHTS
-#undef VOXEL_TRACE_ALLOW_ENTITIES
 #include "/lib/lighting/HitLighting.glsl"
 #include "/lib/cache/RadianceCache.glsl"
 #include "/lib/sampling/SamplingMath.glsl"

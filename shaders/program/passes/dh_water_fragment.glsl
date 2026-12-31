@@ -1,3 +1,4 @@
+#define LUMI_TRACE_ENTITIES
 #include "/program/IrisBindings.glsl"
 #include "/lib/compat/DistantSurface.glsl"
 #include "/lib/compat/DistantBlockLight.glsl"

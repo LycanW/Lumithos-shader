@@ -1,4 +1,5 @@
 #define LUMISTRAL_SAMPLING_BUILD
+#define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
 #include "/lib/sampling/PathContinuation.glsl"
 

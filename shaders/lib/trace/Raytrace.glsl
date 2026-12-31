@@ -1,6 +1,8 @@
 #ifndef LIB_RAYTRACE_GLSL
 #define LIB_RAYTRACE_GLSL
 
+// Pass capabilities are fixed before importing any sampling or shading code.
+// Both variants use one traversal body. Only scene hits can include entities.
 #include "/lib/trace/VoxelTraceHit.glsl"
 #include "/lib/scene/VoxelCellBounds.glsl"
 
@@ -13,7 +15,7 @@
 #undef VOXEL_TRACE_FUNCTION
 #undef VOXEL_TRACE_KEEP_HIT_SAMPLE
 
-#ifdef TRACE_LOCAL_LIGHTS
+#ifdef LUMI_TRACE_VISIBILITY
 #define VOXEL_TRACE_VISIBILITY
 #define VOXEL_TRACE_FUNCTION traceVoxelSegment
 #include "/lib/trace/VoxelRayTraversal.glsl"

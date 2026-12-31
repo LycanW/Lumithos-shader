@@ -4,6 +4,8 @@
 
 // Pass: Specular Reflection (one path sample, configurable bounce limit)
 #define LUMI_SPECULAR_NEE
+#define LUMI_TRACE_ENTITIES
+#define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
 #include "/lib/history/GuideLayout.glsl"
 #include "/lib/frame/Projection.glsl"
@@ -11,7 +13,6 @@
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
 #include "/lib/sampling/SpecularTrace.glsl"
-#undef LUMI_SPECULAR_NEE
 #include "/lib/sampling/SpecularSampling.glsl"
 #include "/fx/lib/MirrorSky.glsl"
 

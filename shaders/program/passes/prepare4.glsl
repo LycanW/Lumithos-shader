@@ -3,6 +3,7 @@
 //  2) Plan B resolveGuideGrid for previous-frame dirty guide cells
 //  3) SHaRC resolve for previous-frame screen and secondary-hit updates
 #define LUMISTRAL_SAMPLING_BUILD
+#define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
 #include "/lib/sampling/PathContinuation.glsl"
 #include "/lib/lighting/EmitterUpdates.glsl"

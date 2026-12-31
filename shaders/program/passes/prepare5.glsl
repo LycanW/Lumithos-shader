@@ -1,5 +1,6 @@
 #define LUMI_READONLY_REFLECTION_GEOMETRY
 #define LUMI_OPAQUE_TERRAIN_TRACE
+#define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
 #include "/fx/lib/Atmosphere.glsl"
 #include "/lib/sampling/EmitterSampling.glsl"

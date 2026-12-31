@@ -4,7 +4,7 @@
 #endif
 
 // One traversal, specialized at compile time for finite visibility, hit records or shading.
-#if defined(ENTITY_REFLECTIONS_ENABLED) && defined(VOXEL_TRACE_ALLOW_ENTITIES) && !defined(LUMI_VGR_TERRAIN_PROBE) && !defined(VOXEL_TRACE_VISIBILITY)
+#if defined(ENTITY_REFLECTIONS_ENABLED) && defined(LUMI_TRACE_ENTITIES) && !defined(LUMI_VGR_TERRAIN_PROBE) && !defined(VOXEL_TRACE_VISIBILITY)
 #define VOXEL_TRACE_ENTITIES
 #endif
 #ifdef VOXEL_TRACE_VISIBILITY

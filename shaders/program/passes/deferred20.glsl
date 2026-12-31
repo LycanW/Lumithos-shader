@@ -1,4 +1,5 @@
 #define STAGE_COMPUTE
+#define LUMI_TRACE_ENTITIES
 #include "/program/IrisBindings.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/compat/DistantTranslucent.glsl"

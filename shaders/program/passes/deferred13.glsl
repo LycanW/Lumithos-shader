@@ -1,6 +1,7 @@
 
 // Pass: Combine Direct Sunlight + Emission + Diffuse GI + Specular GI + Sky + Debug Views,
 // and publish prevGuideImg and local surface lighting for screen-space hits.
+#define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
 #include "/lib/history/GuideLayout.glsl"
 #include "/lib/frame/Projection.glsl"
