@@ -2,16 +2,9 @@
 #define LIB_REPROJECTION_GLSL
 
 
+#include "/lib/history/ReflectionPose.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
 uniform sampler2D glossHistoryTex;
-
-bool reflectionPoseChanged(ivec2 trackingPixel, int otherFrame) {
-    vec3 tracking = texelFetch(glossHistoryTex, trackingPixel, 0).xyz;
-    if (tracking.z >= 0.0) return false;
-    uint pose = uint(tracking.x) | (uint(tracking.y) << 11u);
-    uint bits = ENTITY_POSE_BITS_AT(entityPoseWord(pose, otherFrame));
-    return (bits & (1u << (pose & 31u))) == 0u;
-}
 #endif
 
 // Reproject current camera-relative world position to previous unjittered screen UV.

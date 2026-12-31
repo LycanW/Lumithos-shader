@@ -27,20 +27,7 @@ flat out int gIsWater;
 
 #ifdef ENTITY_REFLECTIONS_ENABLED
 #define CAPTURE_ENTITY_TRIANGLES
-#ifdef ENTITY_REFLECTION_HISTORY
-uint entityTrianglePose(vec3 p0, vec3 p1, vec3 p2) {
-    // Quantize the three vertices in world space. The integer camera offset
-    // keeps the signature stable when the camera-relative voxel grid moves.
-    uvec3 offset = uvec3(cameraPositionInt) * 1024u;
-    uvec3 a = uvec3(ivec3(round(p0 * 1024.0))) + offset;
-    uvec3 b = uvec3(ivec3(round(p1 * 1024.0))) + offset;
-    uvec3 c = uvec3(ivec3(round(p2 * 1024.0))) + offset;
-    uvec3 h = (a * 0x9e3779b1u) ^ (b * 0x85ebca6bu) ^ (c * 0xc2b2ae35u);
-    uint pose = h.x ^ (h.y * 0x27d4eb2du) ^ (h.z * 0x165667b1u);
-    pose = (pose ^ (pose >> 16u)) * 0x7feb352du;
-    return max((pose ^ (pose >> 15u)) & ((1u << ENTITY_POSE_BITS) - 1u), 1u);
-}
-#endif
+#include "/lib/history/ReflectionPose.glsl"
 
 // A patch is indivisible. Failed reservations must not advance the
 // cursor, wrap it, or strand space usable by later, smaller patches.

@@ -81,7 +81,7 @@ void adjustHistory(ivec2 p,FilterSurface s,sampler2D work,bool glossy,out vec4 s
     float noiseSigma=sqrt(signalVariance(luma(rawMean),rawM2/n));
     float motionGate=0.0;
     #ifdef SPECULAR_REFLECTIONS
-        if(glossy) motionGate=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0).w;
+        if(glossy) motionGate=texelFetch(glossHistoryTex,glossTrackingPixel(p, frameCounter),0).w;
     #endif
     // Small reflective patches (low valid count n in 5x5) have correlated pre-filtered raw samples;
     // prevent a single 1-SPP firefly from appearing as zero-variance consensus when static, while

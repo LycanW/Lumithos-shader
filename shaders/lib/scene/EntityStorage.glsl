@@ -13,8 +13,6 @@ const uint ENTITY_TEXEL_CAPACITY = 1048576u;
 const uint ENTITY_BRICK_WORDS = (VOXEL_BRICK_COUNT + 31) / 32;
 #ifdef TAA_ENABLED
     #define ENTITY_REFLECTION_HISTORY
-    const uint ENTITY_POSE_BITS = 22u;
-    const uint ENTITY_POSE_WORDS = 1u << (ENTITY_POSE_BITS - 5u);
 #endif
 
 layout(std430, binding = 5) REFLECTION_GEOMETRY_ACCESS buffer EntityPoolBuffer {
@@ -33,16 +31,6 @@ const uint ENTITY_TEXEL_BASE = ENTITY_BRICK_BASE + ENTITY_BRICK_WORDS;
 #define ENTITY_HEAD(i)          entityPool.words[(i)]
 #define ENTITY_OCCUPIED_SLOT(i) entityPool.words[ENTITY_OCCUPIED_BASE + (i)]
 #define ENTITY_BRICK_BITS(i)    entityPool.words[ENTITY_BRICK_BASE + (i)]
-#ifdef ENTITY_REFLECTION_HISTORY
-    const uint ENTITY_POSE_BASE = ENTITY_PATCH_END;
-    #define ENTITY_POSE_BITS_AT(i) entityPool.words[ENTITY_POSE_BASE + (i)]
-#endif
-
-#ifdef ENTITY_REFLECTION_HISTORY
-    uint entityPoseWord(uint pose, int frame) {
-        return uint(frame & 1) * ENTITY_POSE_WORDS + (pose >> 5u);
-    }
-#endif
 #endif
 #endif
 

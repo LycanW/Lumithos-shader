@@ -6,6 +6,8 @@
 #include "/program/IrisBindings.glsl"
 #include "/lib/sampling/SamplingStorage.glsl"
 #include "/lib/scene/SceneReset.glsl"
+#define STAGE_POSE_RESET
+#include "/lib/history/ReflectionPose.glsl"
 #include "/lib/lighting/EmitterOrder.glsl"
 #include "/lib/frame/RenderScale.glsl"
 #include "/lib/scene/TerrainGrid.glsl"
@@ -58,8 +60,7 @@ void main() {
         }
         resetEntityOccupancy(slot);
         #ifdef ENTITY_REFLECTION_HISTORY
-            if (slot < ENTITY_POSE_WORDS)
-                ENTITY_POSE_BITS_AT(uint(frameCounter & 1) * ENTITY_POSE_WORDS + slot) = 0u;
+            clearFramePoses(slot, frameCounter);
         #endif
     #endif
     // 100% uniform across the entire 8x8x8 workgroup (half of a 16x16x16 super-brick)!

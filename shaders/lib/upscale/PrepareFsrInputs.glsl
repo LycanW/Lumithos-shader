@@ -313,8 +313,7 @@ void prepareFsrInputs() {
         }
         #ifdef ENTITY_REFLECTION_HISTORY
             if (!isTranslucent && centerDepth < 0.999999 && usesMirrorDirection(centerRough)) {
-                int currSide = frameCounter & 1;
-                if (reflectionPoseChanged(px + ivec2(currSide * rRes.x, rRes.y), frameCounter - 1)) {
+                if (reflectionPoseChanged(glossHistoryTex, px, frameCounter)) {
                     prevHandOrMirrorFlag = 1.0;
                 }
             }

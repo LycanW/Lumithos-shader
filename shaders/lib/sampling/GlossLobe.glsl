@@ -25,9 +25,4 @@ vec3 sampleGlossCore(vec3 view, vec3 normal, float roughness, vec2 noise) {
     return normalize(mirror + (2.0 * roughness * roughness * radial) * offset);
 }
 
-// Frame-local view-space hit points. The working atlas reuses this tile for fast history in deferred5.
-ivec2 glossHitPixel(ivec2 p) {
-    return p + ivec2(int(screenSize().x),0);
-}
-
 #endif

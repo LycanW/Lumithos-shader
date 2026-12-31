@@ -13,6 +13,8 @@
 #include "/lib/surface/SpecularResponse.glsl"
 #include "/lib/sampling/SpecularTrace.glsl"
 #include "/lib/sampling/SpecularSampling.glsl"
+#include "/lib/history/LightLayout.glsl"
+#include "/lib/history/ReflectionPose.glsl"
 #include "/fx/lib/MirrorSky.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -169,7 +171,7 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
     #ifdef ENTITY_REFLECTION_HISTORY
         // Two exact half-float integers store the pose in the mirror pixel's unused hit tile.
         if (!roughReflection) imageStore(glossWorkImg, glossHitPixel(px),
-            vec4(vec2(uvec2(entityPose & 2047u, entityPose >> 11u)), 0.0, 0.0));
+            encodeReflectionPose(entityPose));
     #endif
     radiance = max(radiance, vec3(0.0));
     if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);

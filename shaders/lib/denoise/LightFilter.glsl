@@ -6,6 +6,7 @@
 #include "/lib/sampling/DiffuseSampling.glsl"
 #include "/lib/sampling/SpecularSampling.glsl"
 #include "/lib/history/SurfaceGuide.glsl"
+#include "/lib/history/LightLayout.glsl"
 
 uniform sampler2D lightGuideTex;
 uniform sampler2D diffuseWorkTex;
@@ -38,11 +39,6 @@ FilterSurface decodeFilterSurface(vec4 guide) {
 
 FilterSurface filterSurface(ivec2 p) {
     return decodeFilterSurface(texelFetch(lightGuideTex, p, 0));
-}
-
-// Four full-resolution tiles: slow/intermediate, fast, prepared sample, spatial result.
-ivec2 workPixel(ivec2 p, int tile) {
-    return p + ivec2(tile & 1, tile >> 1) * ivec2(screenSize());
 }
 
 // Dot the difference between the two perspective view positions with the receiver plane normal.

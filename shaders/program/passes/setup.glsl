@@ -8,6 +8,8 @@
 #include "/lib/cache/SurfaceCacheStorage.glsl"
 #include "/lib/sampling/SamplingStorage.glsl"
 #include "/lib/scene/SceneReset.glsl"
+#define STAGE_POSE_RESET
+#include "/lib/history/ReflectionPose.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #define NUBIS_WRITE_DOMAIN
@@ -77,7 +79,7 @@ void main() {
         if (slot < MAX_ENTITY_PRIMITIVES) ENTITY_OCCUPIED_SLOT(slot) = TOTAL_VOXELS;
         resetEntityOccupancy(slot);
         #ifdef ENTITY_REFLECTION_HISTORY
-            if (slot < 2u * ENTITY_POSE_WORDS) ENTITY_POSE_BITS_AT(slot) = 0u;
+            initializeReflectionPoses(slot);
         #endif
     #endif
 

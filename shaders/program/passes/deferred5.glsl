@@ -6,9 +6,7 @@
 #include "/lib/denoise/LightFilter.glsl"
 #include "/lib/history/SurfaceGuide.glsl"
 #include "/lib/lighting/EmitterUpdates.glsl"
-#ifdef ENTITY_REFLECTION_HISTORY
-    #include "/lib/sampling/GlossLobe.glsl"
-#endif
+#include "/lib/history/ReflectionPose.glsl"
 #if DIFFUSE_HISTORY_MODE == 2
 uniform float diffuseHistoryFrameTime;
 #endif
@@ -69,7 +67,7 @@ History lookup(sampler2D source,Footprint b,bool glossy) {
         if(slow.a<=0.0) continue;
         h.slow+=w*slow;
         h.fast+=w*texelFetch(source,workPixel(q,1),0);
-        if(glossy) h.distances+=w*texelFetch(source,workPixel(q,3-(frameCounter&1)),0).xy;
+        if(glossy) h.distances+=w*texelFetch(source,glossTrackingPixel(q, frameCounter - 1),0).xy;
         h.support+=w;
     }
     if(h.support>1e-5) {
@@ -242,11 +240,10 @@ void main() {
         }
         #ifdef ENTITY_REFLECTION_HISTORY
             else if (s.z > 0.0 && texelFetch(colortex4, p, 0).a >= 0.0) {
-                tracking.xy = texelFetch(glossWorkTex, glossHitPixel(p), 0).xy;
-                tracking.z = any(notEqual(tracking.xy, vec2(0.0))) ? -1.0 : 0.0;
+                tracking = trackReflectionPose(glossWorkTex, p);
             }
         #endif
-        imageStore(glossHistoryImg,workPixel(p,2+(frameCounter&1)),tracking);
+        imageStore(glossHistoryImg,glossTrackingPixel(p, frameCounter),tracking);
         imageStore(glossWorkImg,p,slow);imageStore(glossWorkImg,workPixel(p,1),fast);
     #endif
 }

@@ -3,6 +3,7 @@
 
 #include "/lib/scene/SourceBudget.glsl"
 #include "/lib/scene/ScenePublication.glsl"
+#include "/lib/history/ReflectionPose.glsl"
 
 #ifdef VOXEL_EMITTER_LIST
 void registerSourceEmission(uint slot, ScenePrim pr) {
@@ -18,7 +19,7 @@ void registerSourceEmission(uint slot, ScenePrim pr) {
 void publishEntity(uint src, uint pose) {
     publishEntityPatch(src);
     #ifdef ENTITY_REFLECTION_HISTORY
-        atomicOr(ENTITY_POSE_BITS_AT(entityPoseWord(pose,frameCounter)),1u << (pose & 31u));
+        publishReflectionPose(pose, frameCounter);
     #endif
 }
 #endif

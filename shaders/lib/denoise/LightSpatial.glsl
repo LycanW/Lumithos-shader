@@ -235,7 +235,7 @@ void main() {
         #endif
     #endif
     #ifdef ADAPT_WIDE_FILTER
-        vec4 tracking=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0);
+        vec4 tracking=texelFetch(glossHistoryTex,glossTrackingPixel(p, frameCounter),0);
         float diffuseSupport=wideSupport(diffuse,texelFetch(diffuseHistoryTex,p,0).a,tracking.w);
         float glossSupport=0.0;
         if(filterGloss) {
@@ -257,7 +257,7 @@ void main() {
             #ifdef ADAPT_WIDE_FILTER
                 float confidence=tracking.z;
             #else
-                float confidence=texelFetch(glossHistoryTex,workPixel(p,2+(frameCounter&1)),0).z;
+                float confidence=texelFetch(glossHistoryTex,glossTrackingPixel(p, frameCounter),0).z;
             #endif
             // Smooth glossy surfaces keep strict edge-stopping; rough surfaces match diffuse's smoother sensitivity,
             // and low-confidence moving pixels relax edge-stopping to reconstruct rough blur cleanly.
