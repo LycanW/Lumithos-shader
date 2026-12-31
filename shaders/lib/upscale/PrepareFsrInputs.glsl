@@ -12,7 +12,6 @@
 // - Writes raw reactive / transparency-composition masks + farthestDepthInMeters -> scratchImg tile (1, 0).
 
 #include "/lib/history/GuideLayout.glsl"
-#include "/lib/camera/HdrLayout.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
@@ -26,9 +25,6 @@ uniform sampler2D prevGuideTex;
 
 layout(rgba16f) uniform writeonly image2D scratchImg;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
-#ifdef LUMI_FSR_PREPARE_DIRECT_HDR
-layout(rgba16f) uniform writeonly image2D taaHistImg;
-#endif
 
 // Official AMD FSR 3.1.4 ReconstructPrevDepth (ffx_fsr3upscaler_prepare_inputs.h).
 void reconstructPrevDepth(ivec2 px, ivec2 rRes, float nearestDepth, vec2 mv) {
@@ -65,12 +61,6 @@ void prepareFsrInputs(ivec2 px, ivec2 rRes, CompositeSurface surface, ResolvedSc
     ivec2 dRes = displayRes();
     ivec2 rawMaskOff = fsr3RawMaskTileOff(dRes);
     float transMask = scene.transmissionMask;
-    #ifdef LUMI_FSR_PREPARE_DIRECT_HDR
-        // Native without AA: publish HDR directly for bloom, exposure and final.
-        imageStore(taaHistImg, px + cameraHdrTileOffset(dRes),
-                   roundHalf(vec4(scene.hdr, surface.hand && !scene.translucent ? -2.0 : 0.0)));
-        return;
-    #endif
 
     float currLuma = fsr3RgbToLuma(scene.hdr);
     if (surface.hand && !scene.translucent) {
@@ -80,7 +70,7 @@ void prepareFsrInputs(ivec2 px, ivec2 rRes, CompositeSurface surface, ResolvedSc
         return;
     }
 
-    #if !defined(TAA_ENABLED) || DEBUG_VIEW == 1 || defined(LUMI_FSR_PREPARE_DEBUG_OUTPUT)
+    #ifdef LUMI_SPATIAL_RESOLVE
         imageStore(scratchImg, px, roundHalf(vec4(scene.hdr, currLuma)));
         imageStore(scratchImg, px + rawMaskOff, vec4(0.0, 0.0, FSR3_FP16_MAX, 0.0));
         imageStore(lightGuideImg, px, vec4(0.0, 0.0, surface.frontDepth, 0.0));

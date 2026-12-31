@@ -52,15 +52,6 @@
 #define RENDER_SCALE 0 // [0 1 2 3 4]
 #define RCAS_ENABLED
 #define RCAS_SHARPNESS 0.35 // [0.0 0.10 0.20 0.35 0.50 0.70 0.85 1.0]
-
-
-#ifdef TAA_ENABLED
-    #ifdef RCAS_ENABLED
-        #if DEBUG_VIEW == 0
-            #define RCAS_ACTIVE
-        #endif
-    #endif
-#endif
 #define BLOCK_PARALLAX
 #define BLOCK_PARALLAX_DEPTH 0.25 // [0.05 0.10 0.15 0.20 0.25 0.30]
 
@@ -95,7 +86,16 @@
 //#define CLOUD_SHADOWS
 #define DEBUG_VIEW 0 // [0 1 2 3 4 5 6]
 
+// Iris stops reading the composite suffixes at the first disabled entry.
+// Keep these resolve modes in sync with the contiguous slots in shaders.properties.
+#if !defined(TAA_ENABLED) || DEBUG_VIEW == 1 || DEBUG_VIEW == 5 || DEBUG_VIEW == 6
+    #define LUMI_SPATIAL_RESOLVE 1
+#endif
+
 #if defined(TAA_ENABLED) && DEBUG_VIEW == 0
+    #ifdef RCAS_ENABLED
+        #define RCAS_ACTIVE
+    #endif
     // PrepareInputs keeps rawMasks.r zero; transparency and pose rejection use g/a.
     #define LUMI_FSR_ZERO_RAW_REACTIVE_MASK
     #if RENDER_SCALE == 0
