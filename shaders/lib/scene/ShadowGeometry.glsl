@@ -129,7 +129,7 @@ void stageHeldLight(uint source, vec4 moment) {
 }
 #endif
 
-#include "/lib/scene/Capture.glsl"
+#include "/lib/scene/SceneVoxelization.glsl"
 #endif
 
 void main() {

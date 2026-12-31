@@ -45,14 +45,13 @@ float specularHitEmission(TraceHit hit, vec3 receiver, float roughness) {
 uint emitterHitSource(TraceHit hit) {
     if (!hit.fromTrack2) return emitterFaceRef(hit.primitive);
     uvec4 m = readScenePrimMaterial(hit.primitive);
-    return sharedMaterial(m) ? m.y : hit.primitive;
+    return sceneSourceIndex(hit.primitive, m);
 }
 
 ivec3 emitterHitVoxel(TraceHit hit) {
     if (!hit.fromTrack2) return hit.voxel;
     uvec4 m = readScenePrimMaterial(hit.primitive);
-    if (!sharedMaterial(m)) return hit.voxel;
-    return sceneCell(m.z);
+    return sceneSourceCell(hit.voxel, m);
 }
 
 float emitterHitMass(uvec4 shape, TraceHit hit) {

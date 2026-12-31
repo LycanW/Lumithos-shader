@@ -1,3 +1,11 @@
+#ifndef LUMI_SCENE_VOXELIZATION_GLSL
+#define LUMI_SCENE_VOXELIZATION_GLSL
+
+#include "/lib/scene/SceneCoverage.glsl"
+#ifdef LUMI_TERRAIN_QUADS
+#include "/lib/scene/ScenePublication.glsl"
+#endif
+
 bool triangleOverlapsVoxelGrid(vec3 p0, vec3 p1, vec3 p2, out vec3 lo, out vec3 hi) {
     lo = min(p0, min(p1, p2));
     hi = max(p0, max(p1, p2));
@@ -88,7 +96,7 @@ void storeOriginal(inout ScenePrim pr, uint id, uint ext, uint count,
     WIDE_DATA(ext, 3u) = floatBitsToUint(vec4(v, w));
     pr.geo = uvec4(floatBitsToUint(a - vec3(sceneCell(slot))), ext);
     pr.traversal.x = PRIM_SHARED;
-    pr.material = uvec4(ext, id, slot, pr.material.w | SHARED_MATERIAL);
+    pr.material = sharedSceneMaterial(ext, id, slot, pr.material.w);
 }
 
 void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uint emissive4) {
@@ -197,3 +205,5 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
     writeScenePrimitive(id, pr);
 #endif
 }
+
+#endif

@@ -110,6 +110,26 @@ const uint SHARED_MATERIAL = 1u << 31u;
 bool sharedGeometry(uint bits) { return (bits & PRIM_SHARED) != 0u; }
 bool sharedMaterial(uvec4 material) { return (material.w & SHARED_MATERIAL) != 0u; }
 
+// Wide originals and their cell aliases share the same material record.
+// Only identity queries follow it. Surface shading uses the actual hit cell.
+uvec4 sharedSceneMaterial(uint wide, uint source, uint slot, uint flags) {
+    return uvec4(wide, source, slot, flags | SHARED_MATERIAL);
+}
+
+uint sceneSourceIndex(uint id, uvec4 material) {
+    return sharedMaterial(material) ? material.y : id;
+}
+
+ivec3 sceneSourceCell(ivec3 cell, uvec4 material) {
+    if (!sharedMaterial(material)) return cell;
+    return sceneCell(material.z);
+}
+
+// Visibility has already rejected the direct index before reading the material.
+bool sceneAliasOf(uvec4 material, uint endpoint) {
+    return sharedMaterial(material) && material.y == endpoint;
+}
+
 const uint PRIM_QUAD = 0x80000000u;
 // Both windings are present, each with its own texture mapping.
 const uint PRIM_HAS_REVERSE = 0x40000000u;

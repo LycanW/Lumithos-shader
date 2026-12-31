@@ -320,7 +320,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         #endif
                         uvec4 packedShade = readScenePrimMaterial(curIdx);
                         #ifdef VOXEL_TRACE_VISIBILITY
-                            if (sharedMaterial(packedShade) && packedShade.y == targetPrimitive) continue;
+                            if (sceneAliasOf(packedShade, targetPrimitive)) continue;
                         #endif
                         uint material = packedShade.w;
                         bool primWater = scenePrimWater(material);

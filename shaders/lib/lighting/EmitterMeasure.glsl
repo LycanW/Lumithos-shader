@@ -130,7 +130,7 @@ vec4 measureFace(uint desc, uint tintWord, out float block) {
 vec3 measurePrimitive(uint id, ScenePrim pr, out vec3 center, out float area) {
     center = vec3(0.5);
     area = 0.0;
-    if (scenePrimWater(pr.material.w) || (sharedMaterial(pr.material) && pr.material.y != id)) return vec3(0);
+    if (scenePrimWater(pr.material.w) || sceneSourceIndex(id, pr.material) != id) return vec3(0);
     vec3 p, e1, e2, tint;
     vec2 a,b,c;
     float block;

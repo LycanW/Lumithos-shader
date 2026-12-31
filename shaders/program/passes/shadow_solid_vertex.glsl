@@ -33,7 +33,7 @@ vec3 fourthTint;
 vec3 sourceEmission;
 bool sourceQuad;
 
-#include "/lib/scene/Capture.glsl"
+#include "/lib/scene/SceneVoxelization.glsl"
 
 void main() {
     vec3 p0;

@@ -2,7 +2,7 @@
 // and Track 2 sources are published afterwards by shadowcomp1.
 #define STAGE_VOXEL_GRID_WRITE
 #include "/program/IrisBindings.glsl"
-#include "/lib/scene/ScenePublication.glsl"
+#include "/lib/lighting/EmitterPublication.glsl"
 layout(local_size_x = 128) in;
 const ivec3 workGroups = ivec3(9600,1,1);
 
