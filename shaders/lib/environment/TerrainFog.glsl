@@ -12,22 +12,6 @@ vec3 airIntegral(vec3 sigma, float lengthBlocks, vec3 T) {
                lessThan(tau, vec3(0.01)));
 }
 
-// Native sections are clipped separately in XZ and Y. A distant terrain
-// renderer continues the ground outside the native column.
-float terrainEdge(vec3 ray, float distanceBlocks) {
-    #ifdef AERIAL_PERSPECTIVE
-        float limit = terrainCoverage();
-        float axis = length(ray.xz);
-        #ifndef LOD_MOD_ACTIVE
-            axis = max(axis, abs(ray.y));
-        #endif
-        float width = clamp(limit * 0.15, 10.0, 56.0);
-        return smoothstep(limit - width, limit, distanceBlocks * axis);
-    #else
-        return 0.0;
-    #endif
-}
-
 uniform sampler2D taaHistTex;
 uniform sampler2D diffuseWorkTex;
 #ifndef READ_AIR_END_IMAGE
@@ -88,18 +72,17 @@ vec4 sampleAirPrefix(ivec2 px, float d, float span, vec3 extinction) {
 AirPath airToDepth(ivec2 px, float distanceBlocks, bool sky, vec4 cloud, bool atEnd) {
     vec2 uv = (vec2(px) + 0.5) * texelSize();
     vec3 viewRay = normalize(screenToView(vec3(uv, 0.5)));
-    vec3 dir = normalize(mat3(gbufferModelViewInverse) * viewRay);
     vec3 extinction = airExtinction();
     float pathLength = sky ? airNearLimit : distanceBlocks;
-    float edge = sky ? 0.0 : terrainEdge(dir, pathLength);
     float span = atEnd ? min(airNearLimit, pathLength) : airSpan(px, -viewRay.z);
     float nearLength = min(pathLength, span);
     vec4 prefix = atEnd ? abs(readAirPrefix(px, airIntervals)) : sampleAirPrefix(px, nearLength, span, extinction);
     float mistDepth = prefix.a;
     AirPath path = AirPath(exp(-extinction * nearLength - mistDepth), prefix.rgb);
-    // All local surfaces, particles and weather see the same prefix. Only
-    // sky, clouds, terrain fade and the far tail need the clear solution.
-    if (pathLength <= span && !sky && edge == 0.0 && cloud.a == 1.0) return path;
+    // All surface hits terminate the path, including the outermost loaded
+    // terrain. Only an unobstructed ray has an infinite sky behind the mist.
+    if (pathLength <= span && !sky && cloud.a == 1.0) return path;
+    vec3 dir = normalize(mat3(gbufferModelViewInverse) * viewRay);
     float skyAccess = smoothstep(0.0, 1.0, smoothedEyeLightmap().y);
     AirSource base = airSource(dir, getShadowLightDir(), skyAccess);
     // Beyond the finite shadow and valley field the same atmosphere continues.
@@ -111,7 +94,7 @@ AirPath airToDepth(ivec2 px, float distanceBlocks, bool sky, vec4 cloud, bool at
         path.T *= tailT;
     }
 
-    if (sky || edge > 0.0 || cloud.a < 1.0) {
+    if (sky || cloud.a < 1.0) {
         // The sky already contains the clear segment. Replace that prefix
         // once, retaining the radiance behind it, including clouds on sky rays.
         vec3 clearT = exp(-base.extinction * pathLength);
@@ -120,12 +103,6 @@ AirPath airToDepth(ivec2 px, float distanceBlocks, bool sky, vec4 cloud, bool at
         vec3 delta = path.L - relT * clearL;
         if (sky) {
             return AirPath(vec3(relT), delta);
-        }
-        if (edge > 0.0) {
-            // Keep distant silhouettes free of occluded discs and clouds.
-            vec3 boundary = relT * diffuseAtmosphere(dir) + delta;
-            path.T *= 1.0 - edge;
-            path.L = mix(path.L, boundary, edge);
         }
         path.L = path.L * cloud.a + relT * cloud.rgb + (1.0 - cloud.a) * delta;
         path.T *= cloud.a;

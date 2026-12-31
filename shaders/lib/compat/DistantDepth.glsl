@@ -23,19 +23,6 @@ uniform sampler2D vxDepthTexTrans;
 #define LOD_DEPTH_DEFERRED_OPAQUE vxDepthTexOpaque
 #endif
 
-// Coverage is a world-space radius. Projection far planes include clipping
-// margins and are still needed separately for depth and screen-space tracing.
-float terrainCoverage() {
-    float radius = far;
-    #ifdef DISTANT_HORIZONS
-        radius = max(radius, float(dhRenderDistance));
-    #endif
-    #ifdef VOXY
-        radius = max(radius, float(vxRenderDistance) * 16.0);
-    #endif
-    return radius;
-}
-
 float lodFarPlane() {
     float lodFar = far;
     #ifdef DISTANT_HORIZONS
