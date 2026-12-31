@@ -91,16 +91,6 @@ vec3 makeCornerSafeRayOrigin(vec3 worldPos, vec3 geoNormal, vec3 toCam, float ca
     return orig;
 }
 
-#ifdef ENTITY_REFLECTIONS_ENABLED
-vec4 sampleEntityPatch(uint texturePatch, vec2 uv) {
-    uint dims = ENTITY_META(texturePatch, 0u);
-    ivec2 size = ivec2(dims & 65535u, dims >> 16u);
-    ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
-    uint offset = ENTITY_META(texturePatch, 1u);
-    return unpackUnorm4x8(ENTITY_TEXEL(offset + uint(texel.x + texel.y * size.x)));
-}
-#endif
-
 #ifndef LUMI_VGR_RECORD_TRACE
 struct VoxelHitSample {
     vec3 rawNormal;

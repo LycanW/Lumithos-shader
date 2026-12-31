@@ -45,19 +45,7 @@ int compareSource(uint a, uint b) {
     if (domain == SOURCE_ORDERED_ENTITIES) {
         a -= terrainPrimitiveCapacity();
         b -= terrainPrimitiveCapacity();
-        uint x = ENTITY_META(a,0u), y = ENTITY_META(b,0u);
-        if (x != y) return x < y ? -1 : 1;
-        for (uint k = 3u; k < 8u; ++k) {
-            x = ENTITY_META(a,k); y = ENTITY_META(b,k);
-            if (x != y) return x < y ? -1 : 1;
-            if (k == 3u && x == 0u) break;
-        }
-        uint p = ENTITY_META(a,2u), q = ENTITY_META(b,2u);
-        uint n = sourceTexels(a);
-        for (uint k = 0u; k < n; ++k) {
-            x = ENTITY_CAPTURE(p+k); y = ENTITY_CAPTURE(q+k);
-            if (x != y) return x < y ? -1 : 1;
-        }
+        return compareEntityPatches(a, b);
     }
 #endif
     return 0;
@@ -89,7 +77,7 @@ uvec3 sourceCost(uint id) {
     uvec4 h = PRIM_TRAVERSAL(id);
     uint n = sourceLinks(PRIM_GEO(id), h.x);
 #ifdef ENTITY_REFLECTIONS_ENABLED
-    if (domain == SOURCE_ORDERED_ENTITIES) return uvec3(n,sourceTexels(id - terrainPrimitiveCapacity()),0u);
+    if (domain == SOURCE_ORDERED_ENTITIES) return uvec3(n,entityPatchArea(id - terrainPrimitiveCapacity()),0u);
 #endif
     uint ext = uint(sharedGeometry(h.x));
     if ((h.y & SOURCE_PAIR) != 0u) {
@@ -116,7 +104,7 @@ void decideSource(uint id, bool keep, uvec3 used) {
     }
 #ifdef ENTITY_REFLECTIONS_ENABLED
     if (domain == SOURCE_ORDERED_ENTITIES)
-        ENTITY_META(id - terrainPrimitiveCapacity(),1u) = used.y;
+        assignPatchRange(id - terrainPrimitiveCapacity(), used.y);
 #endif
 }
 #include "/fx/lib/SceneAdmission.glsl"

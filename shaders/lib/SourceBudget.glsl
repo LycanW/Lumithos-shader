@@ -17,10 +17,6 @@ uint terrainSources() { return min(primPool.primCount, terrainPrimitiveCapacity(
 uint faceSources() { return min(primPool.extendedFaces, FACE_RECORDS); }
 #ifdef ENTITY_REFLECTIONS_ENABLED
 uint entitySources() { return min(primPool.entityPrimCount, MAX_ENTITY_PRIMITIVES); }
-uint sourceTexels(uint src) {
-    uint dim = ENTITY_META(src, 0u);
-    return (dim & 65535u) * (dim >> 16u);
-}
 #else
 uint entitySources() { return 0u; }
 #endif

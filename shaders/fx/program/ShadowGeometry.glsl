@@ -1,5 +1,6 @@
 // Non-terrain shadow draws use assembled triangles to capture entity geometry and textures.
 #define STAGE_VOXEL_GRID_WRITE
+#define STAGE_ENTITY_CAPTURE
 #include "/fx/lib/SceneGeo.glsl"
 
 layout(triangles) in;
@@ -68,10 +69,7 @@ bool captureEntityTexture(float area2, out vec2 uv[3], uint source, out vec4 lig
     uint count = uint(size.x * size.y);
     uint offset;
     if (!reserveEntityPatch(count, offset)) return false;
-    ENTITY_META(source, 0u) = uint(size.x) | (uint(size.y) << 16u);
-    ENTITY_META(source, 1u) = offset;
-    ENTITY_META(source, 2u) = offset;
-    ENTITY_META(source, 3u) = 0u;
+    beginEntityPatch(source, size, offset);
 
     #ifdef SHADOW_ENTITY_PROGRAM
         bool isHeldTorch = entityId == LOCAL_PLAYER_ENTITY_ID && currentRenderedItemId == HELD_TORCH_ID
@@ -110,7 +108,7 @@ bool captureEntityTexture(float area2, out vec2 uv[3], uint source, out vec4 lig
             #endif
             // The entity tracer uses binary alpha coverage. Store emission in the remaining codes.
             rgba.a = covered ? (1.0 + round(emission * 254.0)) / 255.0 : 0.0;
-            ENTITY_CAPTURE(offset + uint(x + y * size.x)) = packUnorm4x8(rgba);
+            capturePatchTexel(offset + uint(x + y * size.x), rgba);
         }
     }
     for (int i = 0; i < 3; ++i) uv[i] = (vTexCoord[i] * vec2(sourceSize) - vec2(lo)) / vec2(size);
@@ -126,8 +124,7 @@ void stageHeldLight(uint source, vec4 moment) {
     // If both carry the same torch, separate their draw geometry in view space.
     int hand = !mainTorch || (offTorch && viewPos.x < 0.0) ? 1 : 0;
     ivec4 fixedMoment = ivec4(round(vec4(viewPos, 1.0) * (moment.w * HELD_LIGHT_MOMENT_SCALE)));
-    ENTITY_META(source, 3u) = uint(hand + 1);
-    for (uint k = 0u; k < 4u; ++k) ENTITY_META(source, k + 4u) = uint(fixedMoment[k]);
+    setPatchLight(source, hand, fixedMoment);
 }
 #endif
 

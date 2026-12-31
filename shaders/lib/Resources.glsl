@@ -164,57 +164,7 @@ uint voxelLinearIndex(ivec3 v) {
 
 #include "/fx/lib/VoxelPrimitivePool.glsl"
 
-// Iris discovers boolean shader options through #ifdef and #ifndef.
-#ifdef ENTITY_REFLECTIONS
-#ifdef SPECULAR_REFLECTIONS
-#define ENTITY_REFLECTIONS_ENABLED
-const int HELD_TORCH_ID = 20100;
-const int LOCAL_PLAYER_ENTITY_ID = 30101;
-const float HELD_LIGHT_MOMENT_SCALE = 1048576.0;
-const uint MAX_ENTITY_PRIMITIVES = 16384u;
-const uint ENTITY_TEXEL_CAPACITY = 1048576u;
-const uint ENTITY_BRICK_WORDS = (VOXEL_BRICK_COUNT + 31) / 32;
-#ifdef TAA_ENABLED
-    #define ENTITY_REFLECTION_HISTORY
-    const uint ENTITY_POSE_BITS = 22u;
-    const uint ENTITY_POSE_WORDS = 1u << (ENTITY_POSE_BITS - 5u);
-#endif
-
-layout(std430, binding = 5) REFLECTION_GEOMETRY_ACCESS buffer EntityPoolBuffer {
-    ivec4 heldLightMoments[2]; // View-space first moment and emitting weight, in fixed point.
-    uint texelCount;
-    uint words[];
-} entityPool;
-
-const uint ENTITY_OCCUPIED_BASE = TOTAL_VOXELS;
-const uint ENTITY_BRICK_BASE = ENTITY_OCCUPIED_BASE + MAX_ENTITY_PRIMITIVES;
-const uint ENTITY_TEXEL_BASE = ENTITY_BRICK_BASE + ENTITY_BRICK_WORDS;
-
-// Capture retains the original level-zero texels until the whole face has
-// a place in the published scene. Both pools live concurrently here.
-const uint ENTITY_CAPTURE_TEXELS = 2u * ENTITY_TEXEL_CAPACITY;
-const uint ENTITY_CAPTURE_BASE = ENTITY_TEXEL_BASE + ENTITY_TEXEL_CAPACITY;
-const uint ENTITY_META_BASE = ENTITY_CAPTURE_BASE + ENTITY_CAPTURE_TEXELS;
-#define ENTITY_CAPTURE(i) entityPool.words[ENTITY_CAPTURE_BASE + (i)]
-#define ENTITY_META(i, j) entityPool.words[ENTITY_META_BASE + 8u * (i) + (j)]
-
-// Each region is an lvalue so capture can use SSBO atomics at the same address as tracing.
-#define ENTITY_HEAD(i)          entityPool.words[(i)]
-#define ENTITY_OCCUPIED_SLOT(i) entityPool.words[ENTITY_OCCUPIED_BASE + (i)]
-#define ENTITY_BRICK_BITS(i)    entityPool.words[ENTITY_BRICK_BASE + (i)]
-#define ENTITY_TEXEL(i)         entityPool.words[ENTITY_TEXEL_BASE + (i)]
-#ifdef ENTITY_REFLECTION_HISTORY
-    const uint ENTITY_POSE_BASE = ENTITY_META_BASE + 8u * MAX_ENTITY_PRIMITIVES;
-    #define ENTITY_POSE_BITS_AT(i) entityPool.words[ENTITY_POSE_BASE + (i)]
-#endif
-
-#ifdef ENTITY_REFLECTION_HISTORY
-    uint entityPoseWord(uint pose, int frame) {
-        return uint(frame & 1) * ENTITY_POSE_WORDS + (pose >> 5u);
-    }
-#endif
-#endif
-#endif
+#include "/lib/scene/EntityStorage.glsl"
 
 // Entities occupy the tail of the shared buffer when their reflections are enabled.
 uint terrainPrimitiveCapacity() {

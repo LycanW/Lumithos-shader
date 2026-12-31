@@ -1,4 +1,5 @@
 #define STAGE_VOXEL_GRID_WRITE
+#define STAGE_ENTITY_PUBLISH
 #include "/lib/SourceBudget.glsl"
 #include "/lib/ScenePublication.glsl"
 
@@ -7,16 +8,7 @@ const ivec3 workGroups = ivec3(128, 1, 1);
 
 #ifdef ENTITY_REFLECTIONS_ENABLED
 void publishEntity(uint src, uint pose) {
-    uint first = ENTITY_META(src,2u);
-    uint offset = ENTITY_META(src,1u);
-    uint count = sourceTexels(src);
-    for (uint i = 0u; i < count; ++i)
-        ENTITY_TEXEL(offset+i) = ENTITY_CAPTURE(first+i);
-    uint hand = ENTITY_META(src,3u);
-    if (hand != 0u) {
-        for (uint i = 0u; i < 4u; ++i)
-            atomicAdd(entityPool.heldLightMoments[hand-1u][i],int(ENTITY_META(src,i+4u)));
-    }
+    publishEntityPatch(src);
     #ifdef ENTITY_REFLECTION_HISTORY
         atomicOr(ENTITY_POSE_BITS_AT(entityPoseWord(pose,frameCounter)),1u << (pose & 31u));
     #endif
