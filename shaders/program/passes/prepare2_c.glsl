@@ -1,16 +1,16 @@
 // Compact accepted emitter IDs into per-cell ranges for the camera
 // and publish the emitter snapshot used to refresh the alias grid.
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterIndex.glsl"
-#include "/lib/EmitterUpdates.glsl"
-#include "/lib/EmitterOrder.glsl"
+#include "/lib/lighting/EmitterIndex.glsl"
+#include "/lib/lighting/EmitterUpdates.glsl"
+#include "/lib/lighting/EmitterOrder.glsl"
 
 layout(local_size_x = 512) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
 
 shared uint bases[LIGHT_CELL_TOTAL];
 shared uint counts[LIGHT_CELL_TOTAL];
-#include "/lib/EmitterScan.glsl"
+#include "/lib/lighting/EmitterScan.glsl"
 shared uint setChanged;
 const uint WEIGHTS_CHANGED = 1u;
 const uint MEMBERSHIP_CHANGED = 2u;

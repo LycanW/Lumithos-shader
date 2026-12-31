@@ -2,7 +2,7 @@
 #define LIB_VOXEL_CLASSIFICATION_GLSL
 
 
-#include "/fx/lib/VoxelOccupancy.glsl"
+#include "/lib/scene/VoxelOccupancy.glsl"
 
 // Return the terrain list head from the same surface read used for classification.
 // Empty cells, entity-only cells and simple cubes have no terrain list.

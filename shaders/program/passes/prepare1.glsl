@@ -1,6 +1,6 @@
 #define STAGE_SUPER_WRITE
 #include "/program/IrisBindings.glsl"
-#include "/fx/lib/VoxelOccupancy.glsl"
+#include "/lib/scene/VoxelOccupancy.glsl"
 
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 const ivec3 workGroups = ivec3(10, 6, 10);

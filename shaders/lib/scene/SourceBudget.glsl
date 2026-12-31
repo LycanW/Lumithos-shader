@@ -1,7 +1,7 @@
 #ifndef LUMI_SOURCE_BUDGET_GLSL
 #define LUMI_SOURCE_BUDGET_GLSL
-#include "/fx/lib/SceneGeo.glsl"
-#include "/fx/lib/SceneCoverage.glsl"
+#include "/lib/scene/SceneGeo.glsl"
+#include "/lib/scene/SceneCoverage.glsl"
 
 // Only live from the end of shadow until publication. prepare2_d rebuilds
 // the cell bounds in this same arena before any tracing pass reads them.

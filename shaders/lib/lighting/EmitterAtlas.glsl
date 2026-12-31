@@ -3,8 +3,8 @@
 
 #include "/lib/surface/LabPBR.glsl"
 
-#include "/fx/lib/SceneGeo.glsl"
-#include "/lib/EmitterStorage.glsl"
+#include "/lib/scene/SceneGeo.glsl"
+#include "/lib/lighting/EmitterStorage.glsl"
 
 // A shared summed-area table over the block atlas. One material distribution
 // serves every voxel that uses the same sprite (including rotated faces).

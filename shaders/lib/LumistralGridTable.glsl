@@ -1,7 +1,7 @@
 #ifndef LIB_LUMISTRAL_GRID_TABLE_GLSL
 #define LIB_LUMISTRAL_GRID_TABLE_GLSL
 
-#include "/lib/EmitterIndex.glsl"
+#include "/lib/lighting/EmitterIndex.glsl"
 #include "/lib/LumistralSamplingStorage.glsl"
 
 // Per-group scratch for the top-64 reduction, alias table and reverse lookup.

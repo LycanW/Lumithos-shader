@@ -2,7 +2,7 @@
 // publication wins there, even while animated emitters change every frame.
 #include "/program/IrisBindings.glsl"
 #include "/lib/LumistralGridTable.glsl"
-#include "/lib/EmitterUpdates.glsl"
+#include "/lib/lighting/EmitterUpdates.glsl"
 
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(256, 1, 1);

@@ -1,10 +1,10 @@
 #ifndef LIB_VOXEL_PRIMITIVE_BOUNDS_GLSL
 #define LIB_VOXEL_PRIMITIVE_BOUNDS_GLSL
 
-#include "/fx/lib/SceneGeo.glsl"
+#include "/lib/scene/SceneGeo.glsl"
 #include "/fx/lib/VoxelTraceBounds.glsl"
 #ifdef TRACK2_CUTOUT_BOUNDS
-#include "/lib/CutoutBounds.glsl"
+#include "/lib/scene/CutoutBounds.glsl"
 #endif
 
 // The caller owns a nonempty terrain list. Keep the original links and

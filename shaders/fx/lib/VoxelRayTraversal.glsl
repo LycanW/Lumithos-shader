@@ -1,4 +1,4 @@
-#include "/fx/lib/SceneCoverage.glsl"
+#include "/lib/scene/SceneCoverage.glsl"
 #ifdef TRACE_TERRAIN_GROUPS
 #include "/fx/lib/VoxelTraceBounds.glsl"
 #endif

@@ -1,7 +1,7 @@
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterScratch.glsl"
-#include "/lib/EmitterBuild.glsl"
-#include "/fx/lib/SceneGeo.glsl"
+#include "/lib/lighting/EmitterScratch.glsl"
+#include "/lib/lighting/EmitterBuild.glsl"
+#include "/lib/scene/SceneGeo.glsl"
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(64, 1, 1);
 

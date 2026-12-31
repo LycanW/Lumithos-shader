@@ -1,8 +1,8 @@
 #ifndef SHADOW_ENTITY_PROGRAM
-#include "/lib/EmitterAtlas.glsl"
+#include "/lib/lighting/EmitterAtlas.glsl"
 #endif
 #ifdef VOXEL_EMITTER_LIST
-#include "/lib/EmitterOrder.glsl"
+#include "/lib/lighting/EmitterOrder.glsl"
 
 // The claim bit deduplicates all faces and both geometry paths. Counts
 // are per bucket, so the set that fits never depends on vertex arrival.

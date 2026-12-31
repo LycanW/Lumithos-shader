@@ -1,6 +1,6 @@
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterOrder.glsl"
-#include "/lib/EmitterMeasure.glsl"
+#include "/lib/lighting/EmitterOrder.glsl"
+#include "/lib/lighting/EmitterMeasure.glsl"
 layout(local_size_x = 128) in;
 const ivec3 workGroups = ivec3(512, 1, 1);
 

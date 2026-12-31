@@ -29,4 +29,4 @@ ivec3 sceneCell(uint id) {
     return ivec3(id % w, id / (w * w), id / w % w);
 }
 
-#include "/fx/lib/VoxelFace.glsl"
+#include "/lib/scene/VoxelFace.glsl"

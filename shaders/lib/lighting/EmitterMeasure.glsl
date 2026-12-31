@@ -1,7 +1,7 @@
 #ifndef LIB_EMITTER_MEASURE_GLSL
 #define LIB_EMITTER_MEASURE_GLSL
-#include "/lib/EmitterGeometry.glsl"
-#include "/lib/EmitterAtlas.glsl"
+#include "/lib/lighting/EmitterGeometry.glsl"
+#include "/lib/lighting/EmitterAtlas.glsl"
 
 // Sampling weights are estimates. A zero estimate requires a coverage
 // test against the source texels before it may remove a face from the PDF.

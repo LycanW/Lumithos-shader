@@ -4,7 +4,7 @@
 #include "/lib/surface/EyeLightmap.glsl"
 #include "/lib/frame/ShadowProjection.glsl"
 
-#include "/fx/lib/TerrainGrid.glsl"
+#include "/lib/scene/TerrainGrid.glsl"
 
 #ifdef TERRAIN_FOG
 #include "/fx/lib/SkyShadow.glsl"

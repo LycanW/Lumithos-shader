@@ -15,7 +15,7 @@ layout(std430, binding = 9) readonly restrict buffer VoxelCellBounds {
 
 #include "/fx/lib/VoxelTraceBounds.glsl"
 #ifdef TRACK2_PACKET_BOUNDS
-#include "/lib/VoxelPacket.glsl"
+#include "/lib/scene/VoxelPacket.glsl"
 #endif
 
 #endif

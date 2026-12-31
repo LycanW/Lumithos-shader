@@ -2,7 +2,7 @@
 // Sorting and hole reuse are confined to an overfull resource domain.
 #define SELECT_SCENE_SOURCES
 #include "/program/IrisBindings.glsl"
-#include "/lib/SourceBudget.glsl"
+#include "/lib/scene/SourceBudget.glsl"
 
 layout(local_size_x = 1) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
@@ -108,7 +108,7 @@ void decideSource(uint id, bool keep, uvec3 used) {
         assignPatchRange(id - terrainPrimitiveCapacity(), used.y);
 #endif
 }
-#include "/fx/lib/SceneAdmission.glsl"
+#include "/lib/scene/SceneAdmission.glsl"
 
 uvec3 orderDomain(uint group, uint base, uint n, uvec3 capacity) {
     domain = group;

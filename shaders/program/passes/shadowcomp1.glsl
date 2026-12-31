@@ -1,8 +1,8 @@
 #define STAGE_VOXEL_GRID_WRITE
 #define STAGE_ENTITY_PUBLISH
 #include "/program/IrisBindings.glsl"
-#include "/lib/SourceBudget.glsl"
-#include "/lib/ScenePublication.glsl"
+#include "/lib/scene/SourceBudget.glsl"
+#include "/lib/scene/ScenePublication.glsl"
 
 layout(local_size_x = 128) in;
 const ivec3 workGroups = ivec3(128, 1, 1);

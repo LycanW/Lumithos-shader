@@ -14,7 +14,7 @@
 #define SUPER_RES_Y  6
 #define TOTAL_VOXELS 2457600u
 
-#include "/fx/lib/VoxelTraceConfig.glsl"
+#include "/lib/core/VoxelTraceConfig.glsl"
 #define MAX_SCENE_LIGHTS   4096u
 #define LIGHT_CELL_SIZE    16
 #define LIGHT_CELL_XZ      (VOXEL_RES_XZ / LIGHT_CELL_SIZE)

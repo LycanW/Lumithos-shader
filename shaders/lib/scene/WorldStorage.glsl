@@ -8,7 +8,7 @@ struct SurfaceVoxel {
     uint primHead;   // Low 21 bits: primitive head or PRIM_END. High bits: see EmitterStorage.glsl.
 };
 
-#include "/fx/lib/VoxelSceneAccess.glsl"
+#include "/lib/scene/VoxelSceneAccess.glsl"
 
 layout(std430, binding = 0) REFLECTION_GEOMETRY_ACCESS buffer SurfacePoolBuffer {
     SurfaceVoxel surfaces[];
@@ -30,7 +30,7 @@ uint voxelLinearIndex(ivec3 v) {
     return voxelNodeIndex(v, VOXEL_RES_XZ);
 }
 
-#include "/fx/lib/VoxelPrimitivePool.glsl"
+#include "/lib/scene/VoxelPrimitivePool.glsl"
 
 #include "/lib/scene/EntityStorage.glsl"
 

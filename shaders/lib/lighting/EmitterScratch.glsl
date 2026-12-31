@@ -1,6 +1,6 @@
 #ifndef LIB_EMITTER_SCRATCH_GLSL
 #define LIB_EMITTER_SCRATCH_GLSL
-#include "/lib/EmitterStorage.glsl"
+#include "/lib/lighting/EmitterStorage.glsl"
 
 // Binding 9 is free after publication until prepare2_d. One temporary
 // flux/link per actual source and one per potential face of each light.

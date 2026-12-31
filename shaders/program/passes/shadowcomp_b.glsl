@@ -2,7 +2,7 @@
 // Finish the integral with a column-wise scan.
 #define STAGE_EMITTER_ATLAS_BUILD
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterAtlas.glsl"
+#include "/lib/lighting/EmitterAtlas.glsl"
 
 layout(local_size_x = 128) in;
 const ivec3 workGroups = ivec3(512, 1, 1);

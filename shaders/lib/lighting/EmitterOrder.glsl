@@ -1,6 +1,6 @@
 #ifndef LIB_EMITTER_ORDER_GLSL
 #define LIB_EMITTER_ORDER_GLSL
-#include "/lib/EmitterStorage.glsl"
+#include "/lib/lighting/EmitterStorage.glsl"
 
 // Use the low 22 bits of a world-space linear address. The entire moving
 // volume is a contiguous interval of only 160*96*160 addresses, so this is

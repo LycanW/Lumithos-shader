@@ -1,7 +1,7 @@
 #ifndef LIB_EMITTER_GEOMETRY_GLSL
 #define LIB_EMITTER_GEOMETRY_GLSL
 
-#include "/fx/lib/SceneGeo.glsl"
+#include "/lib/scene/SceneGeo.glsl"
 
 const float EMITTER_CELL_EPSILON = 1e-4;
 

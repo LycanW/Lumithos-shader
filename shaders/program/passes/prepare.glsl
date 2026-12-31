@@ -6,7 +6,7 @@
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 const ivec3 workGroups = ivec3(10, 6, 10); // exact 40 x 24 x 40 bricks
 
-#include "/fx/lib/VoxelOccupancy.glsl"
+#include "/lib/scene/VoxelOccupancy.glsl"
 
 shared uint regionBits[2];
 shared uint terrainPresent;

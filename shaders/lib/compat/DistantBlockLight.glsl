@@ -1,6 +1,6 @@
 #ifndef LIB_DISTANT_BLOCK_LIGHT_GLSL
 #define LIB_DISTANT_BLOCK_LIGHT_GLSL
-#include "/fx/lib/TerrainGrid.glsl"
+#include "/lib/scene/TerrainGrid.glsl"
 
 #ifdef DISTANT_HORIZONS
 // A tall LOD quad can carry one block-light value from end to end. Preserve

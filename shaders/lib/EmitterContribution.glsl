@@ -4,8 +4,8 @@
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
 
-#include "/lib/EmitterGeometry.glsl"
-#include "/lib/EmitterIndex.glsl"
+#include "/lib/lighting/EmitterGeometry.glsl"
+#include "/lib/lighting/EmitterIndex.glsl"
 #include "/fx/lib/VoxelTraceHit.glsl"
 
 // Distance window of the local camera-light estimate.

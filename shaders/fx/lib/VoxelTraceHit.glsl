@@ -3,7 +3,7 @@
 
 #include "/lib/surface/LabPBR.glsl"
 
-#include "/fx/lib/SceneGeo.glsl"
+#include "/lib/scene/SceneGeo.glsl"
 
 const uint VGR_CUBE_HIT = 1u << 31u;
 const uint VGR_ENTITY_HIT = 1u << 24u;

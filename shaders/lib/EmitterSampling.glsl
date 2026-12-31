@@ -5,7 +5,7 @@
 #include "/lib/Raytrace.glsl"
 #undef TRACE_LOCAL_LIGHTS
 #include "/lib/EmitterContribution.glsl"
-#include "/lib/EmitterTextureSampling.glsl"
+#include "/lib/lighting/EmitterTextureSampling.glsl"
 
 struct EmitterSample {
     vec3 position;

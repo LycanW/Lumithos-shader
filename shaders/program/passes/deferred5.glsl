@@ -5,7 +5,7 @@
 #include "/lib/core/Bilinear.glsl"
 #include "/lib/LightFilter.glsl"
 #include "/lib/SurfaceGuide.glsl"
-#include "/lib/EmitterUpdates.glsl"
+#include "/lib/lighting/EmitterUpdates.glsl"
 #ifdef ENTITY_REFLECTION_HISTORY
     #include "/lib/GlossLobe.glsl"
 #endif

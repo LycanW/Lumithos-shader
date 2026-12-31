@@ -35,7 +35,7 @@ const uint CELL_PRIMITIVES = 64u;
 const uint CELL_FACE_SHIFT = 7u;  // bits 7..12, in canonical face order
 const uint CELL_FACES = 63u << CELL_FACE_SHIFT;
 const uint CELL_UNIFORM_CUBE = 1u << 13u;
-#include "/fx/lib/VoxelEmptyBounds.glsl"
+#include "/lib/scene/VoxelEmptyBounds.glsl"
 
 bool cellHasTerrain(uint descriptor) {
     return (descriptor & CELL_TERRAIN) != 0u;

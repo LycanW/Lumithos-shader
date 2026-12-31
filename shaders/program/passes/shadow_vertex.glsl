@@ -1,6 +1,6 @@
 
 #include "/program/IrisBindings.glsl"
-#include "/lib/ShadowVertex.glsl"
+#include "/lib/scene/ShadowVertex.glsl"
 
 out vec3  vVoxelPos;
 out vec2  vTexCoord;

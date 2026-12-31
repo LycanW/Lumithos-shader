@@ -3,8 +3,8 @@
 #define STAGE_CUTOUT_KEYS
 #include "/program/IrisBindings.glsl"
 #ifdef TRACK2_CUTOUT_BOUNDS
-#include "/fx/lib/VoxelOccupancy.glsl"
-#include "/lib/CutoutBounds.glsl"
+#include "/lib/scene/VoxelOccupancy.glsl"
+#include "/lib/scene/CutoutBounds.glsl"
 #endif
 layout(local_size_x = 128) in;
 const ivec3 workGroups = ivec3(1024, 1, 1);

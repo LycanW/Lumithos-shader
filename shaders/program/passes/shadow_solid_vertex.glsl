@@ -6,9 +6,9 @@
 
 #define STAGE_VOXEL_GRID_WRITE
 #include "/program/IrisBindings.glsl"
-#include "/fx/lib/SceneGeo.glsl"
-#include "/lib/ShadowVertex.glsl"
-#include "/fx/lib/TerrainGrid.glsl"
+#include "/lib/scene/SceneGeo.glsl"
+#include "/lib/scene/ShadowVertex.glsl"
+#include "/lib/scene/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS
 #include "/fx/lib/WaterBeamField.glsl"
 
@@ -33,7 +33,7 @@ vec3 fourthTint;
 vec3 sourceEmission;
 bool sourceQuad;
 
-#include "/lib/SceneVoxelization.glsl"
+#include "/lib/scene/Capture.glsl"
 
 void main() {
     vec3 p0;

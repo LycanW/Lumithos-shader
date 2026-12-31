@@ -1,9 +1,9 @@
 // Count coarse claims. Only a potentially overfull table needs a
 // second pass to exclude false positives before the stable selection.
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterOrder.glsl"
+#include "/lib/lighting/EmitterOrder.glsl"
 layout(local_size_x = 512) in;
-#include "/lib/EmitterScan.glsl"
+#include "/lib/lighting/EmitterScan.glsl"
 const ivec3 workGroups = ivec3(1, 1, 1);
 void main() {
     uint lane = gl_LocalInvocationIndex;

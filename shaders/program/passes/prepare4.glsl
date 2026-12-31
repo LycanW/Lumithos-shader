@@ -5,7 +5,7 @@
 #define LUMISTRAL_SAMPLING_BUILD
 #include "/program/IrisBindings.glsl"
 #include "/lib/LumistralPath.glsl"
-#include "/lib/EmitterUpdates.glsl"
+#include "/lib/lighting/EmitterUpdates.glsl"
 
 #define STAGE_TRACE_ORDER
 #include "/lib/TraceOrder.glsl"

@@ -2,7 +2,7 @@
 #define LIB_RAYTRACE_GLSL
 
 #include "/fx/lib/VoxelTraceHit.glsl"
-#include "/lib/VoxelCellBounds.glsl"
+#include "/lib/scene/VoxelCellBounds.glsl"
 
 #define TRACE_TERRAIN_GROUPS
 #define VOXEL_TRACE_CELL_BOUNDS(cell, slot) (((cell) & (CELL_PRIMITIVES | CELL_UNIFORM_CUBE)) != 0u ? voxelCellBounds.records[slot] : uvec2(PRIM_END, 0u))

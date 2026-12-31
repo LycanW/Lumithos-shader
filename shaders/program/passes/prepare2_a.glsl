@@ -1,9 +1,9 @@
 // Reserve whole distributions in stable claim order. On overflow, skip
 // a distribution that cannot fit and continue. Geometry stays visible.
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterScratch.glsl"
+#include "/lib/lighting/EmitterScratch.glsl"
 layout(local_size_x = 512) in;
-#include "/lib/EmitterScan.glsl"
+#include "/lib/lighting/EmitterScan.glsl"
 const ivec3 workGroups = ivec3(1, 1, 1);
 
 uint distributionCapacity() { return MAX_EMITTER_TRIANGLES; }

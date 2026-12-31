@@ -5,10 +5,10 @@
 #define STAGE_VOXEL_GRID_WRITE
 #include "/program/IrisBindings.glsl"
 #include "/lib/LumistralSamplingStorage.glsl"
-#include "/lib/SceneReset.glsl"
-#include "/lib/EmitterOrder.glsl"
+#include "/lib/scene/SceneReset.glsl"
+#include "/lib/lighting/EmitterOrder.glsl"
 #include "/lib/frame/RenderScale.glsl"
-#include "/fx/lib/TerrainGrid.glsl"
+#include "/lib/scene/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS
 #include "/fx/lib/WaterBeamField.glsl"
 

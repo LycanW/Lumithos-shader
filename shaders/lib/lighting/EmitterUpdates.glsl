@@ -1,6 +1,6 @@
 #ifndef LIB_EMITTER_UPDATES_GLSL
 #define LIB_EMITTER_UPDATES_GLSL
-#include "/lib/EmitterStorage.glsl"
+#include "/lib/lighting/EmitterStorage.glsl"
 
 // The first rows of cellMeta.w describe occupancy. The remaining words
 // hold a receiver mask for this frame's local-light additions and removals.

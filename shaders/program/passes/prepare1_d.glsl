@@ -1,7 +1,7 @@
 layout(local_size_x = 128) in;
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterOrder.glsl"
-#include "/lib/EmitterScan.glsl"
+#include "/lib/lighting/EmitterOrder.glsl"
+#include "/lib/lighting/EmitterScan.glsl"
 const ivec3 workGroups = ivec3(512, 1, 1);
 
 // Enumerate in world-key order. The limit is applied once to this global

@@ -1,7 +1,7 @@
 #ifndef LIB_EMITTER_TEXTURE_SAMPLING_GLSL
 #define LIB_EMITTER_TEXTURE_SAMPLING_GLSL
 
-#include "/lib/EmitterAtlas.glsl"
+#include "/lib/lighting/EmitterAtlas.glsl"
 
 float emitterMaterialMass(ivec2 lo, ivec2 hi, float prior) {
     return luma(vec3(emitterAtlasRect(lo, hi).rgb))

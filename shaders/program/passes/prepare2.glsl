@@ -1,7 +1,7 @@
 // Measure both representations before assigning any CDF storage.
 #include "/program/IrisBindings.glsl"
-#include "/lib/EmitterMeasure.glsl"
-#include "/lib/EmitterScratch.glsl"
+#include "/lib/lighting/EmitterMeasure.glsl"
+#include "/lib/lighting/EmitterScratch.glsl"
 layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(64, 1, 1);
 

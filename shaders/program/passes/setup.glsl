@@ -7,7 +7,7 @@
 #include "/program/IrisBindings.glsl"
 #include "/lib/SurfaceCacheStorage.glsl"
 #include "/lib/LumistralSamplingStorage.glsl"
-#include "/lib/SceneReset.glsl"
+#include "/lib/scene/SceneReset.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #define NUBIS_WRITE_DOMAIN
@@ -19,9 +19,9 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 threads
 
-#include "/lib/EmitterAtlas.glsl"
+#include "/lib/lighting/EmitterAtlas.glsl"
 
-#include "/fx/lib/VoxelOccupancy.glsl"
+#include "/lib/scene/VoxelOccupancy.glsl"
 
 #define WRITE_FRAME_ATLAS
 #include "/lib/frame/FrameAtlas.glsl"

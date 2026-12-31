@@ -2,4 +2,4 @@
 #define STAGE_VOXEL_GRID_WRITE
 #define STAGE_ENTITY_CAPTURE
 #include "/program/IrisBindings.glsl"
-#include "/fx/program/ShadowGeometry.glsl"
+#include "/lib/scene/ShadowGeometry.glsl"

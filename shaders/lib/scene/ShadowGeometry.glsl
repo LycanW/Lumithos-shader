@@ -2,7 +2,7 @@
 
 #include "/lib/surface/LabPBR.glsl"
 
-#include "/fx/lib/SceneGeo.glsl"
+#include "/lib/scene/SceneGeo.glsl"
 
 layout(triangles) in;
 layout(triangle_strip, max_vertices = 3) out;
@@ -129,7 +129,7 @@ void stageHeldLight(uint source, vec4 moment) {
 }
 #endif
 
-#include "/lib/SceneVoxelization.glsl"
+#include "/lib/scene/Capture.glsl"
 #endif
 
 void main() {
