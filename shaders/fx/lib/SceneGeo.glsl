@@ -39,25 +39,48 @@ vec2 faceLocalST(uint faceIdx, vec3 p) {
     return mix(st, 1.0 - st, bvec2(faceIdx == 0u || faceIdx == 5u, faceIdx != 2u));
 }
 
-// Decode Track 1 face descriptor into exact atlas UV + material metadata.
-vec2 decodeFaceAtlasUV(uint desc, uint faceIdx, vec3 localPos, vec2 invAtlasSize, out bool isTinted, out bool isTranslucent, out float emissive) {
-    uint uvXform = faceUVTransform(desc);
-    decodeFaceMaterial(desc, isTinted, isTranslucent, emissive);
+// Sodium offsets both ends of an atlas interval by half an input step.
+// Use the compact encoding only when all four captured corners round-trip.
+const float TERRAIN_UV_INSET = 0.125 / 65536.0;
 
+vec2 compactFaceUV(uint desc, vec2 st, vec2 invAtlasSize) {
+    uint xf = faceUVTransform(desc);
+    vec2 uv = (xf & 4u) != 0u ? st.yx : st;
+    uv = mix(uv, 1.0 - uv, bvec2((xf & 2u) != 0u, (xf & 1u) != 0u));
+    vec2 origin = vec2(faceTile(desc)) / 512.0;
+    vec2 span = float(faceSizePixels(desc)) * invAtlasSize;
+    return origin + TERRAIN_UV_INSET + uv * (span - 2.0 * TERRAIN_UV_INSET);
+}
+
+// st is canonical for the face. The source corner and the first edge
+// establish the actual diagonal, even for flipped or non-affine material UVs.
+uint nextFaceMaterial(uint desc) {
+    if (extendedFace(desc)) return FACE_DATA(faceRecord(desc), 2u).y;
+    return 0u;
+}
+
+vec2 mappedFaceUV(uint record, vec2 st, out uint tint, inout bool tinted, inout float emission) {
+    uvec4 meta = FACE_DATA(record, 2u);
+    vec2 p = mix(st, 1.0 - st, bvec2((meta.x & (1u << 25u)) != 0u, (meta.x & (1u << 26u)) != 0u));
+    if ((meta.z & (1u << 29u)) != 0u) p = p.yx;
+    bool second = p.y > p.x;
+    vec4 a = uintBitsToFloat(FACE_DATA(record, 0u));
+    vec4 b = uintBitsToFloat(FACE_DATA(record, 1u));
+    tint = second ? meta.w : meta.z;
+    if (second) {
+        tinted = meta.x >> 31u != 0u;
+        emission = float((meta.x >> 27u) & 15u) / 15.0;
+    }
+    return a.xy * (1.0 - max(p.x, p.y)) + b.xy * min(p.x,p.y)
+         + (second ? b.zw : a.zw) * abs(p.x - p.y);
+}
+
+vec2 decodeFaceAtlasUV(uint desc, uint faceIdx, vec3 localPos, vec2 invAtlasSize,
+                       inout uint tint, out bool isTinted, out bool isTranslucent, out float emissive) {
     vec2 st = saturate(faceLocalST(faceIdx, localPos));
-    bool swapUV = (uvXform & 4u) != 0u;
-    bool flipU  = (uvXform & 2u) != 0u;
-    bool flipV  = (uvXform & 1u) != 0u;
-
-    vec2 uv = swapUV ? vec2(st.y, st.x) : st;
-    if (flipU) uv.x = 1.0 - uv.x;
-    if (flipV) uv.y = 1.0 - uv.y;
-
-    // Slight inset avoids atlas neighbor bleeding at tile borders.
-    uv = uv * 0.996 + 0.002;
-    vec2 tileOriginUV = vec2(faceTile(desc)) * (1.0 / 512.0);
-    vec2 tileExtentUV = vec2(float(faceSizePixels(desc))) * invAtlasSize;
-    return tileOriginUV + uv * tileExtentUV;
+    decodeFaceMaterial(desc, isTinted, isTranslucent, emissive);
+    if (extendedFace(desc)) return mappedFaceUV(faceRecord(desc), st, tint, isTinted, emissive);
+    return compactFaceUV(desc, st, invAtlasSize);
 }
 
 uint packTintAndSky(vec3 tintSrgb, float skyLight) {
@@ -79,54 +102,41 @@ float unpackSky(uint tintAndSky) {
 }
 
 // A Track 2 quad keeps the first triangle's origin, side and diagonal.
-// traversal.x stores e2.z in its low half. Bit 31 marks a quad and bits
-// 16..24 preserve the second triangle's independently rounded origin.
+// Quantizing endpoints before differencing keeps both diagonal ends
+// exact on the same lattice. Bit 31 marks a single affine quad.
 // Bit 30 identifies a registered opposite side. Each side owns its UVs.
+const uint PRIM_SECOND_HALF = 1u << 28u;
+const uint PRIM_SHARED = 1u << 29u;  // traversal.x
+const uint SHARED_MATERIAL = 1u << 31u;
+bool sharedGeometry(uint bits) { return (bits & PRIM_SHARED) != 0u; }
+bool sharedMaterial(uvec4 material) { return (material.w & SHARED_MATERIAL) != 0u; }
+
 const uint PRIM_QUAD = 0x80000000u;
 // Both windings are present, each with its own texture mapping.
 const uint PRIM_HAS_REVERSE = 0x40000000u;
 bool hasReverseFace(uint bits) { return (bits & PRIM_HAS_REVERSE) != 0u; }
 bool isSceneQuad(uint edgeZ) { return (edgeZ & PRIM_QUAD) != 0u; }
 
-vec3 sceneSnorm(vec3 p) { return roundEven(p * 16383.5); }
+vec3 sceneSnorm(vec3 p) { return roundEven(p * 16384.0); }
 
-ivec2 quadAtlasCoord(vec2 uv) {
-    uint word = packUnorm2x16(uv);
-    return ivec2(word & 65535u, word >> 16u);
+// Each directly encoded coordinate is a 15-bit atlas location and the
+// direction of its inset. Off-lattice coordinates retain the original floats.
+uint packTerrainUV(vec2 uv) {
+    uvec2 q = uvec2(clamp(floor(uv * 65536.0), vec2(0.0), vec2(65535.0)));
+    return q.x | (q.y << 16u);
 }
 
-uint quadAnchorBits(vec3 origin, vec3 diagonal, vec3 other) {
-    vec3 delta = sceneSnorm(other) - sceneSnorm(origin) - sceneSnorm(diagonal);
-    uvec3 code = uvec3(delta + 2.0);
-    return PRIM_QUAD | (code.x << 16u) | (code.y << 19u) | (code.z << 22u);
+bool directTerrainUV(vec2 uv) {
+    return all(equal(unpackTerrainUV(packTerrainUV(uv)), uv));
 }
 
-vec3 quadAnchor(uvec4 geo, uint bits) {
-    // Recover the other origin directly in the capture's SNORM lattice.
-    // Only the low 16 bits of each independent sum survive the repack.
-    uvec3 origin = uvec3(geo.x, geo.x >> 16u, geo.y);
-    uvec3 diagonal = uvec3(geo.w, geo.w >> 16u, bits);
-    uvec3 delta = ((uvec3(bits) >> uvec3(16, 19, 22)) & 7u) - 2u;
-    uvec3 c = origin + diagonal + delta;
-    return vec3(unpackSnorm2x16((c.x & 65535u) | (c.y << 16u)), unpackSnorm2x16(c.z).x) * 2.0;
-}
-
-// The diagonal separates the two source triangles at u = 0. Reversing
-// both edges leaves the determinant and the face normal unchanged.
-bool selectQuadHalf(uint bits, vec3 localOrigin, uvec4 geo, inout vec3 e1, inout vec3 e2,
-                    vec3 pvec, float invDet, inout vec3 tvec, inout float u) {
-    bool reverseHalf = isSceneQuad(bits) && u < 0.0;
-    if (reverseHalf) {
-        tvec = localOrigin - quadAnchor(geo, bits);
-        e1 = -e1;
-        e2 = -e2;
-        u = dot(tvec, -pvec) * invDet;
-    }
-    return reverseHalf;
-}
-
-vec2 quadCoords(float u, float v, bool reverseHalf) {
-    return reverseHalf ? vec2(-u, 1.0 - v) : vec2(u, v);
+// With the first side and the diagonal as a basis, the two coordinates
+// of a rectangle are (u+v, v). The source triangles meet at u=0.
+bool coversTerrainPrimitive(uint bits, float u, float v) {
+    float x = u + v;
+    if (x > 1.0001 || v < -1e-4) return false;
+    if (isSceneQuad(bits)) return x >= -1e-4 && v <= 1.0001;
+    return (bits & PRIM_SECOND_HALF) != 0u ? u > 0.0 : u >= 0.0;
 }
 
 // Pack & unpack Track 2 compact non-cube triangle (48 bytes).
@@ -137,31 +147,36 @@ const uint PRIM_CUTOUT_BIT = 30u;
 
 ScenePrim packScenePrim(vec3 p0, vec3 e1, vec3 e2, vec2 uv0, vec2 uv1, vec2 uv2, vec3 tintSrgb, uint emissive4, bool isTranslucent, bool isWater, uint nextIdx) {
     ScenePrim pr;
-    pr.geo.x  = packSnorm2x16(clamp(p0.xy * 0.5, -1.0, 1.0));
-    pr.geo.y  = packSnorm2x16(clamp(vec2(p0.z, e1.x) * 0.5, -1.0, 1.0));
-    pr.geo.z  = packSnorm2x16(clamp(e1.yz * 0.5, -1.0, 1.0));
-    pr.geo.w  = packSnorm2x16(clamp(e2.xy * 0.5, -1.0, 1.0));
-    uint packedZ = packSnorm2x16(clamp(vec2(e2.z * 0.5, 0.0), -1.0, 1.0));
+    uvec3 a = uvec3(ivec3(sceneSnorm(p0))) & 65535u;
+    uvec3 b = uvec3(ivec3(sceneSnorm(e1))) & 65535u;
+    uvec3 c = uvec3(ivec3(sceneSnorm(e2))) & 65535u;
+    pr.geo = uvec4(a.x, a.z, b.y, c.x) | (uvec4(a.y, b.x, b.z, c.y) << 16u);
+    uint packedZ = c.z;
     pr.traversal = uvec4(packedZ, nextIdx, nextIdx, 0u);
     uint rgb = packUnorm4x8(vec4(saturate(tintSrgb), 0.0)) & 0x00ffffffu;
     uint flags = rgb | ((emissive4 & 15u) << PRIM_EMISSION_SHIFT)
                      | (uint(isTranslucent) << PRIM_TRANSLUCENT_BIT) | (uint(isWater) << PRIM_WATER_BIT);
-    pr.material = uvec4(packUnorm2x16(saturate(uv0)), packUnorm2x16(saturate(uv1)), packUnorm2x16(saturate(uv2)), flags);
+    pr.material = uvec4(packTerrainUV(uv0), packTerrainUV(uv1), packTerrainUV(uv2), flags);
     return pr;
 }
 
 // Decode triangle geometry without reading UVs or material flags.
 void unpackScenePrimGeo(uvec4 geo, uint packedEdgeZ, out vec3 p0, out vec3 e1, out vec3 e2) {
 
-    vec2 g0 = unpackSnorm2x16(geo.x) * 2.0;
-    vec2 g1 = unpackSnorm2x16(geo.y) * 2.0;
-    vec2 g2 = unpackSnorm2x16(geo.z) * 2.0;
-    vec2 g3 = unpackSnorm2x16(geo.w) * 2.0;
-    vec2 g4 = unpackSnorm2x16(packedEdgeZ)   * 2.0;
-
-    p0 = vec3(g0.x, g0.y, g1.x);
-    e1 = vec3(g1.y, g2.x, g2.y);
-    e2 = vec3(g3.x, g3.y, g4.x);
+    if (sharedGeometry(packedEdgeZ)) {
+        // The link owns its cell-relative translation. Edges and UVs live
+        // once in the immutable source, independently of all cell links.
+        vec4 a = uintBitsToFloat(WIDE_DATA(geo.w, 1u));
+        p0 = uintBitsToFloat(geo.xyz);
+        e1 = a.xyz;
+        e2 = vec3(a.w, uintBitsToFloat(WIDE_DATA(geo.w, 2u).xy));
+        return;
+    }
+    ivec4 lo = ivec4(geo << 16u) >> 16;
+    ivec4 hi = ivec4(geo) >> 16;
+    p0 = vec3(lo.x, hi.x, lo.y) / 16384.0;
+    e1 = vec3(hi.y, lo.z, hi.z) / 16384.0;
+    e2 = vec3(lo.w, hi.w, int(packedEdgeZ << 16u) >> 16) / 16384.0;
 }
 
 void unpackScenePrimGeo(uint idx, out vec3 p0, out vec3 e1, out vec3 e2, out uint nextIdx) {
@@ -178,9 +193,16 @@ bool scenePrimWater(uint material) { return ((material >> PRIM_WATER_BIT) & 1u) 
 bool scenePrimHasCutout(uint material) { return ((material >> PRIM_CUTOUT_BIT) & 1u) != 0u; }
 
 void unpackScenePrimUVs(uvec4 material, out vec2 uv0, out vec2 uv1, out vec2 uv2) {
-    uv0 = unpackUnorm2x16(material.x);
-    uv1 = unpackUnorm2x16(material.y);
-    uv2 = unpackUnorm2x16(material.z);
+    if (sharedMaterial(material)) {
+        uv0 = uintBitsToFloat(WIDE_DATA(material.x, 2u).zw);
+        vec4 pair = uintBitsToFloat(WIDE_DATA(material.x, 3u));
+        uv1 = pair.xy;
+        uv2 = pair.zw;
+        return;
+    }
+    uv0 = unpackTerrainUV(material.x);
+    uv1 = unpackTerrainUV(material.y);
+    uv2 = unpackTerrainUV(material.z);
 }
 
 vec2 scenePrimHitUV(uvec4 material, float u, float v) {

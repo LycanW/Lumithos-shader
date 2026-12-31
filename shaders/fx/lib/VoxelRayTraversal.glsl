@@ -1,3 +1,4 @@
+#include "/fx/lib/SceneCoverage.glsl"
 #ifdef TRACE_TERRAIN_GROUPS
 #include "/fx/lib/VoxelTraceBounds.glsl"
 #endif
@@ -146,7 +147,6 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     uint svPrimHead = surfacePool.surfaces[slot].primHead & PRIM_END;
                 #endif
                 uint svTintAndSky = 0u;
-                bool loadedTint = false;
 
                 float tVoxelExit = minOf(voxelExitPlane);
                 float bestT = tVoxelExit + 1e-3;
@@ -159,55 +159,84 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     VoxelHitSample hitSample;
                 #endif
 
-                // --- Track 1: O(1) Full-Cube 6-Face Fast Path ---
-                if (entryFace >= 0 && (cell & CELL_FACES) != 0u) {
-                    uint faceIdx = uint(entryFace);
-                    // Pure cubes may use the opposite face, then the first
-                    // present face. Mixed cells only use the actual entry.
-                    uint faceDesc = cellBounds.x;
-                    if (!commonFace) {
-                        uint mask = (cell & CELL_FACES) >> CELL_FACE_SHIFT;
-                        uint sourceFace = faceIdx;
-                        if (svPrimHead == PRIM_END && (mask & (1u << faceIdx)) == 0u) {
-                            uint opposite = faceIdx ^ 1u;
-                            sourceFace = (mask & (1u << opposite)) != 0u ? opposite : uint(findLSB(mask));
-                        }
-                        faceDesc = surfacePool.surfaces[slot].face[sourceFace];
-                    }
-                    if (faceDesc != 0u) {
-                        vec3 localHit = (vOrigin + traceDir * tCur) - vec3(vCoord);
-                        bool isTinted, isTranslucent;
-                        float blockEmit;
-                        vec2 atlasUV = decodeFaceAtlasUV(faceDesc, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, blockEmit);
-                        vec4 tex = textureLod(lumiBlockAtlas, atlasUV, atlasLod);
-                        if (tex.a >= 0.1) {
-                            svTintAndSky = commonFace ? cellBounds.y : surfacePool.surfaces[slot].tintAndSky;
-                            loadedTint = true;
-                            vec3 tintSrgb = unpackFaceTint(svTintAndSky, isTinted);
-                            if (passTranslucent && isTranslucent && blockEmit <= 0.0 && tex.a < 0.98) {
-                                throughput *= evalGlassTransmittance(tex.rgb * tintSrgb, tex.a);
-                                #ifdef VOXEL_TRACE_VISIBILITY
-                                    if (maxOf(throughput) < 0.015) return vec3(0.0);
-                                #endif
-                            } else {
-                                #ifdef VOXEL_TRACE_VISIBILITY
-                                    return vec3(0.0);
-                                #else
-                                    bestT = tCur;
-                                    winner = faceDesc;
-                                #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
-                                    vec4 tintedTexel = vec4(tex.rgb * tintSrgb, isTranslucent ? tex.a : 1.0);
-                                    hitSample = VoxelHitSample(vec3(0.0), atlasUV, tintedTexel, blockEmit);
-                                #endif
-                                #endif
+                // --- Track 2: shortlist in capture order, then exact intersection ---
+                vec3 localOrig = vOrigin - vec3(vCoord);
+                #ifdef VOXEL_TRACE_ENTITIES
+                if (entityHead != PRIM_END) {
+                    uint eIdx = entityHead;
+                    while (eIdx != PRIM_END) {
+                        uint curIdx = eIdx;
+                        uvec4 traversal = PRIM_TRAVERSAL(curIdx);
+                        eIdx = traversal.y;
+                        vec3 p0, e1, e2;
+                        uvec4 geo = PRIM_GEO(curIdx);
+                        unpackScenePrimGeo(geo, PRIM_SHARED, p0, e1, e2);
+
+                        vec3 pvec = cross(traceDir, e2);
+                        float det = dot(e1, pvec);
+                        if (abs(det) < 1e-7) continue;
+                        float invDet = 1.0 / det;
+
+                        vec3 tvec = localOrig - p0;
+                        float u = dot(tvec, pvec) * invDet;
+                        if (u < -1e-4 || u > 1.0001) continue;
+                        vec3 qvec = cross(tvec, e1);
+                        float v = dot(traceDir, qvec) * invDet;
+                        if (v < -1e-4 || u + v > 1.0001) continue;
+                        float t = dot(e2, qvec) * invDet;
+                        if (t <= 1e-4 || t < tCur - 1e-3) continue;
+                        if (!ownsSourceHit(traversal.x,vCoord,vOrigin + traceDir*t)) continue;
+                        bool coplanarEntity = (winner & entityHit) != 0u && abs(t - bestT) <= 0.004;
+                        if (!coplanarEntity && t >= bestT) continue;
+
+                        uvec4 packedShade = readScenePrimMaterial(curIdx);
+                        uint material = packedShade.w;
+                        vec2 hitUV = scenePrimHitUV(packedShade | uvec4(0u,0u,0u,SHARED_MATERIAL), u, v);
+                        vec4 tex = sampleEntityPatch(traversal.w, hitUV);
+                        if (tex.a < (0.5 / 255.0)) continue;
+                        float primEmit = unpackScenePrimEmission(material);
+                        vec3 tintSrgb = unpackUnorm4x8(material).rgb;
+                        #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
+                            vec3 candidateNormal = cross(e1, e2);
+                        #endif
+                        // Deterministic coplanar entity layer priority (e.g. banner base cloth vs dye vs patterns):
+                        // bit 2: front-facing (det > 0) > back-facing
+                        // bit 1: cutout/decal overlay (patch has transparent texels) > solid base
+                        // bit 0: tinted dye layer > untinted white base
+                        bool frontFace = det > 0.0;
+                        bool hasCutout = scenePrimHasCutout(material);
+                        bool isTinted = minOf(tintSrgb) < 0.99;
+                        int entityPriority = (int(frontFace) << 2) | (int(hasCutout) << 1) | int(isTinted);
+                        if (coplanarEntity) {
+                            #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
+                                vec3 candN = candidateNormal;
+                                vec3 prevN = hitSample.rawNormal;
+                            #else
+                                vec3 candN = cross(e1, e2);
+                                vec3 previousP0, previousE1, previousE2;
+                                uint previousNext;
+                                unpackScenePrimGeo(winner & PRIM_END, previousP0, previousE1, previousE2, previousNext);
+                                vec3 prevN = cross(previousE1, previousE2);
+                            #endif
+                            float nLen2 = dot(candN, candN) * dot(prevN, prevN);
+                            bool samePlane = nLen2 > 1e-12 && abs(dot(candN, prevN)) > 0.95 * sqrt(nLen2);
+                            if (samePlane) {
+                                int bestEntityPriority = int((winner >> 21u) & 7u);
+                                if (entityPriority < bestEntityPriority) continue;
+                                if (entityPriority == bestEntityPriority && curIdx <= (winner & PRIM_END)) continue;
+                            } else if (t >= bestT) {
+                                continue;
                             }
                         }
+                        winner = curIdx | (uint(entityPriority) << 21u) | entityHit;
+                        bestT = t;
+                        #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
+                            hitSample = VoxelHitSample(candidateNormal, hitUV, vec4(tex.rgb * tintSrgb, tex.a), primEmit);
+                        #endif
                     }
                 }
-
-                // --- Track 2: shortlist in capture order, then exact intersection ---
+                #endif
                 uint primIdx = svPrimHead;
-                vec3 localOrig = vOrigin - vec3(vCoord);
                 #ifdef TRACK2_PACKET_BOUNDS
                     bool usePackets = (cell & CELL_PACKETS) != 0u;
                     PacketQuery query;
@@ -222,19 +251,15 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         #endif
                     }
                 #endif
-                if (primIdx != PRIM_END || entityHead != PRIM_END) {
-                    float bestTransT = bestT;
-                    vec3 transFilter = vec3(1.0);
-                    // Traverse the same prefix covered by the cell and group bounds.
-                    // Keep entities in a separate loop so terrain-only rays avoid entity branches and register pressure.
-                    const int maxPrims = TERRAIN_TRACE_MAX_PRIMITIVES;
-                    for (int guard = 0; guard < maxPrims && primIdx != PRIM_END; ++guard) {
+                vec3 transFilter = vec3(1.0);
+                if (primIdx != PRIM_END) {
+                    float lastLayer = 0.0;
+                    while (primIdx != PRIM_END) {
                         uint curIdx = primIdx;
                         #ifdef TRACK2_PACKET_BOUNDS
                         if (usePackets) {
                             // Skip empty packets together so lanes converge at
-                            // the exact test. The builder already ends every
-                            // packet chain at the 256th captured primitive.
+                            // the exact test. The last packet points to PRIM_END.
                             while (candidates == 0u) {
                                 candidates = packetCandidates(primIdx, query, nextPacket);
                                 if (candidates != 0u) break;
@@ -263,7 +288,6 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                                 vec2 interval = voxelBoundsInterval(traversal.zw, vec3(vCoord), vOrigin, invDir, bestT);
                                 if (interval.x > interval.y) {
                                     primIdx = traversal.z & PRIM_END;
-                                    guard += TERRAIN_TRACE_GROUP_SIZE - 1;
                                     continue;
                                 }
                             }
@@ -283,33 +307,27 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
 
                         vec3 tvec = localOrig - p0;
                         float u = dot(tvec, pvec) * invDet;
-                        bool reverseHalf = selectQuadHalf(traversal.x, localOrig, geo, e1, e2, pvec, invDet, tvec, u);
-                        if (u < -1e-4 || u > 1.0001) continue;
-
                         vec3 qvec = cross(tvec, e1);
                         float v = dot(traceDir, qvec) * invDet;
-                        if (v < -1e-4 || u + v > 1.0001) continue;
-                        vec2 st = quadCoords(u, v, reverseHalf);
-                        u = st.x; v = st.y;
-
+                        if (!coversTerrainPrimitive(traversal.x, u, v)) continue;
                         float t = dot(e2, qvec) * invDet;
-                        if (t <= 1e-4) continue;
+                        if (t <= 1e-4 || t >= bestT) continue;
+                        if (sharedGeometry(traversal.x) && !ownsSourceHit(traversal.x,vCoord,vOrigin + traceDir*t)) continue;
                         #ifdef VOXEL_TRACE_VISIBILITY
                             // A segment ending on a planar primitive cannot cross it earlier.
                             // At grazing angles the distance test alone loses this invariant.
                             if (curIdx == targetPrimitive || t < tCur - 1e-3) continue;
                         #endif
-                        if (t >= bestT) continue;
-
                         uvec4 packedShade = readScenePrimMaterial(curIdx);
+                        #ifdef VOXEL_TRACE_VISIBILITY
+                            if (sharedMaterial(packedShade) && packedShade.y == targetPrimitive) continue;
+                        #endif
                         uint material = packedShade.w;
                         bool primWater = scenePrimWater(material);
                         #ifdef LUMI_TRANSLUCENT_VGR_RECORD
                             if (passTranslucent && primWater) {
-                                if (t < bestTransT) {
-                                    bestTransT = t;
-                                    transFilter = exp(-waterExtinction(unpackUnorm4x8(material).rgb));
-                                }
+                                lastLayer = max(lastLayer,t);
+                                transFilter *= exp(-waterExtinction(unpackUnorm4x8(material).rgb));
                                 continue;
                             }
                         #else
@@ -323,12 +341,12 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         if (!primWater && tex.a < 0.1) continue;
 
                         if (passTranslucent && (primWater || (primTrans && primEmit <= 0.0 && tex.a < 0.98))) {
-                            if (t < bestTransT) {
-                                bestTransT = t;
+                            {
+                                lastLayer = max(lastLayer,t);
                                 #ifdef LUMI_TRANSLUCENT_VGR_RECORD
-                                    transFilter = evalGlassTransmittance(tex.rgb * unpackUnorm4x8(material).rgb, tex.a);
+                                    transFilter *= evalGlassTransmittance(tex.rgb * unpackUnorm4x8(material).rgb, tex.a);
                                 #else
-                                    transFilter = primWater ? exp(-waterExtinction(tintSrgb)) : evalGlassTransmittance(tex.rgb * tintSrgb, tex.a);
+                                    transFilter *= primWater ? exp(-waterExtinction(tintSrgb)) : evalGlassTransmittance(tex.rgb * tintSrgb, tex.a);
                                 #endif
                             }
                             continue;
@@ -339,6 +357,16 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         #else
                         winner = curIdx;
                         bestT = t;
+                        // If an opaque surface cuts through accumulated layers,
+                        // replay the prefix against the tighter upper bound.
+                        if (lastLayer >= t) {
+                            primIdx = svPrimHead;
+                            #ifdef TRACK2_PACKET_BOUNDS
+                                candidates = 0u;
+                            #endif
+                            lastLayer = 0.0;
+                            transFilter = vec3(1.0);
+                        }
                         #ifdef TRACK2_PACKET_BOUNDS
                             if (usePackets && nextPacket != PRIM_END && ((cell >> CELL_BASIS_SHIFT) & 3u) == 0u)
                                 shortenPacketRay(query, localOrig + traceDir * t, stepPos);
@@ -349,116 +377,67 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         #endif
                         #endif // VOXEL_TRACE_VISIBILITY
                     }
-                    #ifdef VOXEL_TRACE_ENTITIES
-                    if (entityHead != PRIM_END && (winner & cubeHit) == 0u) {
-                        uint eIdx = entityHead;
-                        for (int guard = 0; guard < maxPrims && eIdx != PRIM_END; ++guard) {
-                            uint curIdx = eIdx;
-                            uvec4 traversal = PRIM_TRAVERSAL(curIdx);
-                            eIdx = traversal.y;
-                            vec3 p0, e1, e2;
-                            uvec4 geo = PRIM_GEO(curIdx);
-                            unpackScenePrimGeo(geo, traversal.x, p0, e1, e2);
+                }
 
-                            vec3 pvec = cross(traceDir, e2);
-                            float det = dot(e1, pvec);
-                            if (abs(det) < 1e-7) continue;
-                            float invDet = 1.0 / det;
-
-                            vec3 tvec = localOrig - p0;
-                            float u = dot(tvec, pvec) * invDet;
-                            bool reverseHalf = selectQuadHalf(traversal.x, localOrig, geo, e1, e2, pvec, invDet, tvec, u);
-                            if (u < -1e-4 || u > 1.0001) continue;
-
-                            vec3 qvec = cross(tvec, e1);
-                            float v = dot(traceDir, qvec) * invDet;
-                            if (v < -1e-4 || u + v > 1.0001) continue;
-                            vec2 st = quadCoords(u, v, reverseHalf);
-                            u = st.x; v = st.y;
-
-                            float t = dot(e2, qvec) * invDet;
-                            if (t <= 1e-4 || t < tCur - 1e-3) continue;
-                            bool coplanarEntity = (winner & (cubeHit | entityHit)) == entityHit && abs(t - bestT) <= 0.004;
-                            if (!coplanarEntity && t >= bestT) continue;
-
-                            uvec4 packedShade = readScenePrimMaterial(curIdx);
-                            uint material = packedShade.w;
-                            vec2 hitUV = scenePrimHitUV(packedShade, u, v);
-                            vec4 tex = sampleEntityPatch(readScenePrimTexturePatch(curIdx), hitUV);
-                            if (tex.a < (0.5 / 255.0)) continue;
-                            bool primTrans = scenePrimTranslucent(material);
-                            float primEmit = unpackScenePrimEmission(material);
-                            #ifndef LUMI_TRANSLUCENT_VGR_RECORD
-                                vec3 tintSrgb = unpackUnorm4x8(material).rgb;
+                // The owning voxel stores a complete face only once. Test
+                // the entry in front of the contents and the exit behind
+                // them. Compute the exit side with the DDA's own tie rule.
+                if ((cell & CELL_FACES) != 0u) {
+                    int side = entryFace;
+                    float planeT = tCur;
+                    uint desc = 0u;
+                    uint mask = (cell & CELL_FACES) >> CELL_FACE_SHIFT;
+                    if (side >= 0 && ((mask >> uint(side)) & 1u) != 0u)
+                        desc = commonFace ? cellBounds.x : readSurfaceFace(slot,uint(side));
+                    for (;;) {
+                        if (desc == 0u) {
+                            if (winner != PRIM_END || tVoxelExit <= max(planeT,1e-4)) break;
+                            #ifdef VOXEL_TRACE_VISIBILITY
+                                if (tVoxelExit >= targetDist) break;
                             #endif
-
-                            if (passTranslucent && primTrans && primEmit <= 0.0 && tex.a < 0.98) {
-                                if (t < bestTransT) {
-                                    bestTransT = t;
-                                    #ifdef LUMI_TRANSLUCENT_VGR_RECORD
-                                        transFilter = evalGlassTransmittance(tex.rgb * unpackUnorm4x8(material).rgb, tex.a);
-                                    #else
-                                        transFilter = evalGlassTransmittance(tex.rgb * tintSrgb, tex.a);
-                                    #endif
-                                }
-                                continue;
+                            int entering;
+                            ivec3 delta = voxelCrossing(voxelExitPlane,stepPos,planeT,entering);
+                            side = entering ^ 1;
+                            if (((cell >> (CELL_FACE_SHIFT + uint(side))) & 1u) == 0u) break;
+                            // Opposite windings at a shared boundary contribute
+                            // once, with the front-facing material.
+                            ivec3 neighbor = vCoord + delta * (stepPos*2 - 1);
+                            if (inVoxelBounds(neighbor)) {
+                                uint other = texelFetch(voxelGridTex,neighbor,0).r;
+                                if (cellHasTerrain(other) && ((other >> (CELL_FACE_SHIFT + uint(entering))) & 1u) != 0u) break;
                             }
-
-                            #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
-                                vec3 candidateNormal = cross(e1, e2);
-                            #endif
-                            // Deterministic coplanar entity layer priority (e.g. banner base cloth vs dye vs patterns):
-                            // bit 2: front-facing (det > 0) > back-facing
-                            // bit 1: cutout/decal overlay (patch has transparent texels) > solid base
-                            // bit 0: tinted dye layer > untinted white base
-                            bool frontFace = det > 0.0;
-                            bool hasCutout = scenePrimHasCutout(material);
-                            #ifdef LUMI_TRANSLUCENT_VGR_RECORD
-                                bool isTinted = minOf(unpackUnorm4x8(material).rgb) < 0.99;
-                            #else
-                                bool isTinted = minOf(tintSrgb) < 0.99;
-                            #endif
-                            int entityPriority = (int(frontFace) << 2) | (int(hasCutout) << 1) | int(isTinted);
-                            if (coplanarEntity) {
-                                #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
-                                    vec3 candN = candidateNormal;
-                                    vec3 prevN = hitSample.rawNormal;
-                                #else
-                                    #ifdef LUMI_TRANSLUCENT_VGR_RECORD
-                                        vec3 currentP0, currentE1, currentE2;
-                                        uint currentNext;
-                                        unpackScenePrimGeo(curIdx, currentP0, currentE1, currentE2, currentNext);
-                                        vec3 candN = cross(currentE1, currentE2);
-                                    #else
-                                        vec3 candN = cross(e1, e2);
-                                    #endif
-                                    vec3 previousP0, previousE1, previousE2;
-                                    uint previousNext;
-                                    unpackScenePrimGeo(winner & PRIM_END, previousP0, previousE1, previousE2, previousNext);
-                                    vec3 prevN = cross(previousE1, previousE2);
-                                #endif
-                                float nLen2 = dot(candN, candN) * dot(prevN, prevN);
-                                bool samePlane = nLen2 > 1e-12 && abs(dot(candN, prevN)) > 0.95 * sqrt(nLen2);
-                                if (samePlane) {
-                                    int bestEntityPriority = int((winner >> 21u) & 7u);
-                                    if (entityPriority < bestEntityPriority) continue;
-                                    if (entityPriority == bestEntityPriority && curIdx <= (winner & PRIM_END)) continue;
-                                } else if (t >= bestT) {
-                                    continue;
-                                }
-                            }
-                            winner = curIdx | (uint(entityPriority) << 21u) | entityHit;
-                            bestT = coplanarEntity ? min(bestT, t) : t;
-                            #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
-                                hitSample = VoxelHitSample(candidateNormal, hitUV, vec4(tex.rgb * tintSrgb, tex.a), primEmit);
-                            #endif
+                            desc = commonFace ? cellBounds.x : readSurfaceFace(slot,uint(side));
                         }
-                    }
-                    #endif
-                    if (bestTransT < bestT) {
-                        throughput *= transFilter;
+                        vec3 localHit = localOrig + traceDir * planeT;
+                        bool tinted, trans;
+                        float block;
+                        uint tint = commonFace ? cellBounds.y : surfacePool.surfaces[slot].tintAndSky;
+                        vec2 uv = decodeFaceAtlasUV(desc,uint(side),localHit,invAtlasSize,tint,tinted,trans,block);
+                        vec4 tex = textureLod(lumiBlockAtlas,uv,atlasLod);
+                        if (tex.a >= 0.1) {
+                            vec3 color = tex.rgb * unpackFaceTint(tint,tinted);
+                            if (passTranslucent && trans && block <= 0.0 && tex.a < 0.98) {
+                                throughput *= evalGlassTransmittance(color,tex.a);
+                            } else {
+                                #ifdef VOXEL_TRACE_VISIBILITY
+                                    return vec3(0.0);
+                                #else
+                                    winner = desc;
+                                    entryFace = side;
+                                    bestT = planeT;
+                                    svTintAndSky = tint;
+                                    if (planeT == tCur) transFilter = vec3(1.0);
+                                    #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
+                                        hitSample = VoxelHitSample(vec3(0.0),uv,vec4(color,trans ? tex.a : 1.0),block);
+                                    #endif
+                                    break;
+                                #endif
+                            }
+                        }
+                        desc = nextFaceMaterial(desc);
                     }
                 }
+                throughput *= transFilter;
 
                 #ifndef VOXEL_TRACE_VISIBILITY
                 if (winner != PRIM_END) {
@@ -467,13 +446,14 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     if ((winner & cubeHit) != 0u) slotFace |= uint(entryFace) << 24u;
                     return makeVoxelHitRecord(winner, slotFace, bestT, throughput);
                     #else
+                    if ((winner & cubeHit) == 0u) svTintAndSky = surfacePool.surfaces[slot].tintAndSky;
                     uint faceIdx = (winner & cubeHit) != 0u ? uint(entryFace) : 0u;
                     #ifdef VOXEL_TRACE_ENTITIES
                         bool shadeEntities = includeEntities;
                     #else
                         const bool shadeEntities = false;
                     #endif
-                    if (!loadedTint) svTintAndSky = surfacePool.surfaces[slot].tintAndSky;
+
                     #ifdef VOXEL_TRACE_KEEP_HIT_SAMPLE
                         return finishVoxelSurfaceHit(winner, faceIdx, vCoord, svTintAndSky,
                                                      vOrigin, safeDir, bestT, throughput, hitSample, shadeEntities);

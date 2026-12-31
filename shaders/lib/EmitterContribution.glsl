@@ -22,7 +22,7 @@ float coveredHitEmission(TraceHit hit, vec3 receiver) {
     float emission = surfaceEmission(hit.pbrEmission, hit.blockEmission * hit.coverage, hit.f0, hit.albedo);
     #if EMITTER_RANGE > 0
         if (emission > 0.0 && beyondEmitterRange(hit.dist)) {
-            vec3 faceNormal = hit.fromTrack2 ? vec3(0.0) : hit.normal;
+            vec3 faceNormal = hit.fromTrack2 ? vec3(0.0) : faceIndexToNormal(hit.primitive);
             if (!emitterCoversCell(hit.voxel, faceNormal, worldToVoxelPos(receiver))) return 0.0;
         }
     #endif
@@ -37,27 +37,34 @@ float specularHitEmission(TraceHit hit, vec3 receiver, float roughness) {
     return emission;
 }
 
-// Geometry registered for this emitter. The hit voxel alone is not
-// sufficient: other primitives may occupy it. The CDF can also contain
-// zero-width intervals after summing lights with very different fluxes.
+// The hit stays in the traversed cell for shading. Only light queries
+// follow a spanning reference back to its once-registered source.
+uint emitterHitSource(TraceHit hit) {
+    if (!hit.fromTrack2) return emitterFaceRef(hit.primitive);
+    uvec4 m = readScenePrimMaterial(hit.primitive);
+    return sharedMaterial(m) ? m.y : hit.primitive;
+}
+
+ivec3 emitterHitVoxel(TraceHit hit) {
+    if (!hit.fromTrack2) return hit.voxel;
+    uvec4 m = readScenePrimMaterial(hit.primitive);
+    if (!sharedMaterial(m)) return hit.voxel;
+    return sceneCell(m.z);
+}
+
 float emitterHitMass(uvec4 shape, TraceHit hit) {
     if ((shape.x & EMITTER_CUBE) != 0u) {
         if (hit.fromTrack2) return 0.0;
-        uint face = normalToFaceIndex(hit.normal);
+        uint face = hit.primitive;
         if ((shape.x & (1u << face)) == 0u) return 0.0;
         return float(max((shape.z >> (5u * face)) & 31u, 1u));
     }
-    if (!hit.fromTrack2) return 0.0;
-    vec3 local = worldToVoxelPos(hit.worldPos) - vec3(hit.voxel);
-    if (!inEmitterCell(local, hit.normal)) return 0.0;
+    uint source = emitterHitSource(hit);
     uint count = shape.x & 0x00ffffffu;
-    float lower = 0.0;
     for (uint k = 0u; k < count; ++k) {
-        uvec2 entry = EMITTER_TRI(shape.y + k);
-        float upper = uintBitsToFloat(entry.y);
-        if (emitterFront(entry.x) == hit.primitive || emitterReverse(shape.y, entry.x) == hit.primitive)
-            return max(upper - lower, 0.0);
-        lower = upper;
+        uint index = shape.y+k;
+        if (EMITTER_TRI(index).x == source || EMITTER_BACK(index) == source)
+            return emitterInterval(shape.y,k);
     }
     return 0.0;
 }

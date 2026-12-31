@@ -8,9 +8,9 @@ struct SceneLight {
     vec4 colorAndMeta; // rgb: linear emission color (vanilla unit-face or total integrated flux RGB), w: scalar flux (luma)
 };
 
-// Cover exactly the primitive prefix used by bounds and indirect emitter attribution.
-const int EMITTER_TRIANGLE_LIMIT = TERRAIN_TRACE_MAX_PRIMITIVES;
-const uint MAX_EMITTER_TRIANGLES = 131072u; // Compactly allocated across all genuinely emitting Track 2 triangles.
+// Mixed cube and triangle distributions share a global arena. The
+// reverse reference is a full primitive ID, independent of CDF length.
+const uint MAX_EMITTER_TRIANGLES = 131072u;
 const int EMITTER_ATLAS_GRID = 512;
 
 const uint EMITTER_CUBE = 0x80000000u;
@@ -41,20 +41,39 @@ layout(std430, binding = 3) buffer LightListBuffer {
 } lightList;
 
 const uint LIGHT_TAIL_TRIS_BASE  = 0u;
-const uint LIGHT_TAIL_ATLAS_BASE = MAX_EMITTER_TRIANGLES; // each uvec4 atlas entry occupies 2 uvec2 slots
+const uint LIGHT_TAIL_BACK_BASE = MAX_EMITTER_TRIANGLES;
+const uint LIGHT_TAIL_ATLAS_BASE = LIGHT_TAIL_BACK_BASE + MAX_EMITTER_TRIANGLES / 2u; // each uvec4 atlas entry occupies 2 uvec2 slots
 const uint LIGHT_TAIL_HISTORY_BASE = LIGHT_TAIL_ATLAS_BASE + 2u * uint(EMITTER_ATLAS_GRID * EMITTER_ATLAS_GRID);
-const uint LIGHT_TAIL_GRID_BASE = LIGHT_TAIL_HISTORY_BASE + 2u * MAX_SCENE_LIGHTS;
+// Keep each face integral for the camera probe. Opposite sides of a
+// light can have unrelated colors, tint, UV extents and coverage.
+const uint LIGHT_TAIL_FACE_BASE = LIGHT_TAIL_HISTORY_BASE + 2u * MAX_SCENE_LIGHTS;
+const uint LIGHT_TAIL_GRID_BASE = LIGHT_TAIL_FACE_BASE + 12u * MAX_SCENE_LIGHTS;
+
+void storeFaceRadiance(uint light, uint face, vec3 integrated) {
+    uint i = LIGHT_TAIL_FACE_BASE + 2u * (6u * light + face);
+    lightList.tail[i] = floatBitsToUint(integrated.xy);
+    lightList.tail[i + 1u] = uvec2(floatBitsToUint(integrated.z), 0u);
+}
+
+vec3 faceRadiance(uint light, uint face) {
+    uint i = LIGHT_TAIL_FACE_BASE + 2u * (6u * light + face);
+    return uintBitsToFloat(uvec3(lightList.tail[i], lightList.tail[i + 1u].x));
+}
 
 #define EMITTER_TRI(i) lightList.tail[LIGHT_TAIL_TRIS_BASE + uint(i)]
-// A two-sided card occupies one CDF interval. Its other geometry ID
-// lives at the back of the same allocation. Offset zero means unpaired.
-// Low 21 bits are the same packed index as PRIM_END. Up to 64 source
-// records per cell keep every reverse offset in the unused high bits.
-const uint EMITTER_REVERSE_SHIFT = 21u;
-uint emitterFront(uint ref) { return ref & PRIM_END; }
-uint emitterReverse(uint start, uint ref) {
-    uint offset = ref >> EMITTER_REVERSE_SHIFT;
-    return offset == 0u ? PRIM_END : EMITTER_TRI(start + offset).x;
+// Positive 24-bit integer CDF values remain exact in float. References
+// are either an actual Track 2 source or EMITTER_CUBE | face.
+// Until prepare2 writes the CDF, share its scratch between admission
+// claims (65536 pairs), exposed cubes (38400) and atlas requests (64).
+#define CUBE_CLAIM(i) EMITTER_TRI(65536u + uint(i))
+#define REQUEST_MASK(i) EMITTER_TRI(65536u + 38400u + (uint(i) >> 1u))[uint(i) & 1u]
+#define EMITTER_BACK(i) lightList.tail[LIGHT_TAIL_BACK_BASE + (uint(i) >> 1u)][uint(i) & 1u]
+uint emitterFaceRef(uint face) { return EMITTER_CUBE | face; }
+float emitterLower(uint start, uint i) {
+    return i == 0u ? 0.0 : uintBitsToFloat(EMITTER_TRI(start + i - 1u).y);
+}
+float emitterInterval(uint start, uint i) {
+    return uintBitsToFloat(EMITTER_TRI(start + i).y) - emitterLower(start,i);
 }
 
 #define EMITTER_SET_SIZE lightList.emitterSetSize

@@ -12,7 +12,7 @@ const uint CLAIM_BUCKET_BITS = 13u; // 512 groups, each with 128 pairs of words
 const uint CLAIM_BUCKETS = 1u << (CLAIM_BITS - CLAIM_BUCKET_BITS);
 const uint CLAIM_PAIRS = 1u << (CLAIM_BITS - 6u);
 
-// Capture owns the first 512 KiB of the triangle pool through prepare1_c.
+// Capture owns the first 512 KiB of the triangle pool through prepare1_d.
 // prepare2 then replaces the bits with the actual emitter geometry.
 #define CLAIM_AT(i) EMITTER_TRI(i)
 

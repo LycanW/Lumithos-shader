@@ -11,8 +11,18 @@ void resetSurface(uint slot) {
 
 void resetPrimitiveCounters() {
     primPool.primCount = 0u;
+    primPool.entityPrimCount = 0u;
+    primPool.extendedFaces = 0u;
+    primPool.wideSources = 0u;
+    primPool.terrainExtra = 0u;
+    primPool.entityExtra = 0u;
+    primPool.captureLoss = 0u;
+    primPool.ordered = 0u;
+    primPool.refused = 0u;
+    primPool.reservedTexels = 0u;
+    primPool.publishedFaces = 0u;
+    primPool.admitted = uvec4(0u);
     #ifdef ENTITY_REFLECTIONS_ENABLED
-        primPool.entityPrimCount = 0u;
         entityPool.texelCount = 0u;
         entityPool.heldLightMoments[0] = ivec4(0);
         entityPool.heldLightMoments[1] = ivec4(0);

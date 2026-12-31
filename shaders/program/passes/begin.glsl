@@ -19,6 +19,7 @@ void main() {
     if (!inVoxelBounds(v)) return;
     uint slot = voxelLinearIndex(v);
     resetEmitterIndex(slot);
+    if (slot < uint(TOTAL_VOXELS / 64)) CUBE_CLAIM(slot) = uvec2(0u);
     if (slot < CLAIM_PAIRS) CLAIM_AT(slot) = uvec2(0u);
     if (slot < CLAIM_BUCKETS) lightList.pending[slot] = 0u;
     if (frameCounter == 0) {

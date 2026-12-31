@@ -32,9 +32,43 @@ bool evaluateEmitterMaterial(EmitterSample point, float atlasLod, ivec2 specSize
     return !(emission <= 0.0 || maxOf(albedo) <= 0.0);
 }
 
-// The camera probe already selected a non-cubic light. Accept its
-// descriptor directly so that path never instantiates face/atlas sampling.
-EmitterSample sampleEmitterPrimitive(uvec4 shape, vec3 voxelOrigin, vec3 receiver, vec2 random) {
+EmitterSample sampleEmitterFace(ivec3 voxel, uint face, vec2 faceST, float invFacePickPdf, bool useTextureMass, float atlasLod) {
+    EmitterSample samplePoint;
+    samplePoint.primitive = PRIM_END;
+    vec3 voxelOrigin = vec3(voxel);
+    vec3 normal = faceIndexToNormal(face);
+    vec3 tangent, bitangent;
+    faceBasis(face, tangent, bitangent);
+    float inverseTexPdf = 1.0;
+    uint slot = voxelLinearIndex(voxel);
+    uint desc = readSurfaceFace(slot, face);
+    if (useTextureMass) {
+        faceST = sampleMaterialFace(desc, faceST, inverseTexPdf);
+    }
+    float u = faceST.x;
+    float v = faceST.y;
+    vec3 local = 0.5 + normal * 0.5 + tangent * (u - 0.5) + bitangent * (v - 0.5);
+
+    vec2 invAtlas = 1.0 / vec2(sceneAtlasSize());
+    bool tinted;
+    uint tint;
+    do {
+        tint = surfacePool.surfaces[slot].tintAndSky;
+        samplePoint.uv = decodeFaceAtlasUV(desc, face, local, invAtlas, tint, tinted,
+                                           samplePoint.translucent, samplePoint.blockEmission);
+        desc = nextFaceMaterial(desc);
+        if (desc == 0u || textureLod(lumiBlockAtlas,samplePoint.uv,atlasLod).a >= 0.1) break;
+    } while (true);
+    samplePoint.position = voxelOrigin + local;
+    samplePoint.normal = normal;
+    samplePoint.tint = unpackFaceTint(tint, tinted);
+    samplePoint.inverseAreaPdf = invFacePickPdf * inverseTexPdf;
+    return samplePoint;
+}
+
+// An irregular distribution may also contain complete faces from the
+// same voxel. Its intervals share a single PDF with the reverse lookup.
+EmitterSample sampleEmitterPrimitive(uvec4 shape, vec3 voxelOrigin, vec3 receiver, vec2 random, float atlasLod) {
     EmitterSample samplePoint;
     samplePoint.inverseAreaPdf = 0.0;
     samplePoint.primitive = PRIM_END;
@@ -53,20 +87,26 @@ EmitterSample sampleEmitterPrimitive(uvec4 shape, vec3 voxelOrigin, vec3 receive
         else lo = mid + 1u;
     }
 
-    float lower = (lo == 0u) ? 0.0 : uintBitsToFloat(EMITTER_TRI(start + lo - 1u).y);
+    float lower = emitterLower(start,lo);
     uvec2 entry = EMITTER_TRI(start + lo);
-    float triFlux = max(uintBitsToFloat(entry.y) - lower, 0.0);
+    float triFlux = uintBitsToFloat(entry.y) - lower;
     if (triFlux <= 0.0) return samplePoint;
-
+    float u0 = clamp((draw - lower)/triFlux,0.0,0.99999994);
+    if ((entry.x & EMITTER_CUBE) != 0u) {
+        uint face = entry.x & 7u;
+        if (frontEmitterFaces(1u<<face,receiver-voxelOrigin) == 0u) return samplePoint;
+        return sampleEmitterFace(ivec3(voxelOrigin),face,vec2(u0,random.y),totalFlux/triFlux,false,atlasLod);
+    }
     vec3 p0, e1, e2;
     vec2 uv0, uv1, uv2;
     uint nextIndex;
-    samplePoint.primitive = emitterFront(entry.x);
+    samplePoint.primitive = entry.x;
     ScenePrim prim = readScenePrimitive(samplePoint.primitive);
-    if ((entry.x >> EMITTER_REVERSE_SHIFT) != 0u) {
+    uint back = EMITTER_BACK(start + lo);
+    if (back != PRIM_END) {
         unpackScenePrimGeo(prim.geo, prim.traversal.x, p0, e1, e2);
         if (dot(cross(e1, e2), receiver - (voxelOrigin + p0)) < 0.0) {
-            samplePoint.primitive = emitterReverse(start, entry.x);
+            samplePoint.primitive = back;
             prim = readScenePrimitive(samplePoint.primitive);
         }
     }
@@ -78,16 +118,11 @@ EmitterSample sampleEmitterPrimitive(uvec4 shape, vec3 voxelOrigin, vec3 receive
     float area = emitterPrimitiveArea(crossLen, isQuad);
     float inversePdf = emitterPrimitiveInversePdf(area, totalFlux, triFlux);
     if (inversePdf <= 0.0) return samplePoint;
-    // Reuse residual inside the selected flux CDF interval as uniform draw.
-    float u0 = clamp((draw - lower) / triFlux, 0.0, 1.0);
     vec3 local;
     vec2 sUV;
     if (isQuad) {
         vec2 st = vec2(u0, random.y);
-        // Use the same independently rounded origin as the intersection test.
-        float u = st.x - st.y;
-        local = u < 0.0 ? quadAnchor(prim.geo, prim.traversal.x) + e1 * u + e2 * (st.y - 1.0)
-                        : p0 + e1 * u + e2 * st.y;
+        local = p0 + e1 * (st.x - st.y) + e2 * st.y;
         sUV = uv0 + (uv1 - uv0) * st.x + (uv2 - uv1) * st.y;
     } else {
         float root = sqrt(u0);
@@ -97,7 +132,8 @@ EmitterSample sampleEmitterPrimitive(uvec4 shape, vec3 voxelOrigin, vec3 receive
         sUV = uv0 * (1.0 - root) + uv1 * u + uv2 * v;
     }
     vec3 normal = crossN / crossLen;
-    if (!inEmitterCell(local, normal)) return samplePoint;
+    if (sharedMaterial(prim.material) && !inVoxelBounds(ivec3(floor(voxelOrigin + local - normal*0.00001))))
+        return samplePoint;
 
     samplePoint.position = voxelOrigin + local;
     samplePoint.normal = normal;
@@ -109,61 +145,25 @@ EmitterSample sampleEmitterPrimitive(uvec4 shape, vec3 voxelOrigin, vec3 receive
 EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2 random) {
     uvec4 shape = lightList.shapes[rawIdx];
     vec3 voxelOrigin = vec3(voxel);
-    if ((shape.x & EMITTER_CUBE) == 0u) return sampleEmitterPrimitive(shape, voxelOrigin, receiver, random);
+    if ((shape.x & EMITTER_CUBE) == 0u) return sampleEmitterPrimitive(shape, voxelOrigin, receiver, random, 0.0);
 
     EmitterSample samplePoint;
     samplePoint.inverseAreaPdf = 0.0;
     samplePoint.primitive = PRIM_END;
     uint faces = frontEmitterFaces(shape.x & 63u, receiver - voxelOrigin);
     if (faces == 0u) return samplePoint;
-    // Weight front-facing faces by quantized per-face flux stored in shape.z (6x5 bits).
-    uint packedW = shape.z;
-    float totalW = 0.0;
-    uint m = faces;
-    while (m != 0u) {
-        uint f = uint(findLSB(m));
-        m &= m - 1u;
-        totalW += float(max((packedW >> (5u * f)) & 31u, 1u));
-    }
-    float drawW = clamp(random.x, 0.0, 0.99999994) * totalW;
-    uint face = 0u;
-    float faceW = 1.0;
-    m = faces;
-    while (m != 0u) {
-        uint f = uint(findLSB(m));
-        m &= m - 1u;
-        float w = float(max((packedW >> (5u * f)) & 31u, 1u));
-        if (drawW < w || m == 0u) {
-            face = f;
-            faceW = w;
-            break;
-        }
-        drawW -= w;
-    }
-    float invFacePickPdf = totalW / faceW;
-    vec3 normal = faceIndexToNormal(face);
-    vec3 tangent, bitangent;
-    faceBasis(face, tangent, bitangent);
-    float inverseTexPdf = 1.0;
-    vec2 faceST = vec2(clamp(drawW / faceW, 0.0, 0.99999994), random.y);
-    uint slot = voxelLinearIndex(voxel);
-    uint desc = readSurfaceFace(slot, face);
-    if ((shape.x & EMITTER_MATERIAL_BIT) != 0u) {
-        faceST = sampleMaterialFace(desc, faceST, inverseTexPdf);
-    }
-    float u = faceST.x;
-    float v = faceST.y;
-    vec3 local = 0.5 + normal * 0.5 + tangent * (u - 0.5) + bitangent * (v - 0.5);
-
-    vec2 invAtlas = 1.0 / vec2(sceneAtlasSize());
-    bool tinted;
-    samplePoint.uv = decodeFaceAtlasUV(desc, face, local, invAtlas, tinted,
-                                       samplePoint.translucent, samplePoint.blockEmission);
-    samplePoint.position = voxelOrigin + local;
-    samplePoint.normal = normal;
-    samplePoint.tint = unpackFaceTint(surfacePool.surfaces[slot].tintAndSky, tinted);
-    samplePoint.inverseAreaPdf = invFacePickPdf * inverseTexPdf;
-    return samplePoint;
+    // A receiver can see at most one side of each axis. Empty
+    // slots have zero weight and emitting slots are always positive.
+    uvec3 sides;
+    vec3 w = frontFaceWeights(faces,shape.z,sides);
+    float totalW = w.x + w.y + w.z;
+    float drawW = clamp(random.x,0.0,0.99999994)*totalW;
+    uint a = drawW < w.x ? 0u : (drawW < w.x + w.y ? 1u : 2u);
+    uint face = sides[a];
+    float faceW = w[a];
+    drawW -= (a == 0u ? 0.0 : (a == 1u ? w.x : w.x + w.y));
+    vec2 st = vec2(clamp(drawW/faceW,0.0,0.99999994),random.y);
+    return sampleEmitterFace(voxel,face,st,totalW/faceW,(shape.x & EMITTER_MATERIAL_BIT) != 0u,0.0);
 }
 
 #endif

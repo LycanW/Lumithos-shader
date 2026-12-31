@@ -190,13 +190,21 @@ const uint ENTITY_OCCUPIED_BASE = TOTAL_VOXELS;
 const uint ENTITY_BRICK_BASE = ENTITY_OCCUPIED_BASE + MAX_ENTITY_PRIMITIVES;
 const uint ENTITY_TEXEL_BASE = ENTITY_BRICK_BASE + ENTITY_BRICK_WORDS;
 
+// Capture retains the original level-zero texels until the whole face has
+// a place in the published scene. Both pools live concurrently here.
+const uint ENTITY_CAPTURE_TEXELS = 2u * ENTITY_TEXEL_CAPACITY;
+const uint ENTITY_CAPTURE_BASE = ENTITY_TEXEL_BASE + ENTITY_TEXEL_CAPACITY;
+const uint ENTITY_META_BASE = ENTITY_CAPTURE_BASE + ENTITY_CAPTURE_TEXELS;
+#define ENTITY_CAPTURE(i) entityPool.words[ENTITY_CAPTURE_BASE + (i)]
+#define ENTITY_META(i, j) entityPool.words[ENTITY_META_BASE + 8u * (i) + (j)]
+
 // Each region is an lvalue so capture can use SSBO atomics at the same address as tracing.
 #define ENTITY_HEAD(i)          entityPool.words[(i)]
 #define ENTITY_OCCUPIED_SLOT(i) entityPool.words[ENTITY_OCCUPIED_BASE + (i)]
 #define ENTITY_BRICK_BITS(i)    entityPool.words[ENTITY_BRICK_BASE + (i)]
 #define ENTITY_TEXEL(i)         entityPool.words[ENTITY_TEXEL_BASE + (i)]
 #ifdef ENTITY_REFLECTION_HISTORY
-    const uint ENTITY_POSE_BASE = ENTITY_TEXEL_BASE + ENTITY_TEXEL_CAPACITY;
+    const uint ENTITY_POSE_BASE = ENTITY_META_BASE + 8u * MAX_ENTITY_PRIMITIVES;
     #define ENTITY_POSE_BITS_AT(i) entityPool.words[ENTITY_POSE_BASE + (i)]
 #endif
 

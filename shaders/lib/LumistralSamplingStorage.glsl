@@ -74,6 +74,10 @@ layout(std430, binding = 10) coherent buffer LumistralSamplingBuffer {
 
 #define LUM_GUIDE_AT(i) lumSampling.pages[(i) / LUM_GUIDES_PER_PAGE].guides[(i) % LUM_GUIDES_PER_PAGE]
 
+uint lumGridHashIndex(uint key, uint probe) {
+    return (((key * 2654435761u) >> 25u) + probe) & (LUM_GRID_HASH_SIZE - 1u);
+}
+
 // New cells already own their tickets. prepare3 elects one existing page
 // per unused ticket without modifying the published table during selection.
 bool lumLoadGridJob(uint ticket, out uvec4 job) {
@@ -210,4 +214,3 @@ void lumResetSamplingStorageAt(uint linearIndex, uint linearStride) {
 }
 
 #endif
-

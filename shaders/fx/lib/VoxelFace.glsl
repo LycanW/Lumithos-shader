@@ -33,7 +33,7 @@ uint normalToFaceIndex(vec3 n) {
 // Pack Track 1 face descriptor (32 bits):
 // [8:0]   tileX (0..511)
 // [17:9]  tileY (0..511)
-// [21:18] sizeExp (log2 tile pixels, 0..15)
+// [21:18] sizeExp (log2 tile pixels, 15 selects an extension)
 // [24:22] uvTransform (swapUV<<2 | flipU<<1 | flipV)
 // [25]    isTinted
 // [26]    isTranslucent
@@ -57,6 +57,19 @@ uint packFaceDesc(uvec2 tileCoord, uint sizeExp, uint uvTransform, bool isTinted
 uvec2 faceTile(uint desc) { return uvec2(desc & 511u, (desc >> 9u) & 511u); }
 uint faceSizePixels(uint desc) { return 1u << ((desc >> 18u) & 15u); }
 uint faceUVTransform(uint desc) { return (desc >> 22u) & 7u; }
+// Exponent 15 is an escape. A literal 32768-pixel face uses this path too.
+// Preserve valid, tint, translucency and emission in the ordinary positions.
+bool extendedFace(uint desc) { return ((desc >> 18u) & 15u) == 15u; }
+uint faceRecord(uint desc) { return desc & 0x3ffffu; }
+uint mappedFaceDesc(uint record, uint flags) {
+    return (flags & 0xfe000000u) | (15u << 18u) | record;
+}
+
+vec2 unpackTerrainUV(uint word) {
+    uvec2 q = uvec2(word & 65535u, word >> 16u);
+    return (vec2(q) + 0.125 + vec2(q & 1u) * 0.75) / 65536.0;
+}
+
 uint faceEmissionLevel(uint desc) { return (desc >> FACE_EMISSION_SHIFT) & 15u; }
 bool faceIsTinted(uint desc) { return ((desc >> FACE_TINTED_BIT) & 1u) != 0u; }
 bool faceIsTranslucent(uint desc) { return ((desc >> FACE_TRANSLUCENT_BIT) & 1u) != 0u; }

@@ -4,7 +4,7 @@
 #include "/lib/EmitterStorage.glsl"
 
 void binLight(ivec3 voxel, uint head, uint idx, float reach, float flux) {
-    if (flux <= 1e-5 || reach <= 0.0) return;
+    if (flux <= 0.0 || reach <= 0.0) return;
     // Capture already deduplicated this voxel. Only its owning candidate
     // publishes a reference, and only after emission has been validated.
     uint id = emitterCellId(voxel / LIGHT_CELL_SIZE);

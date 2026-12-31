@@ -26,6 +26,12 @@ vec2 vTexCoord[3];
 vec4 vColor[3];
 float vSkyLight[3];
 
+vec3 fourthPosition;
+vec4 fourthAttribute;
+vec3 fourthTint;
+vec3 sourceEmission;
+bool sourceQuad;
+
 #include "/lib/SceneVoxelization.glsl"
 
 void main() {
@@ -79,12 +85,21 @@ void main() {
     vec4 attr2 = subgroupShuffle(attr, last);
     vec4 color1 = subgroupShuffle(gColor, next);
     vec4 color2 = subgroupShuffle(gColor, last);
+    uint prev = quad | ((lane + 3u) & 3u);
+    uvec4 activeLanes = subgroupBallot(true);
+    sourceQuad = subgroupBallotBitExtract(activeLanes, next)
+              && subgroupBallotBitExtract(activeLanes, last)
+              && subgroupBallotBitExtract(activeLanes, prev);
+    fourthPosition = subgroupShuffle(p0, prev);
+    fourthAttribute = subgroupShuffle(attr, prev);
+    fourthTint = subgroupShuffle(gColor.rgb, prev);
     if (!owner || !overlaps) return;
 
     vVoxelPos = vec3[3](p0, p1, p2);
     vTexCoord = vec2[3](gTexCoord, attr1.xy, attr2.xy);
     vSkyLight = float[3](sky, attr1.z, attr2.z);
     vColor = vec4[3](gColor, color1, color2);
+    sourceEmission = vec3(emission, attr1.w, attr2.w);
     uint emissive4 = uint(round(max(emission, max(attr1.w, attr2.w))));
     voxelizeTriangle(lo, hi, gIsWater != 0, false, emissive4);
     #endif

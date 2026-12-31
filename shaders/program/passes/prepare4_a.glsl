@@ -32,14 +32,6 @@ void evalCameraDirectLight(uint idx, vec3 vPos, inout vec3 directAxis[6]) {
     // Both use the same endpoint for visibility, geometry and the six irradiance axes.
     bool cube = (shape.x & EMITTER_CUBE) != 0u;
     uint samples = cube ? frontEmitterFaces(shape.x & 63u, vPos - vec3(voxel)) : 15u;
-    vec3 faceEmission = vec3(0.0);
-    if (cube) {
-        float emitFaceCount = max(float(bitCount(shape.x & 63u)), 1.0);
-        float avgUnitEmit = uintBitsToFloat(shape.w);
-        faceEmission = ((shape.x & EMITTER_MATERIAL_BIT) != 0u)
-            ? (light.colorAndMeta.rgb * (EMISSIVE_SCALE / emitFaceCount))
-            : (light.colorAndMeta.rgb * (avgUnitEmit * EMISSIVE_SCALE));
-    }
     while (samples != 0u) {
         uint index = uint(findLSB(samples));
         samples &= samples - 1u;
@@ -48,10 +40,10 @@ void evalCameraDirectLight(uint idx, vec3 vPos, inout vec3 directAxis[6]) {
         if (cube) {
             normal = faceIndexToNormal(index);
             delta = vec3(voxel) + 0.5 + 0.5 * normal - vPos;
-            power = faceEmission;
+            power = faceRadiance(idx, index) * EMISSIVE_SCALE;
         } else {
             float s = float(index) + 0.5;
-            EmitterSample pt = sampleEmitterPrimitive(shape, vec3(voxel), vPos, vec2(s * 0.25, fract(s * 0.61803399)));
+            EmitterSample pt = sampleEmitterPrimitive(shape, vec3(voxel), vPos, vec2(s * 0.25, fract(s * 0.61803399)), CAMERA_PROBE_LOD);
             if (pt.inverseAreaPdf <= 0.0) continue;
             vec3 albedo;
             float emission;

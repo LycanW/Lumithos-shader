@@ -66,18 +66,9 @@ float lumEmitterFlux(uint rawIdx) {
     return max(lightList.lights[rawIdx].colorAndMeta.w, 0.0) * EMISSIVE_SCALE;
 }
 
-bool lumResolveEmitterKey(uint key, out uint rawIdx) {
-    ivec3 v = decodeWorldVoxelKey(key);
-    return inVoxelBounds(v) && findEmitter(v, rawIdx);
-}
-
-uint lumGridHashIndex(uint key, uint probe) {
-    return (((key * 2654435761u) >> 25u) + probe) & (LUM_GRID_HASH_SIZE - 1u);
-}
-
 float lumEmitterWeight(uint rawIdx, vec3 cmin, vec3 cmax, vec3 faceN) {
     float flux = lumEmitterFlux(rawIdx);
-    if (flux <= 1e-7) return 0.0;
+    if (flux <= 0.0) return 0.0;
     vec3 p = lumEmitterCenter(rawIdx);
     vec3 cBack = vec3(
         faceN.x >= 0.0 ? cmin.x : cmax.x,
@@ -396,10 +387,11 @@ bool lumEmitterOfHit(TraceHit hit, out uint rawIdx) {
     rawIdx = LUM_INVALID_EMITTER;
     if (!hit.hit || hit.voxel.x < 0) return false;
     uint idx;
-    if (!findEmitter(hit.voxel, idx)) return false;
+    if (hit.fromTrack2 && hit.primitive >= terrainPrimitiveCapacity()) return false;
+    if (!findEmitter(emitterHitVoxel(hit), idx)) return false;
     // The reverse area density is already zero for any absent face,
     // omitted primitive or zero-width CDF interval. Only walk it once.
-    if (lumEmitterFlux(idx) <= 1e-5) return false;
+    if (lumEmitterFlux(idx) <= 0.0) return false;
     rawIdx = idx;
     return true;
 }
@@ -412,6 +404,7 @@ uint hitFaceDescriptor(ivec3 voxel, uint face) {
 
 // Reverse texel/area factor of sampleMaterialFace at the hit's face coordinate.
 float lumMaterialFaceInversePdfAt(uint desc, vec2 st) {
+    if (extendedFace(desc)) return 1.0;
     ivec2 size = lightList.atlasLayout.xy;
     ivec2 cell = lightList.atlasLayout.zw;
     ivec2 lo, hi;
@@ -462,16 +455,18 @@ float lumReverseInverseAreaPdf(uint rawIdx, TraceHit hit, vec3 receiverWorld) {
         return emitterPrimitiveInversePdf(area, uintBitsToFloat(shape.z), mass);
     }
     ivec3 voxel = hit.voxel;
-    uint face = normalToFaceIndex(hit.normal);
+    uint face = hit.primitive;
     uint mask = shape.x & 63u;
     vec3 receiverLocal = worldToVoxelPos(receiverWorld) - vec3(voxel);
+    if ((shape.x & EMITTER_CUBE) == 0u) {
+        if (frontEmitterFaces(1u << face,receiverLocal) == 0u) return 0.0;
+        return uintBitsToFloat(shape.z)/mass;
+    }
     uint faces = frontEmitterFaces(mask, receiverLocal);
     if ((faces & (1u << face)) == 0u) return 0.0;
-    uint packedW = shape.z;
-    float totalW = 0.0;
-    for (uint f = 0u; f < 6u; ++f) {
-        if ((faces & (1u << f)) != 0u) totalW += float(max((packedW >> (5u * f)) & 31u, 1u));
-    }
+    uvec3 sides;
+    vec3 w = frontFaceWeights(faces,shape.z,sides);
+    float totalW = w.x + w.y + w.z;
     float invFacePick = totalW / mass;
     float invTex = 1.0;
     if ((shape.x & EMITTER_MATERIAL_BIT) != 0u) {
@@ -532,4 +527,3 @@ uint lumPrimaryGuideSlot(vec3 xRel, vec3 ng, ivec2 px, int frame, bool allowAllo
 }
 
 #endif
-

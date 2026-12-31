@@ -11,7 +11,7 @@ float emitterPrimitiveArea(float crossLength, bool isQuad) {
 
 // A CDF interval selects a single primitive, then a uniform point on it.
 float emitterPrimitiveInversePdf(float area, float totalFlux, float primitiveFlux) {
-    if (area <= 1e-7 || primitiveFlux <= 0.0) return 0.0;
+    if (area <= 0.0 || primitiveFlux <= 0.0) return 0.0;
     return area * (totalFlux / primitiveFlux);
 }
 
@@ -30,14 +30,6 @@ bool emitterCoversCell(ivec3 voxel, vec3 faceNormal, vec3 receiver) {
 }
 #endif
 
-bool inEmitterCell(vec3 localPosition, vec3 normal) {
-    // Spanning triangles belong to one cell at each sampled point. Allow packed
-    // position error on grid-aligned planes, which are registered to one side.
-    vec3 eps = vec3(greaterThan(abs(normal), vec3(0.99999))) * EMITTER_CELL_EPSILON;
-    return all(greaterThanEqual(localPosition, -eps)) &&
-           all(lessThan(localPosition, vec3(1.0) + eps));
-}
-
 uint frontEmitterFaces(uint faceMask, vec3 receiverLocal) {
     uint facing = 0u;
     if (receiverLocal.x > 1.0) facing |= 1u;
@@ -47,6 +39,16 @@ uint frontEmitterFaces(uint faceMask, vec3 receiverLocal) {
     if (receiverLocal.z > 1.0) facing |= 16u;
     if (receiverLocal.z < 0.0) facing |= 32u;
     return facing & faceMask;
+}
+
+
+// For a given receiver the opposing pair contributes at most one
+// weight. packFaceWeights reserves zero for an absent source.
+vec3 frontFaceWeights(uint faces, uint packedW, out uvec3 sides) {
+    uvec3 pair = (uvec3(faces) >> uvec3(0,2,4)) & 3u;
+    sides = uvec3(0,2,4) + (pair >> 1u);
+    uvec3 weights = (uvec3(packedW) >> (sides*5u)) & 31u;
+    return vec3(weights * min(pair,uvec3(1u)));
 }
 
 #endif

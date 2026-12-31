@@ -59,6 +59,10 @@ int sampleEmitterAxis(ivec2 start, ivec2 end, bool splitX, float prior,
 // Return 1 / PDF relative to uniform unit-face area, including the dark
 // fallback prior, so the direct-light estimator remains unbiased.
 vec2 sampleMaterialFace(uint desc, vec2 random, out float inversePdf) {
+    if (extendedFace(desc)) {
+        inversePdf = 1.0;
+        return random;
+    }
     ivec2 size = lightList.atlasLayout.xy;
     ivec2 cell = lightList.atlasLayout.zw;
     ivec2 lo, hi;

@@ -24,4 +24,9 @@ uint voxelBrickIndex(ivec3 brick) {
 uint voxelOccupancyWord(uint node) { return node >> 5u; }
 uint voxelOccupancyMask(uint node) { return 1u << (node & 31u); }
 
+ivec3 sceneCell(uint id) {
+    const uint w = uint(VOXEL_RES_XZ);
+    return ivec3(id % w, id / (w * w), id / w % w);
+}
+
 #include "/fx/lib/VoxelFace.glsl"

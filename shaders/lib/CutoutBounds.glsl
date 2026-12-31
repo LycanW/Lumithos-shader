@@ -11,9 +11,9 @@ uint spriteSlot(uint key) {
 // The other three bits map atlas axes to the two sides of the parallelogram.
 uint cutoutKey(uvec4 material, vec2 size) {
     if ((material.w >> 28u) != 0u) return 0u; // Water, glass and entity flags.
-    vec2 a = unpackUnorm2x16(material.x) * size;
-    vec2 b = unpackUnorm2x16(material.y) * size;
-    vec2 c = unpackUnorm2x16(material.z) * size;
+    vec2 a = unpackTerrainUV(material.x) * size;
+    vec2 b = unpackTerrainUV(material.y) * size;
+    vec2 c = unpackTerrainUV(material.z) * size;
     vec2 tile = round(min(a, c) * (1.0 / 16.0));
     vec2 lo = tile * 16.0;
     // Leave an extra texel around the footprint at both LODs.

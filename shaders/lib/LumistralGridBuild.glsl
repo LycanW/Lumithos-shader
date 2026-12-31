@@ -1,19 +1,8 @@
 #ifndef LIB_LUMISTRAL_GRID_BUILD_GLSL
 #define LIB_LUMISTRAL_GRID_BUILD_GLSL
 
-// Per-group scratch for the top-64 reduction, alias table and reverse lookup.
-shared uint  lumCandIds[128];
-shared float lumCandW[128];
-shared uint  lumHashScratch[128];
-shared float lumVoseScaled[64];
-shared float lumVoseProbs[64];
-shared float lumVoseThresh[64];
-shared uint  lumVosePartner[64];
-shared uint  lumSmallStack[64];
-shared uint  lumLargeStack[64];
-shared float lumCellTotal;
-shared uint  lumCellSunHits;
-shared uint  lumAliasCount;
+#include "/lib/LumistralGridTable.glsl"
+shared uint lumCellSunHits;
 
 void lumSortCand128Desc(uint lane) {
     for (uint k = 2u; k <= 128u; k <<= 1u) {
@@ -100,7 +89,7 @@ bool lumProbeReachedLight(TraceHit hit, float distanceToCenter, uint raw) {
     if (hit.dist >= distanceToCenter) return true;
     if (!hit.hit || hit.dist <= 0.0) return false;
     ivec3 target = ivec3(floor(lightList.lights[raw].posAndPower.xyz));
-    if (any(notEqual(hit.voxel, target))) return false;
+    if (any(notEqual(emitterHitVoxel(hit), target))) return false;
     return emitterHitMass(lightList.shapes[raw], hit) > 0.0;
 }
 
@@ -177,7 +166,6 @@ void lumBuildGridCell(uint jobIndex) {
     for (uint i = lane; i < 128u; i += 64u) {
         lumCandIds[i] = 0u;
         lumCandW[i] = -1.0;
-        lumHashScratch[i] = 0u;
     }
     if (lane == 0u) {
         lumCellTotal = 0.0;
@@ -209,67 +197,7 @@ void lumBuildGridCell(uint jobIndex) {
         }
     }
 
-    if (lane == 0u) {
-        uint finalN = LUM_GRID_K;
-        float total = 0.0;
-        for (uint i = 0u; i < finalN; ++i) {
-            if (lumCandW[i] > 0.0) total += lumCandW[i];
-            else { finalN = i; break; }
-        }
-        if (total > 0.0 && finalN > 0u) {
-            uint sTop = 0u, lTop = 0u;
-            for (uint i = 0u; i < finalN; ++i) {
-                float p = lumCandW[i] / total;
-                lumVoseProbs[i] = p;
-                float sc = p * float(finalN);
-                lumVoseScaled[i] = sc;
-                lumVoseThresh[i] = 1.0;
-                lumVosePartner[i] = i;
-                if (sc < 1.0) lumSmallStack[sTop++] = i;
-                else lumLargeStack[lTop++] = i;
-            }
-            while (sTop > 0u && lTop > 0u) {
-                uint s = lumSmallStack[--sTop];
-                uint l = lumLargeStack[--lTop];
-                lumVoseThresh[s] = saturate(lumVoseScaled[s]);
-                lumVosePartner[s] = l;
-                lumVoseScaled[l] = (lumVoseScaled[l] + lumVoseScaled[s]) - 1.0;
-                if (lumVoseScaled[l] < 1.0) lumSmallStack[sTop++] = l;
-                else lumLargeStack[lTop++] = l;
-            }
-            for (uint i = 0u; i < finalN; ++i) {
-                uint eid = emitterWorldKey(lumCandIds[i]);
-                for (uint probe = 0u; probe < LUM_GRID_HASH_SIZE; ++probe) {
-                    uint h = lumGridHashIndex(eid, probe);
-                    if (lumHashScratch[h] == 0u) {
-                        lumHashScratch[h] = (eid << 8u) | (i + 1u);
-                        break;
-                    }
-                }
-            }
-        } else {
-            finalN = 0u;
-        }
-        lumAliasCount = finalN;
-        lumCellTotal = total;
-    }
-    barrier();
-
-    uint nOut = lumAliasCount;
-    if (lane < LUM_GRID_K) {
-        if (lane < nOut) {
-            lumSampling.pages[slotIdx].aliases[lane] = uvec4(
-                floatBitsToUint(lumVoseThresh[lane]),
-                emitterWorldKey(lumCandIds[lane]),
-                lumVosePartner[lane],
-                floatBitsToUint(lumVoseProbs[lane])
-            );
-        } else {
-            lumSampling.pages[slotIdx].aliases[lane] = uvec4(0u);
-        }
-    }
-    lumSampling.pages[slotIdx].reverseHash[lane] = lumHashScratch[lane];
-    lumSampling.pages[slotIdx].reverseHash[lane + 64u] = lumHashScratch[lane + 64u];
+    lumPublishAliases(slotIdx, LUM_GRID_K, lane);
 
     uint nSunProbes = isPrimJob ? 15u : 8u;
     if (lane < nSunProbes) {
@@ -284,11 +212,10 @@ void lumBuildGridCell(uint jobIndex) {
     }
     barrier();
     if (lane == 0u) {
-        uint irr16 = packHalf2x16(vec2(min(lumCellTotal, 65000.0), 0.0)) & 0xffffu;
         uint sun4 = min(lumCellSunHits, 15u);
         lumSampling.gridAnchor[slotIdx].w = lightList.emitterRevision;
         uint state = LUM_READY_BIT | (isPrimJob ? LUM_PRIMARY_BIT : 0u);
-        lumSampling.gridSlots[slotIdx].z = state | (sun4 << 24u) | (irr16 << 8u) | nOut;
+        lumSampling.gridSlots[slotIdx].z = state | (sun4 << 24u) | lumPageDistribution(lumCellTotal, lumAliasCount);
     }
     barrier();
 }

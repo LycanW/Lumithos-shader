@@ -40,8 +40,21 @@ uint entityTrianglePose(vec3 p0, vec3 p1, vec3 p2) {
 }
 #endif
 
+// A patch is indivisible. Failed reservations must not advance the
+// cursor, wrap it, or strand space usable by later, smaller patches.
+bool reserveEntityPatch(uint count, out uint offset) {
+    if (count == 0u || count > ENTITY_TEXEL_CAPACITY) return false;
+    offset = atomicAdd(primPool.reservedTexels, 0u);
+    while (offset <= ENTITY_CAPTURE_TEXELS - count) {
+        uint current = atomicCompSwap(primPool.reservedTexels, offset, offset + count);
+        if (current == offset) return true;
+        offset = current;
+    }
+    return false;
+}
+
 // Save the texture bound for this draw before the shadow pass moves on to another model.
-bool captureEntityTexture(float area2, out vec2 uv[3], out uint texturePatch, out vec4 lightMoment, out bool hasCutout) {
+bool captureEntityTexture(float area2, out vec2 uv[3], uint source, out vec4 lightMoment, out bool hasCutout) {
     lightMoment = vec4(0.0);
     hasCutout = false;
     ivec2 sourceSize = textureSize(gtexture, 0);
@@ -49,13 +62,16 @@ bool captureEntityTexture(float area2, out vec2 uv[3], out uint texturePatch, ou
 
     vec2 minPx = min(vTexCoord[0], min(vTexCoord[1], vTexCoord[2])) * vec2(sourceSize);
     vec2 maxPx = max(vTexCoord[0], max(vTexCoord[1], vTexCoord[2])) * vec2(sourceSize);
-    ivec2 lo = clamp(ivec2(floor(minPx + 1e-3)), ivec2(0), sourceSize - 1);
-    ivec2 hi = clamp(ivec2(ceil(maxPx - 1e-3)) - 1, lo, sourceSize - 1);
-    ivec2 span = hi - lo + 1;
-    ivec2 size = min(span, ivec2(64));
+    ivec2 lo = clamp(ivec2(floor(minPx)), ivec2(0), sourceSize - 1);
+    ivec2 hi = clamp(ivec2(ceil(maxPx)) - 1, lo, sourceSize - 1);
+    ivec2 size = hi - lo + 1;
     uint count = uint(size.x * size.y);
-    uint offset = atomicAdd(entityPool.texelCount, count);
-    if (offset > ENTITY_TEXEL_CAPACITY - count) return false;
+    uint offset;
+    if (!reserveEntityPatch(count, offset)) return false;
+    ENTITY_META(source, 0u) = uint(size.x) | (uint(size.y) << 16u);
+    ENTITY_META(source, 1u) = offset;
+    ENTITY_META(source, 2u) = offset;
+    ENTITY_META(source, 3u) = 0u;
 
     #ifdef SHADOW_ENTITY_PROGRAM
         bool isHeldTorch = entityId == LOCAL_PLAYER_ENTITY_ID && currentRenderedItemId == HELD_TORCH_ID
@@ -66,13 +82,13 @@ bool captureEntityTexture(float area2, out vec2 uv[3], out uint texturePatch, ou
         float uvDet = uvEdge1.x * uvEdge2.y - uvEdge1.y * uvEdge2.x;
         isHeldTorch = isHeldTorch && abs(uvDet) > 1e-5;
         float invUvDet = isHeldTorch ? 1.0 / uvDet : 0.0;
-        float texelArea = area2 * abs(invUvDet) * (float(span.x) / size.x) * (float(span.y) / size.y);
+        float texelArea = area2 * abs(invUvDet);
     #endif
 
     float alpha = (vColor[0].a + vColor[1].a + vColor[2].a) * (1.0 / 3.0);
     for (int y = 0; y < size.y; ++y) {
         for (int x = 0; x < size.x; ++x) {
-            ivec2 texel = lo + ((2 * ivec2(x, y) + 1) * span) / (2 * size);
+            ivec2 texel = lo + ivec2(x, y);
             vec4 rgba = texelFetch(gtexture, texel, 0);
             bool covered = rgba.a * alpha >= 0.1;
             if (!covered) hasCutout = true;
@@ -94,17 +110,15 @@ bool captureEntityTexture(float area2, out vec2 uv[3], out uint texturePatch, ou
             #endif
             // The entity tracer uses binary alpha coverage. Store emission in the remaining codes.
             rgba.a = covered ? (1.0 + round(emission * 254.0)) / 255.0 : 0.0;
-            ENTITY_TEXEL(offset + uint(x + y * size.x)) = packUnorm4x8(rgba);
+            ENTITY_CAPTURE(offset + uint(x + y * size.x)) = packUnorm4x8(rgba);
         }
     }
-    for (int i = 0; i < 3; ++i) uv[i] = (vTexCoord[i] * vec2(sourceSize) - vec2(lo)) / vec2(span);
-    // 20-bit texel offset followed by the two 6-bit extents minus one.
-    texturePatch = offset | (uint(size.x - 1) << 20u) | (uint(size.y - 1) << 26u);
+    for (int i = 0; i < 3; ++i) uv[i] = (vTexCoord[i] * vec2(sourceSize) - vec2(lo)) / vec2(size);
     return true;
 }
 
 #ifdef SHADOW_ENTITY_PROGRAM
-void recordHeldLight(vec4 moment) {
+void stageHeldLight(uint source, vec4 moment) {
     vec3 worldPos = voxelToWorldPos(moment.xyz / moment.w);
     vec3 viewPos = (gbufferModelView * vec4(worldPos, 1.0)).xyz;
     bool mainTorch = heldItemId == HELD_TORCH_ID;
@@ -112,37 +126,10 @@ void recordHeldLight(vec4 moment) {
     // If both carry the same torch, separate their draw geometry in view space.
     int hand = !mainTorch || (offTorch && viewPos.x < 0.0) ? 1 : 0;
     ivec4 fixedMoment = ivec4(round(vec4(viewPos, 1.0) * (moment.w * HELD_LIGHT_MOMENT_SCALE)));
-    atomicAdd(entityPool.heldLightMoments[hand].x, fixedMoment.x);
-    atomicAdd(entityPool.heldLightMoments[hand].y, fixedMoment.y);
-    atomicAdd(entityPool.heldLightMoments[hand].z, fixedMoment.z);
-    atomicAdd(entityPool.heldLightMoments[hand].w, fixedMoment.w);
+    ENTITY_META(source, 3u) = uint(hand + 1);
+    for (uint k = 0u; k < 4u; ++k) ENTITY_META(source, k + 4u) = uint(fixedMoment[k]);
 }
 #endif
-
-bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2,
-                            vec2 uv[3], vec3 tint, uint sky, uint texturePatch, uint pose, bool hasCutout) {
-    uint localIndex = atomicAdd(primPool.entityPrimCount, 1u);
-    uint entityBase = terrainPrimitiveCapacity();
-    if (localIndex >= primitiveCapacity() - entityBase) return false;
-
-    uint index = entityBase + localIndex;
-    uint next = atomicExchange(ENTITY_HEAD(slot), index);
-    ScenePrim prim = packScenePrim(local0, e1, e2, uv[0], uv[1], uv[2], tint, sky, false, false, next);
-    if (hasCutout) prim.material.w |= 1u << PRIM_CUTOUT_BIT;
-    #ifdef ENTITY_REFLECTION_HISTORY
-        prim.traversal.z = pose; // This field holds the group traversal link on terrain.
-    #endif
-    prim.traversal.w = texturePatch;
-    writeScenePrimitive(index, prim);
-
-    // Record each occupied cell once for both traversal and next frame's clear.
-    if (next == PRIM_END) {
-        ENTITY_OCCUPIED_SLOT(localIndex) = slot;
-        uint brick = voxelBrickIndex(cell >> 2);
-        atomicOr(ENTITY_BRICK_BITS(voxelOccupancyWord(brick)), voxelOccupancyMask(brick));
-    }
-    return true;
-}
 
 #include "/lib/SceneVoxelization.glsl"
 #endif

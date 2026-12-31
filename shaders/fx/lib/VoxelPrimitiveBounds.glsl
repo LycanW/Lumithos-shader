@@ -21,7 +21,7 @@ uvec2 buildVoxelPrimitiveBounds(uint head, inout uint cell) {
 
     vec3 cellLow = vec3(4.0);
     vec3 cellHigh = vec3(-4.0);
-    for (int rank = 0; rank < TERRAIN_TRACE_MAX_PRIMITIVES && next != PRIM_END; rank += TERRAIN_TRACE_GROUP_SIZE) {
+    for (int rank = 0; next != PRIM_END; rank += TERRAIN_TRACE_GROUP_SIZE) {
         uint first = next;
         vec3 low = vec3(4.0);
         vec3 high = vec3(-4.0);
@@ -41,11 +41,11 @@ uvec2 buildVoxelPrimitiveBounds(uint head, inout uint cell) {
             #ifdef TRACK2_PACKET_BOUNDS
                 if (packet < capacity) {
                     int index = rank + member;
-                    if (index == 0) basis = packetBasis(geo, trav.x);
+                    if (index == 0) basis = sharedGeometry(trav.x) ? 0u : packetBasis(geo, trav.x);
                     uint lane = uint(index) & 3u;
                     addPacketBounds(p0, e1, e2, includeFourth, basis, lane * 8u, lower, upper);
                     PACKET_PRIMITIVE(packet, lane) = current;
-                    bool last = next == PRIM_END || index + 1 == TERRAIN_TRACE_MAX_PRIMITIVES;
+                    bool last = next == PRIM_END;
                     if (lane == 3u || last) {
                         uint link = last ? PRIM_END : atomicAdd(primPool.packetCount, 1u);
                         uint activeBytes = PACKET_HIGH_BITS >> (24u - lane * 8u);

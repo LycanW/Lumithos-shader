@@ -64,14 +64,15 @@ uvec4 cubeAtlasSum(uint desc, ivec2 atlasPixels, out ivec2 lo, out ivec2 hi,
 }
 
 bool cubeAtlasMayEmit(uint desc, ivec2 atlasPixels) {
+    if (extendedFace(desc)) return true;
     ivec2 lo, hi, start, end;
     return cubeAtlasSum(desc, atlasPixels, lo, hi, start, end).w != 0u;
 }
 
 bool triAtlasMacroMayEmit(vec2 uv0, vec2 uv1, vec2 uv2, ivec2 atlasPixels) {
     if (any(notEqual(atlasPixels, lightList.atlasLayout.xy))) return false;
-    vec2 loF = min(uv0, min(uv1, uv2)) * vec2(atlasPixels) + 0.001;
-    vec2 hiF = max(uv0, max(uv1, uv2)) * vec2(atlasPixels) - 0.001;
+    vec2 loF = min(uv0, min(uv1, uv2)) * vec2(atlasPixels);
+    vec2 hiF = max(uv0, max(uv1, uv2)) * vec2(atlasPixels);
     ivec2 lo = clamp(ivec2(floor(loF)), ivec2(0), atlasPixels - 1);
     ivec2 hi = clamp(ivec2(ceil(hiF)), lo + 1, atlasPixels);
     ivec2 cell = lightList.atlasLayout.zw;
@@ -88,8 +89,8 @@ bool triAtlasMacroMayEmit(vec2 uv0, vec2 uv1, vec2 uv2, ivec2 atlasPixels) {
 
 bool triAtlasMayEmit(vec2 uv0, vec2 uv1, vec2 uv2, ivec2 atlasPixels) {
     if (!triAtlasMacroMayEmit(uv0, uv1, uv2, atlasPixels)) return false;
-    vec2 loF = min(uv0, min(uv1, uv2)) * vec2(atlasPixels) + 0.001;
-    vec2 hiF = max(uv0, max(uv1, uv2)) * vec2(atlasPixels) - 0.001;
+    vec2 loF = min(uv0, min(uv1, uv2)) * vec2(atlasPixels);
+    vec2 hiF = max(uv0, max(uv1, uv2)) * vec2(atlasPixels);
     ivec2 lo = clamp(ivec2(floor(loF)), ivec2(0), atlasPixels - 1);
     ivec2 hi = clamp(ivec2(ceil(hiF)), lo + 1, atlasPixels);
     ivec2 cell = lightList.atlasLayout.zw;

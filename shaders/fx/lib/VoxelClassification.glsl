@@ -53,11 +53,10 @@ uint classifyVoxel(ivec3 v, out uint cell, out uvec2 cube) {
             opaque = opaque || (desc != 0u && !faceIsTranslucent(desc));
         }
         cell |= mask << CELL_FACE_SHIFT;
-        if (opaque && first == PRIM_END) cell |= CELL_OPAQUE_CUBE;
+        if (opaque && mask == 63u && first == PRIM_END) cell |= CELL_OPAQUE_CUBE;
         #ifdef STAGE_VOXEL_CELL_BOUNDS
-        // For a pure cube every missing side resolves to another present
-        // side. If all present descriptors agree, all six lookups agree.
-        if (first == PRIM_END && firstFace != 0u && different == 0u) {
+        // Uniform material is valid on every PRESENT face. Keep the mask.
+        if (first == PRIM_END && mask != 0u && different == 0u) {
             cell |= CELL_UNIFORM_CUBE;
             cube = uvec2(firstFace, surface.tintAndSky);
         }

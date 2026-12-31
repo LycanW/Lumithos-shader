@@ -10,7 +10,7 @@ struct TraceHit {
     bool  hit;
     bool  exitedGrid;
     bool  fromTrack2;
-    uint  primitive; // Frame-local pool index, PRIM_END for a cube or a miss.
+    uint  primitive; // Track 2 pool index or Track 1 source side. PRIM_END for a miss.
     float dist;
     vec3  worldPos;
     vec3  normal;
@@ -93,9 +93,10 @@ vec3 makeCornerSafeRayOrigin(vec3 worldPos, vec3 geoNormal, vec3 toCam, float ca
 
 #ifdef ENTITY_REFLECTIONS_ENABLED
 vec4 sampleEntityPatch(uint texturePatch, vec2 uv) {
-    ivec2 size = ivec2(uvec2(texturePatch >> 20u, texturePatch >> 26u) & 63u) + 1;
+    uint dims = ENTITY_META(texturePatch, 0u);
+    ivec2 size = ivec2(dims & 65535u, dims >> 16u);
     ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
-    uint offset = texturePatch & 0xfffffu;
+    uint offset = ENTITY_META(texturePatch, 1u);
     return unpackUnorm4x8(ENTITY_TEXEL(offset + uint(texel.x + texel.y * size.x)));
 }
 #endif
@@ -135,7 +136,11 @@ TraceHit finishVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tint
             }
         #endif
     } else {
+        // Keep the original side for emitter lookup, independently of
+        // the shading normal, which always opposes the incident ray.
+        result.primitive = faceIdx;
         result.normal = faceIndexToNormal(faceIdx);
+        if (dot(result.normal,safeDir) > 0.0) result.normal = -result.normal;
     }
     ivec2 specTexSize = max(textureSize(lumiSpecAtlas, 0), ivec2(1));
     readHitMaterial(result, hitSample.uv, specTexSize, hitSample.tintedTexel.rgb,
@@ -156,7 +161,7 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
     if ((winner & VGR_CUBE_HIT) != 0u) {
         bool isTinted, isTranslucent;
         vec3 localHit = (voxelOrigin + safeDir * distance) - vec3(voxel);
-        hitUV = decodeFaceAtlasUV(winner, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, emit);
+        hitUV = decodeFaceAtlasUV(winner, faceIdx, localHit, invAtlasSize, tintAndSky, isTinted, isTranslucent, emit);
         tint = unpackFaceTint(tintAndSky, isTinted);
         tex = textureLod(lumiBlockAtlas, hitUV, atlasLod);
         if (!isTranslucent) tex.a = 1.0;
@@ -173,10 +178,7 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
         vec3 localOrigin = voxelOrigin - vec3(voxel);
         vec3 tvec = localOrigin - p0;
         float u = dot(tvec, pvec) * invDet;
-        bool reverseHalf = selectQuadHalf(info.x, localOrigin, geo, e1, e2, pvec, invDet, tvec, u);
         float v = dot(safeDir, cross(tvec, e1)) * invDet;
-        vec2 st = quadCoords(u, v, reverseHalf);
-        u = st.x; v = st.y;
         hitUV = scenePrimHitUV(packedShade, u, v);
         rawNormal = cross(e1, e2);
         #if defined(ENTITY_REFLECTIONS_ENABLED) && defined(VOXEL_TRACE_ALLOW_ENTITIES)

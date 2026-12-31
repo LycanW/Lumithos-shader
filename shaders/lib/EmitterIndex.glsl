@@ -9,6 +9,11 @@ bool findEmitter(ivec3 voxel, out uint index) {
     return ref != 0u;
 }
 
+bool lumResolveEmitterKey(uint key, out uint rawIdx) {
+    ivec3 v = decodeWorldVoxelKey(key);
+    return inVoxelBounds(v) && findEmitter(v, rawIdx);
+}
+
 void emitterCellBounds(vec3 pMin, vec3 pMax, out ivec3 cMin, out ivec3 cMax) {
     vec3 invCell = vec3(1.0 / float(LIGHT_CELL_SIZE));
     ivec3 maxCell = ivec3(LIGHT_CELL_XZ - 1, LIGHT_CELL_Y - 1, LIGHT_CELL_XZ - 1);

@@ -12,7 +12,16 @@ layout(std430, binding = 1) REFLECTION_GEOMETRY_ACCESS buffer PrimPoolBuffer {
     uint primCount;
     uint entityPrimCount;
     uint packetCount;  // Reset by prepare, used only to allocate terrain packets.
-    uint pad2;
+    uint extendedFaces;
+    uint wideSources;     // Exact originals shared by all their cell references.
+    uint terrainExtra;
+    uint entityExtra;
+    uint captureLoss;     // Physical input staging failed, distinct from final admission.
+    uint ordered;         // Bit 0 terrain, 1 entity, 2 extended faces.
+    uint refused;
+    uint reservedTexels;
+    uint publishedFaces;
+    uvec4 admitted;       // Published terrain nodes, entity nodes, texels, wide sources.
     uvec4 records[];
 } primPool;
 
@@ -22,6 +31,16 @@ const uint PRIM_MATERIAL_BASE = 2u * PRIM_END;
 #define PRIM_GEO(i)       primPool.records[2u * (i)]
 #define PRIM_TRAVERSAL(i) primPool.records[2u * (i) + 1u]
 #define PRIM_MATERIAL(i)  primPool.records[PRIM_MATERIAL_BASE + (i)]
+
+// A full-face extension is two UV pairs plus metadata. A wide source
+// contains three unquantized positions and three UVs, once per triangle.
+// Entity payloads have their own range so terrain cannot starve them.
+const uint FACE_RECORDS = 131072u;
+const uint WIDE_RECORDS = 131072u;
+const uint FACE_BASE = 3u * PRIM_END;
+const uint WIDE_BASE = FACE_BASE + 3u * FACE_RECORDS;
+#define FACE_DATA(i, j) primPool.records[FACE_BASE + 3u * (i) + (j)]
+#define WIDE_DATA(i, j) primPool.records[WIDE_BASE + 4u * (i) + (j)]
 
 uint primitiveCapacity() {
     int available = primPool.records.length() - int(PRIM_MATERIAL_BASE);

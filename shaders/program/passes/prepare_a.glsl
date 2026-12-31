@@ -1,5 +1,5 @@
 // Mark full sprite UVs after shadow capture. The terrain traversal.w scratch
-// word is consumed before prepare1_a publishes pair boxes in traversal.zw.
+// word is consumed before prepare2_d publishes pair boxes in traversal.zw.
 #define STAGE_CUTOUT_KEYS
 #include "/lib/Resources.glsl"
 #ifdef TRACK2_CUTOUT_BOUNDS
