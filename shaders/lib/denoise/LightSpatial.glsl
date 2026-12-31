@@ -1,25 +1,9 @@
-#include "/lib/frame/AtlasLayout.glsl"
-#include "/lib/denoise/LightFilter.glsl"
+#ifndef LUMI_LIGHT_SPATIAL_GLSL
+#define LUMI_LIGHT_SPATIAL_GLSL
 
 float spatialTentWeight(int x, int y) {
     return float((2-abs(x))*(2-abs(y)));
 }
-layout(local_size_x = 8, local_size_y = 8) in;
-
-#ifndef GLOSS_FILTER_STEP
-    #define GLOSS_FILTER_STEP FILTER_STEP
-#endif
-
-#ifdef FILTER_RESOLVE
-layout(rgba32f) uniform writeonly image2D exposureImg;
-layout(rgba16f) uniform writeonly image2D colorimg3, colorimg4;
-#else
-layout(rgba16f) uniform writeonly image2D diffuseWorkImg;
-#ifdef SPECULAR_REFLECTIONS
-layout(rgba16f) uniform writeonly image2D glossWorkImg;
-#endif
-#endif
-
 #if FILTER_STEP == 1
 // An 8x8 spatial workgroup needs a two-pixel halo for all step-one taps.
 shared vec4 tileGuide[144];
@@ -191,12 +175,7 @@ vec4 resolveSum(WaveletSum result,vec4 fallback) {
     }
 #endif
 
-void main() {
-    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
-    #if FILTER_STEP == 1
-        preloadFirstSpatialTile();
-    #endif
-    if (!inFrame(p)) return;
+void filterSpatialPixel(ivec2 p) {
     #if FILTER_STEP == 1
         FilterSurface s=firstSpatialSurface(p);
     #else
@@ -343,7 +322,7 @@ void main() {
             imageStore(colorimg4,p,vec4(s.rough < 0.0 ? raw.rgb : gloss.rgb,s.rough < 0.0 ? distance : 0.0));
         #endif
         if (all(equal(p,ivec2(0))))
-            imageStore(exposureImg,LIGHT_HISTORY_TEXEL,vec4(float(frameCounter+1), screenSize(),0.0));
+            imageStore(exposureImg,LIGHT_HISTORY_TEXEL,vec4(lightHistoryStamp(frameCounter + 1), 0.0));
     #else
         #ifdef DIFFUSE_PATH_TRACING
             imageStore(diffuseWorkImg,workPixel(p,FILTER_DEST),diffuse);
@@ -353,3 +332,5 @@ void main() {
         #endif
     #endif
 }
+
+#endif

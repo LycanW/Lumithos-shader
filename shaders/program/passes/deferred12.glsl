@@ -8,4 +8,4 @@
 #endif
 #define FILTER_SOURCE 1
 #define FILTER_RESOLVE
-#include "/lib/denoise/LightSpatial.glsl"
+#include "/program/SpatialFilter.glsl"

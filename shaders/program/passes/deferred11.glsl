@@ -9,4 +9,4 @@
     #define GLOSS_FILTER_STEP 4
 #endif
 #define FILTER_DEST 1
-#include "/lib/denoise/LightSpatial.glsl"
+#include "/program/SpatialFilter.glsl"

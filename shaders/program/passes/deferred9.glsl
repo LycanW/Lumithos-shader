@@ -13,4 +13,4 @@
     #define FILTER_DEST 1
 #endif
 #define FILTER_SOURCE 0
-#include "/lib/denoise/LightSpatial.glsl"
+#include "/program/SpatialFilter.glsl"
