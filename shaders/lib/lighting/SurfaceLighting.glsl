@@ -1,6 +1,7 @@
 #ifndef LIB_SURFACE_LIGHTING_GLSL
 #define LIB_SURFACE_LIGHTING_GLSL
 
+#include "/lib/surface/GGX.glsl"
 #include "/lib/surface/LabPBR.glsl"
 
 #include "/lib/trace/VoxelTraceHit.glsl"

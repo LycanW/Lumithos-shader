@@ -1,6 +1,7 @@
 #ifndef LUMI_HELD_LIGHT_GLSL
 #define LUMI_HELD_LIGHT_GLSL
 
+#include "/lib/surface/GGX.glsl"
 #include "/lib/lighting/ContactShadows.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/scene/HeldLightMoments.glsl"

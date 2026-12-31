@@ -1,3 +1,4 @@
+#include "/lib/surface/Lightmap.glsl"
 #include "/lib/frame/Projection.glsl"
 
 in vec4 at_tangent;

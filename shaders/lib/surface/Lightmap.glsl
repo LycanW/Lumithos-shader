@@ -1,5 +1,9 @@
-#ifndef LUMI_EYE_LIGHTMAP_GLSL
-#define LUMI_EYE_LIGHTMAP_GLSL
+#ifndef LUMI_LIGHTMAP_GLSL
+#define LUMI_LIGHTMAP_GLSL
+
+#include "/lib/core/Math.glsl"
+
+float decodeLightmapChannel(float value) { return saturate((value - 8.0) / 232.0); }
 
 vec2 smoothedEyeLightmap() {
     return saturate(vec2(eyeBrightnessSmooth) / 240.0);

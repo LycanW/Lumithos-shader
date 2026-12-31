@@ -1,6 +1,7 @@
 #ifndef LIB_EMITTER_ATLAS_GLSL
 #define LIB_EMITTER_ATLAS_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/surface/LabPBR.glsl"
 
 #include "/lib/scene/SceneGeo.glsl"

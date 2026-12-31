@@ -1,6 +1,7 @@
 #ifndef LIB_CAMERA_GLSL
 #define LIB_CAMERA_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/frame/AtlasLayout.glsl"
 
 

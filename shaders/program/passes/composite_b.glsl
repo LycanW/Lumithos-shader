@@ -9,6 +9,7 @@
 // - ComputeThinFeatureConfidence -> writes NewLocks to taaHistImg tile (2, 1).
 // - Writes DilatedReactiveMasks (REACTIVE, DISOCCLUSION, SHADING_CHANGE, ACCUMULATION) -> diffuseWorkImg tile (0, 0).
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Half.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/upscale/FSR3.glsl"
 

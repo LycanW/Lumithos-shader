@@ -1,4 +1,5 @@
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
 #include "/lib/translucency/TranslucentLayer.glsl"
 
 

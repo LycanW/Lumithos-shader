@@ -6,6 +6,9 @@
 // overwritten: only this frame's guide tiles are borrowed until reconstruction.
 #define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
+#include "/lib/surface/ViewDirections.glsl"
+#include "/lib/surface/GGX.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"

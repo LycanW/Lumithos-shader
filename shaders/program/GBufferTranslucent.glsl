@@ -1,3 +1,7 @@
+#include "/lib/core/Color.glsl"
+#include "/lib/surface/Transmission.glsl"
+#include "/lib/sampling/BlueNoise.glsl"
+#include "/lib/surface/GGX.glsl"
 // Forward LabPBR shading for translucent terrain and entities.
 // Per-channel radiance and transmittance pairs in 6/7/14, world depth and water flag in 8.
 // - Water: multi-octave anisotropic swells + wave relief parallax, crisp liquid Fresnel & Snell's window,

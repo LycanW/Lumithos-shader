@@ -4,6 +4,8 @@
 // 2) Meter scene HDR and update temporal auto exposure.
 // 3) Estimate the illuminant for auto white balance.
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
+#include "/lib/core/Half.glsl"
 #include "/lib/camera/HdrLayout.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"

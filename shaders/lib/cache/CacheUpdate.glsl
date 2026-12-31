@@ -1,6 +1,8 @@
 #ifndef LIB_LUMISTRAL_FRAME_UPDATE_GLSL
 #define LIB_LUMISTRAL_FRAME_UPDATE_GLSL
 
+#include "/lib/core/Color.glsl"
+#include "/lib/sampling/Distributions.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 

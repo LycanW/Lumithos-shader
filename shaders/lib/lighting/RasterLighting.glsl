@@ -1,6 +1,7 @@
 #ifndef LIB_RASTER_LIGHTING_GLSL
 #define LIB_RASTER_LIGHTING_GLSL
 
+#include "/lib/sampling/BlueNoise.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 

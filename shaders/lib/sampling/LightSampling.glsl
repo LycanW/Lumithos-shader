@@ -1,6 +1,9 @@
 #ifndef LIB_LUMISTRAL_SAMPLING_GLSL
 #define LIB_LUMISTRAL_SAMPLING_GLSL
 
+#include "/lib/core/Color.glsl"
+#include "/lib/sampling/BlueNoise.glsl"
+#include "/lib/surface/GGX.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"

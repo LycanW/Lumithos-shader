@@ -1,6 +1,7 @@
 #ifndef LIB_NUBIS_LOW_CLOUDS_GLSL
 #define LIB_NUBIS_LOW_CLOUDS_GLSL
 
+#include "/lib/sampling/BlueNoise.glsl"
 #include "/lib/environment/NubisDomain.glsl"
 
 uniform sampler2D nubisVerticalLut;

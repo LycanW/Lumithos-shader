@@ -6,6 +6,7 @@
 // - Computes scale-invariant MinDividedByMax LumaInstabilityFactor -> diffuseWorkImg tile (0, 1).
 // - Clears ReconstructedPrevDepth SSBO to 0u (far plane = 1.0) for the next frame.
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Half.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/upscale/FSR3.glsl"
 

@@ -2,6 +2,7 @@
 #define LUMI_OPAQUE_TERRAIN_TRACE
 #define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
 #include "/lib/environment/Atmosphere.glsl"
 #include "/lib/sampling/EmitterSampling.glsl"
 #include "/lib/lighting/HitLighting.glsl"

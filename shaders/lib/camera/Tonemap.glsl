@@ -1,6 +1,7 @@
 #ifndef LIB_TONEMAP_GLSL
 #define LIB_TONEMAP_GLSL
 
+#include "/lib/core/Color.glsl"
 
 // ============================================================================
 // Color Management: AgX (Default), GT7 (2025 Perceptual ICtCp), PBR Neutral, ACES

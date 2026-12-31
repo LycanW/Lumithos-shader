@@ -1,6 +1,7 @@
 #ifndef LIB_DIFFUSE_RECEIVER_GLSL
 #define LIB_DIFFUSE_RECEIVER_GLSL
 
+#include "/lib/surface/ViewDirections.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 

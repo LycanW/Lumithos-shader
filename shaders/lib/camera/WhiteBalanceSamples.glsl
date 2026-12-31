@@ -1,6 +1,7 @@
 #ifndef LUMI_WHITE_BALANCE_SAMPLES_GLSL
 #define LUMI_WHITE_BALANCE_SAMPLES_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/camera/CameraWhiteBalance.glsl"

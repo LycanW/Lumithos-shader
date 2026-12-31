@@ -1,6 +1,7 @@
 #ifndef LUMI_PREPARE_FSR_INPUTS_GLSL
 #define LUMI_PREPARE_FSR_INPUTS_GLSL
 
+#include "/lib/core/Half.glsl"
 // Official AMD FidelityFX FSR 3.1.4 Pass 1: PrepareInputs (MIT).
 // Reference: ffx_fsr3upscaler_prepare_inputs.h
 // Runs at render resolution (renderRes).

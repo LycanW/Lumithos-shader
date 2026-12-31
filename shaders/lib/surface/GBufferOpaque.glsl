@@ -1,3 +1,4 @@
+#include "/lib/core/Color.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
 

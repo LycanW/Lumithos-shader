@@ -5,6 +5,7 @@
 // against the D0 proposal, and trains the guide from indirect radiance.
 #define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
 #include "/lib/lighting/RasterWeights.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"

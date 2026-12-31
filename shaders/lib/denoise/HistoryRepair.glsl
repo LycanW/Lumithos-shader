@@ -1,6 +1,7 @@
 #ifndef LUMI_HISTORY_REPAIR_GLSL
 #define LUMI_HISTORY_REPAIR_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/denoise/LightFilter.glsl"
 
 #if defined(DIFFUSE_PATH_TRACING) && defined(SPECULAR_REFLECTIONS)

@@ -1,5 +1,6 @@
 
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
 #include "/lib/camera/CameraOutput.glsl"
 
 layout(local_size_x = 16, local_size_y = 16) in;

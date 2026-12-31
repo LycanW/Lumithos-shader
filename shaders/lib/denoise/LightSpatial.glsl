@@ -1,6 +1,7 @@
 #ifndef LUMI_LIGHT_SPATIAL_GLSL
 #define LUMI_LIGHT_SPATIAL_GLSL
 
+#include "/lib/core/Color.glsl"
 float spatialTentWeight(int x, int y) {
     return float((2-abs(x))*(2-abs(y)));
 }

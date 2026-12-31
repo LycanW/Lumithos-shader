@@ -16,6 +16,7 @@
 */
 
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
 #include "/lib/camera/CameraOutput.glsl"
 #if defined(CAMERA_VIEWFINDER) && DEBUG_VIEW == 0
     #include "/lib/camera/CameraViewfinder.glsl"

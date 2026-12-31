@@ -1,5 +1,6 @@
 // Measure both representations before assigning any CDF storage.
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
 #include "/lib/lighting/EmitterMeasure.glsl"
 #include "/lib/lighting/EmitterScratch.glsl"
 layout(local_size_x = 64) in;

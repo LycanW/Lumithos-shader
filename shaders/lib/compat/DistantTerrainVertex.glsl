@@ -1,3 +1,4 @@
+#include "/lib/surface/Lightmap.glsl"
 #include "/lib/frame/Projection.glsl"
 
 #include "/lib/compat/DistantBlockLight.glsl"

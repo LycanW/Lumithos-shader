@@ -4,6 +4,7 @@
 // Runs at render resolution (16x16 workgroups -> 1 pixel/thread, zero dynamic array indexing)
 // and reduces in shared memory into Mip 0 (rRes/2) + FarthestDepthMip1, Mip 1 (rRes/4), Mip 2 (rRes/8).
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Half.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/upscale/FSR3.glsl"
 

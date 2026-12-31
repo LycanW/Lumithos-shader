@@ -1,5 +1,6 @@
 
 #include "/program/IrisBindings.glsl"
+#include "/lib/surface/ViewDirections.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/SpecularResponse.glsl"

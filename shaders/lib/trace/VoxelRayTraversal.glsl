@@ -1,3 +1,4 @@
+#include "/lib/surface/Transmission.glsl"
 #include "/lib/scene/SceneCoverage.glsl"
 #include "/lib/scene/VoxelTraceBounds.glsl"
 

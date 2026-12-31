@@ -1,5 +1,7 @@
+#include "/lib/core/Color.glsl"
+#include "/lib/surface/Transmission.glsl"
 #include "/lib/frame/Projection.glsl"
-#include "/lib/surface/EyeLightmap.glsl"
+#include "/lib/surface/Lightmap.glsl"
 
 #include "/lib/translucency/TranslucentLayer.glsl"
 #ifdef TRANSLUCENT_HAND

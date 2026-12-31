@@ -1,6 +1,7 @@
 #ifndef LIB_VOXEL_TRACE_HIT_GLSL
 #define LIB_VOXEL_TRACE_HIT_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/surface/LabPBR.glsl"
 
 #include "/lib/scene/SceneGeo.glsl"

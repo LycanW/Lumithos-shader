@@ -1,6 +1,9 @@
 #ifndef LIB_LUMISTRAL_PATH_GLSL
 #define LIB_LUMISTRAL_PATH_GLSL
 
+#include "/lib/core/Color.glsl"
+#include "/lib/sampling/Distributions.glsl"
+#include "/lib/surface/GGX.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
 

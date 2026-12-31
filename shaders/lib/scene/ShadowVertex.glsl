@@ -1,3 +1,4 @@
+#include "/lib/surface/Lightmap.glsl"
 #include "/lib/frame/ShadowProjection.glsl"
 
 void readShadowVertex(out vec3 voxelPos, out vec2 texCoord, out float skyLight) {

@@ -1,3 +1,4 @@
+#include "/lib/core/Half.glsl"
 #include "/lib/camera/HdrLayout.glsl"
 
 #include "/lib/camera/Bloom.glsl"

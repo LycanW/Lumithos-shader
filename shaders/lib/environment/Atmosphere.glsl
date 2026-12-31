@@ -1,7 +1,7 @@
 #ifndef LIB_ATMOSPHERE_GLSL
 #define LIB_ATMOSPHERE_GLSL
 
-#include "/lib/surface/EyeLightmap.glsl"
+#include "/lib/surface/Lightmap.glsl"
 
 #include "/lib/environment/DimensionEnvironment.glsl"
 #include "/lib/compat/DistantDepth.glsl"

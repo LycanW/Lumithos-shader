@@ -1,5 +1,6 @@
 #ifndef LIB_EMITTER_MEASURE_GLSL
 #define LIB_EMITTER_MEASURE_GLSL
+#include "/lib/core/Color.glsl"
 #include "/lib/lighting/EmitterGeometry.glsl"
 #include "/lib/lighting/EmitterAtlas.glsl"
 

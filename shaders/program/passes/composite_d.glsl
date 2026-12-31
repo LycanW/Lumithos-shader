@@ -3,6 +3,8 @@
 // Reference: ffx_fsr3upscaler_accumulate.h + ffx_fsr3upscaler_upsample.h + ffx_fsr3upscaler_reproject.h
 // Runs at full display resolution (displayRes) for both 1.0x Native AA and 0.5x..0.77x Upscaling.
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
+#include "/lib/core/Half.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/upscale/FSR3.glsl"
 

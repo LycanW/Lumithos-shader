@@ -1,4 +1,6 @@
-#include "/lib/core/Color.glsl"
+#include "/lib/surface/Transmission.glsl"
+#include "/lib/core/Math.glsl"
+#include "/lib/sampling/BlueNoise.glsl"
 uniform sampler2D gtexture;
 
 in vec2 gTexCoord;

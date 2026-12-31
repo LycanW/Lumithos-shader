@@ -1,6 +1,7 @@
 #ifndef LIB_LUMISTRAL_COMMON_GLSL
 #define LIB_LUMISTRAL_COMMON_GLSL
 
+#include "/lib/surface/GGX.glsl"
 
 // Surface, RNG and BSDF math shared by paths with and without the light grid.
 struct LumSurface {

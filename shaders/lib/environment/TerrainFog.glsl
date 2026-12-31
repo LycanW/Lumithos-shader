@@ -1,7 +1,9 @@
 #ifndef LIB_TERRAIN_FOG_GLSL
 #define LIB_TERRAIN_FOG_GLSL
 
-#include "/lib/surface/EyeLightmap.glsl"
+#include "/lib/surface/Transmission.glsl"
+#include "/lib/sampling/BlueNoise.glsl"
+#include "/lib/surface/Lightmap.glsl"
 #include "/lib/frame/ShadowProjection.glsl"
 
 #include "/lib/scene/TerrainGrid.glsl"

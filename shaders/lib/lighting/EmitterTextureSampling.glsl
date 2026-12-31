@@ -1,6 +1,7 @@
 #ifndef LIB_EMITTER_TEXTURE_SAMPLING_GLSL
 #define LIB_EMITTER_TEXTURE_SAMPLING_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/lighting/EmitterAtlas.glsl"
 
 float emitterMaterialMass(ivec2 lo, ivec2 hi, float prior) {

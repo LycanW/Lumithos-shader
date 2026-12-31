@@ -1,6 +1,8 @@
 #ifndef LIB_SPECULAR_TRACE_GLSL
 #define LIB_SPECULAR_TRACE_GLSL
 
+#include "/lib/sampling/BlueNoise.glsl"
+#include "/lib/surface/GGX.glsl"
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
 

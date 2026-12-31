@@ -1,6 +1,7 @@
 #ifndef LIB_EMITTER_SAMPLING_GLSL
 #define LIB_EMITTER_SAMPLING_GLSL
 
+#include "/lib/core/Color.glsl"
 #ifndef LUMI_TRACE_VISIBILITY
 #error Emitter sampling requires a visibility segment in the pass
 #endif

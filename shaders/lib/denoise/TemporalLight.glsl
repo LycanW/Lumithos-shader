@@ -1,6 +1,7 @@
 #ifndef LUMI_TEMPORAL_LIGHT_GLSL
 #define LUMI_TEMPORAL_LIGHT_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/history/GuideLayout.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/core/Bilinear.glsl"

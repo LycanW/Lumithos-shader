@@ -1,7 +1,9 @@
 #ifndef LIB_WATER_VOLUME_GLSL
 #define LIB_WATER_VOLUME_GLSL
 
-#include "/lib/surface/EyeLightmap.glsl"
+#include "/lib/surface/Transmission.glsl"
+#include "/lib/sampling/BlueNoise.glsl"
+#include "/lib/surface/Lightmap.glsl"
 #include "/lib/frame/ShadowProjection.glsl"
 
 #include "/lib/core/Math.glsl"

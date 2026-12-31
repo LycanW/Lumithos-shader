@@ -1,5 +1,6 @@
 #ifndef LIB_DISTANT_BLOCK_LIGHT_GLSL
 #define LIB_DISTANT_BLOCK_LIGHT_GLSL
+#include "/lib/surface/Lightmap.glsl"
 #include "/lib/scene/TerrainGrid.glsl"
 
 #ifdef DISTANT_HORIZONS

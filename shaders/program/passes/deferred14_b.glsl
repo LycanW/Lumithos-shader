@@ -1,5 +1,6 @@
 #define SCREEN_CLOUD_TILES_WRITE
 #include "/program/IrisBindings.glsl"
+#include "/lib/sampling/BlueNoise.glsl"
 #include "/lib/environment/Clouds.glsl"
 #include "/lib/environment/ScreenCloudTiles.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;

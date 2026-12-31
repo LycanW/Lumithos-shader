@@ -1,6 +1,7 @@
 #ifndef LUMI_RECONSTRUCT_LIGHT_GLSL
 #define LUMI_RECONSTRUCT_LIGHT_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/denoise/LightFilter.glsl"
 #include "/lib/sampling/GlossLobe.glsl"
 

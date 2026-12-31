@@ -2,6 +2,7 @@
 #define LUMI_TRACE_ENTITIES
 #define LUMI_VISIBLE_SKY
 #include "/program/IrisBindings.glsl"
+#include "/lib/surface/GGX.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/translucency/WaterSurface.glsl"
 #include "/lib/sampling/SpecularTrace.glsl"

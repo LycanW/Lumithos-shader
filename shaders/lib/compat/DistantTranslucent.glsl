@@ -1,6 +1,8 @@
 #ifndef FX_LIB_DISTANT_TRANSLUCENT_GLSL
 #define FX_LIB_DISTANT_TRANSLUCENT_GLSL
 
+#include "/lib/core/Color.glsl"
+#include "/lib/surface/Transmission.glsl"
 #include "/lib/frame/Projection.glsl"
 
 #include "/lib/compat/DistantDepth.glsl"

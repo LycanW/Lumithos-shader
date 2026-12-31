@@ -1,6 +1,7 @@
 #ifndef LIB_BLOOM_GLSL
 #define LIB_BLOOM_GLSL
 
+#include "/lib/core/Color.glsl"
 
 // ============================================================================
 // Shared 5-Level Bloom Pyramid Atlas Layout inside scratchImg (2*W x H, zero extra VRAM!)

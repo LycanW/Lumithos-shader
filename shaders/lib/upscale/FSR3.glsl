@@ -1,6 +1,7 @@
 #ifndef LIB_FSR3_GLSL
 #define LIB_FSR3_GLSL
 
+#include "/lib/core/Color.glsl"
 #include "/lib/frame/Projection.glsl"
 
 // Official AMD FidelityFX FSR 3.1.4 Upscaler common constants, math, and atlas layout (MIT).

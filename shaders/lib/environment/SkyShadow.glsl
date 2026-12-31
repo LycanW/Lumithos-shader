@@ -1,6 +1,8 @@
 #ifndef LIB_SKY_SHADOW_GLSL
 #define LIB_SKY_SHADOW_GLSL
 
+#include "/lib/surface/ViewDirections.glsl"
+#include "/lib/surface/Transmission.glsl"
 #include "/lib/frame/ShadowProjection.glsl"
 
 #include "/lib/environment/Clouds.glsl"

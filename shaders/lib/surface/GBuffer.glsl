@@ -1,6 +1,7 @@
 #ifndef LUMI_GBUFFER_GLSL
 #define LUMI_GBUFFER_GLSL
 
+#include "/lib/core/Color.glsl"
 // ---- Material Packing / Unpacking (G-Buffer) ----
 struct GBufferMat {
     vec3  albedo;

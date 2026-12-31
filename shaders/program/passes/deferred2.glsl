@@ -7,6 +7,10 @@
 #define LUMI_TRACE_ENTITIES
 #define LUMI_TRACE_VISIBILITY
 #include "/program/IrisBindings.glsl"
+#include "/lib/core/Color.glsl"
+#include "/lib/surface/ViewDirections.glsl"
+#include "/lib/sampling/BlueNoise.glsl"
+#include "/lib/surface/GGX.glsl"
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
