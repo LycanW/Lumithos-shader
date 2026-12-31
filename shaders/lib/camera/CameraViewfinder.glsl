@@ -1,7 +1,7 @@
 #ifndef LIB_CAMERA_VIEWFINDER_GLSL
 #define LIB_CAMERA_VIEWFINDER_GLSL
 
-#include "/fx/lib/CameraOutput.glsl"
+#include "/lib/camera/CameraOutput.glsl"
 
 vec3 drawCameraViewfinder(vec3 color, vec2 pixel, ivec2 res, sampler2D exposureTex) {
     #if defined(AUTO_EXPOSURE) && (CAMERA_METERING_MODE == 1 || CAMERA_METERING_MODE == 2)

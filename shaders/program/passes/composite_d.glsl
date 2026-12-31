@@ -4,7 +4,7 @@
 // Runs at full display resolution (displayRes) for both 1.0x Native AA and 0.5x..0.77x Upscaling.
 #include "/program/IrisBindings.glsl"
 #include "/lib/frame/Projection.glsl"
-#include "/fx/lib/FSR3.glsl"
+#include "/lib/upscale/FSR3.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);

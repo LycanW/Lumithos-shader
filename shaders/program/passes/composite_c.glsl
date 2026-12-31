@@ -7,7 +7,7 @@
 // - Clears ReconstructedPrevDepth SSBO to 0u (far plane = 1.0) for the next frame.
 #include "/program/IrisBindings.glsl"
 #include "/lib/frame/Projection.glsl"
-#include "/fx/lib/FSR3.glsl"
+#include "/lib/upscale/FSR3.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 

@@ -7,7 +7,7 @@
 #include "/lib/scene/TerrainGrid.glsl"
 
 #ifdef TERRAIN_FOG
-#include "/fx/lib/SkyShadow.glsl"
+#include "/lib/environment/SkyShadow.glsl"
 #include "/lib/lighting/RasterLighting.glsl"
 
 #ifdef LUMI_FOG_TERRAIN_GRID

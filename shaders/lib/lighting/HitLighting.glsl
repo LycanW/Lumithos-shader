@@ -2,7 +2,7 @@
 #define LIB_HIT_LIGHTING_GLSL
 
 #include "/lib/lighting/EmitterContribution.glsl"
-#include "/fx/lib/SkyShadow.glsl"
+#include "/lib/environment/SkyShadow.glsl"
 #include "/lib/lighting/SurfaceLighting.glsl"
 
 // Cache rays share one atmospheric lookup across the update loop. Other paths

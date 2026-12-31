@@ -3,11 +3,11 @@
 // Integrates Sun + Moon single & multi-scattering through Rayleigh + Mie + Ozone + Rain Overcast.
 #define STAGE_ATMO_SKY_WRITE
 #include "/program/IrisBindings.glsl"
-#include "/fx/lib/Atmosphere.glsl"
+#include "/lib/environment/Atmosphere.glsl"
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #define NUBIS_WRITE_DOMAIN
-#include "/fx/lib/NubisDomain.glsl"
+#include "/lib/environment/NubisDomain.glsl"
 #endif
 
 layout(local_size_x = 8, local_size_y = 8) in;

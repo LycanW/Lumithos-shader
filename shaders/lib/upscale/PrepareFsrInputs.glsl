@@ -16,9 +16,9 @@
 #include "/lib/surface/SpecularResponse.glsl"
 
 #include "/lib/core/Bilinear.glsl"
-#include "/fx/lib/CompositeDepth.glsl"
-#include "/fx/lib/WaterVolume.glsl"
-#include "/fx/lib/TerrainFog.glsl"
+#include "/lib/frame/CompositeDepth.glsl"
+#include "/lib/translucency/WaterVolume.glsl"
+#include "/lib/environment/TerrainFog.glsl"
 
 uniform sampler2D colortex6;
 uniform sampler2D prevGuideTex;

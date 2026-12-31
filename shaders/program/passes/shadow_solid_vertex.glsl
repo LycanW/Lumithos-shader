@@ -10,7 +10,7 @@
 #include "/lib/scene/ShadowVertex.glsl"
 #include "/lib/scene/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS
-#include "/fx/lib/WaterBeamField.glsl"
+#include "/lib/translucency/WaterBeamField.glsl"
 
 uniform sampler2D gtexture;
 uniform int renderStage;

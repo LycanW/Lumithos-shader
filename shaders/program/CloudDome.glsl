@@ -1,8 +1,8 @@
-#include "/fx/lib/Clouds.glsl"
+#include "/lib/environment/Clouds.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
-#include "/fx/lib/NubisGroup.glsl"
+#include "/lib/environment/NubisGroup.glsl"
 const ivec3 workGroups = ivec3(128, 64, 1);
 #else
 const ivec3 workGroups = ivec3(16, 8, 1);

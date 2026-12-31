@@ -2,8 +2,8 @@
 #define UPDATE_WATER_HEIGHT
 #include "/program/IrisBindings.glsl"
 #include "/lib/core/Math.glsl"
-#include "/fx/lib/WaterBeamField.glsl"
-#include "/fx/lib/Water.glsl"
+#include "/lib/translucency/WaterBeamField.glsl"
+#include "/lib/translucency/Water.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(48, 48, 1);

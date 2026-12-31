@@ -81,7 +81,7 @@ With a height-map resource pack, opaque terrain gains pixel-defined recesses and
 | **Resource pack** | None required. Use a **LabPBR 1.3** resource pack for authored PBR materials and block relief. |
 
 > [!NOTE]
-> This pack includes [Lumi-FX](https://github.com/LycanW/Lumi-FX) in `shaders/fx/`. For a GitHub ZIP, extract the archive and place the folder containing `shaders/` directly in `shaderpacks/`.
+> This pack includes [Lumi-FX](https://github.com/LycanW/Lumi-FX) as source under `shaders/lib/` and `shaders/program/`, with assets and the license in `shaders/fx/`. For a GitHub ZIP, extract the archive and place the folder containing `shaders/` directly in `shaderpacks/`.
 
 ## Performance reference
 
@@ -107,7 +107,7 @@ Reference setup and performance during everyday gameplay:
 3. In Minecraft, open **Options → Video Settings → Shader Packs**, select **Lumithos**, and apply it.
 4. Start with the default settings. Open **Shader Pack Settings** to adjust the options below.
 
-**Not appearing in the list?** Make sure the folder directly inside `shaderpacks/` contains `shaders/` (and that `shaders/fx/` is populated). Avoid an extra nested folder between the pack folder and `shaders/`.
+**Not appearing in the list?** Make sure the folder directly inside `shaderpacks/` contains `shaders/` (including `lib/`, `program/` and `fx/`). Avoid an extra nested folder between the pack folder and `shaders/`.
 
 ## Make it yours
 
@@ -140,7 +140,7 @@ Ray-traced effects use a **finite scene around the camera**, not the entire load
 
 ### The pack fails to load, or something looks wrong
 
-Update your graphics driver, check the requirements for your chosen backend, and verify that the `shaders/fx/` folder contains the bundled files. Test with the default shader settings without a resource pack and only your Iris build and its required renderer/dependencies; for the standard OpenGL path, that means Iris + Sodium. If a problem occurs only on Vulkan, comparing it with OpenGL can help isolate the cause.
+Update your graphics driver, check the requirements for your chosen backend, and verify that the `shaders/lib/`, `shaders/program/` and `shaders/fx/` folders are complete. Test with the default shader settings without a resource pack and only your Iris build and its required renderer/dependencies; for the standard OpenGL path, that means Iris + Sodium. If a problem occurs only on Vulkan, comparing it with OpenGL can help isolate the cause.
 
 [Open an issue](https://github.com/LycanW/Lumithos-shader/issues) and include:
 
@@ -161,11 +161,11 @@ A few implementation choices behind the visuals:
   - Geometry and tracing: [`SceneGeo.glsl`](shaders/lib/scene/SceneGeo.glsl), [`Raytrace.glsl`](shaders/lib/trace/Raytrace.glsl). Entity capture uses [`ShadowGeometry.glsl`](shaders/lib/scene/ShadowGeometry.glsl).
 - **Lighting cached on surfaces**. A world-space hash table stores RGB irradiance by surface location and orientation at four levels of detail. Each frame gathers new samples separately. The next frame publishes them before tracing begins.
   - [`RadianceCache.glsl`](shaders/lib/cache/RadianceCache.glsl), [`composite.glsl`](shaders/program/passes/composite.glsl), [`prepare4.glsl`](shaders/program/passes/prepare4.glsl).
-- **Shared `Lumi-FX` visual core**: clouds, atmosphere, Milky Way, End nebulae, block relief, water optics, FSR 3.1 TAAU, and camera metering live in `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)):
-  - **Volumetric clouds**: [`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl), [`Clouds.glsl`](shaders/fx/lib/Clouds.glsl), [`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl).
+- **Shared `Lumi-FX` visual core**: clouds, atmosphere, Milky Way, End nebulae, block relief, water optics, FSR 3.1 TAAU, and camera metering use the [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) sources bundled in `shaders/lib/` and `shaders/program/`:
+  - **Volumetric clouds**: [`NubisLowClouds.glsl`](shaders/lib/environment/NubisLowClouds.glsl), [`Clouds.glsl`](shaders/lib/environment/Clouds.glsl), [`ScreenCloudTiles.glsl`](shaders/lib/environment/ScreenCloudTiles.glsl).
   - **Per-texel relief intersections**: [`BlockParallax.glsl`](shaders/lib/surface/BlockParallax.glsl), [`GBufferOpaque.glsl`](shaders/lib/surface/GBufferOpaque.glsl).
-  - **Procedural Milky Way**: [`Atmosphere.glsl`](shaders/fx/lib/Atmosphere.glsl) (`evalStarfield()`, `galacticStars()`).
-  - **End nebula & flash bursts**: [`DimensionEnvironment.glsl`](shaders/fx/lib/DimensionEnvironment.glsl) (`endRiftCoordinate()`, `endBurstCenter()`, `evalEndEnvironment()`).
+  - **Procedural Milky Way**: [`Atmosphere.glsl`](shaders/lib/environment/Atmosphere.glsl) (`evalStarfield()`, `galacticStars()`).
+  - **End nebula & flash bursts**: [`DimensionEnvironment.glsl`](shaders/lib/environment/DimensionEnvironment.glsl) (`endRiftCoordinate()`, `endBurstCenter()`, `evalEndEnvironment()`).
 
 </details>
 

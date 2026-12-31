@@ -1,7 +1,7 @@
 #ifndef LIB_CLOUDS_GLSL
 #define LIB_CLOUDS_GLSL
 
-#include "/fx/lib/Atmosphere.glsl"
+#include "/lib/environment/Atmosphere.glsl"
 
 #ifdef VOLUMETRIC_CLOUDS
 
@@ -11,7 +11,7 @@ float cloudWorldSeconds() {
 }
 
 #if CLOUD_MODE == 1
-#include "/fx/lib/NubisLowClouds.glsl"
+#include "/lib/environment/NubisLowClouds.glsl"
 #else
 
 // ============================================================================

@@ -7,7 +7,7 @@
 
 #include "/lib/sampling/SpecularTrace.glsl"
 #include "/lib/history/SurfaceGuide.glsl"
-#include "/fx/lib/MirrorSky.glsl"
+#include "/lib/environment/MirrorSky.glsl"
 #include "/lib/compat/DistantDepth.glsl"
 
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)

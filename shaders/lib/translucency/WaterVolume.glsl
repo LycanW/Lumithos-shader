@@ -5,9 +5,9 @@
 #include "/lib/frame/ShadowProjection.glsl"
 
 #include "/lib/core/Math.glsl"
-#include "/fx/lib/Water.glsl"
-#include "/fx/lib/WaterBeamField.glsl"
-#include "/fx/lib/SkyShadow.glsl"
+#include "/lib/translucency/Water.glsl"
+#include "/lib/translucency/WaterBeamField.glsl"
+#include "/lib/environment/SkyShadow.glsl"
 #include "/lib/lighting/RasterLighting.glsl"
 
 uniform vec3 fogColor;

@@ -8,7 +8,7 @@
 
 #include "/lib/core/Bilinear.glsl"
 #include "/lib/history/Reprojection.glsl"
-#include "/fx/lib/Camera.glsl"
+#include "/lib/camera/Camera.glsl"
 #include "/lib/compat/DistantDepth.glsl"
 
 float fsr3SceneDepth(ivec2 px, float nativeDepth, bool opaqueOnly) {

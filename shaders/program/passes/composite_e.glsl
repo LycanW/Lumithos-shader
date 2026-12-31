@@ -4,7 +4,7 @@
 // Runs at full display resolution (displayRes) only when RCAS_ACTIVE is enabled.
 // Reads resolved HDR color from taaHistTex tile (currSide, 0) and writes sharpened HDR to tile (2, 0).
 #include "/program/IrisBindings.glsl"
-#include "/fx/lib/FSR3.glsl"
+#include "/lib/upscale/FSR3.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);

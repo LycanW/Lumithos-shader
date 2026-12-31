@@ -9,7 +9,7 @@
 #include "/lib/surface/LabPBR.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
 
-#include "/fx/lib/WaterSurface.glsl"
+#include "/lib/translucency/WaterSurface.glsl"
 #include "/lib/surface/MaterialMaps.glsl"
 
 uniform sampler2D gtexture;

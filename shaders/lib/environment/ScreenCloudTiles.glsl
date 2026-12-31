@@ -1,7 +1,7 @@
 #ifndef LIB_SCREEN_CLOUD_TILES_GLSL
 #define LIB_SCREEN_CLOUD_TILES_GLSL
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
-#include "/fx/lib/NubisDomain.glsl"
+#include "/lib/environment/NubisDomain.glsl"
 
 const ivec2 cloudChartSize = ivec2(1536, 512);
 const int cloudPageSide = 16;
@@ -65,7 +65,7 @@ uvec4 cloudAtlasPages(ivec2 lo, ivec2 hi) {
 }
 
 #if !defined(SCREEN_CLOUD_TILES_WRITE) && !defined(NUBIS_WRITE_DOMAIN) && !defined(STAGE_NUBIS_WEATHER_WRITE) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
-#include "/fx/lib/Clouds.glsl"
+#include "/lib/environment/Clouds.glsl"
 
 // Return missing weight separately; fully resident footprints never sample the dome.
 float cloudAtlasTap(ivec2 p, bool ready, uint cut, uint now, out vec4 data, out vec2 depthMoment) {

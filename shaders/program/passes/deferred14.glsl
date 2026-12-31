@@ -3,7 +3,7 @@
 #include "/lib/frame/Projection.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/SpecularResponse.glsl"
-#include "/fx/lib/Clouds.glsl"
+#include "/lib/environment/Clouds.glsl"
 #include "/lib/compat/DistantDepth.glsl"
 #include "/lib/surface/GBufferEncoding.glsl"
 
@@ -13,7 +13,7 @@ layout(rgba16f) uniform writeonly image2D colorimg5;
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 #define SCREEN_CLOUD_TILES_WRITE
-#include "/fx/lib/ScreenCloud.glsl"
+#include "/lib/environment/ScreenCloud.glsl"
 layout(rgba16f) uniform writeonly image2D scratchImg;
 shared uvec4 requests[64];
 

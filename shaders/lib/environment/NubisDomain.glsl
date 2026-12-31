@@ -1,7 +1,7 @@
 #ifndef LIB_NUBIS_DOMAIN_GLSL
 #define LIB_NUBIS_DOMAIN_GLSL
 
-#include "/fx/lib/NubisLowPreset.glsl"
+#include "/lib/environment/NubisLowPreset.glsl"
 
 const mat2 nubisQuarterTurn = mat2(0.0, 1.0, -1.0, 0.0);
 const mat2 nubisFootprintBasis = mat2(0.84, 0.54, -0.54, 0.84) / nubisFootprintScale;

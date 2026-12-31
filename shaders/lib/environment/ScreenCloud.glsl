@@ -3,7 +3,7 @@
 
 #include "/lib/frame/Projection.glsl"
 
-#include "/fx/lib/ScreenCloudTiles.glsl"
+#include "/lib/environment/ScreenCloudTiles.glsl"
 
 vec3 screenCloudRay(ivec2 px) {
     vec2 uv = (vec2(px) + 0.5) * texelSize();

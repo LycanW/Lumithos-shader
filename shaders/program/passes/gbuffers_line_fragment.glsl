@@ -1,5 +1,5 @@
 #include "/program/IrisBindings.glsl"
-#include "/fx/lib/TranslucentLayer.glsl"
+#include "/lib/translucency/TranslucentLayer.glsl"
 
 
 in vec4 vColor;

@@ -3,7 +3,7 @@
 
 #include "/lib/surface/EyeLightmap.glsl"
 
-#include "/fx/lib/DimensionEnvironment.glsl"
+#include "/lib/environment/DimensionEnvironment.glsl"
 #include "/lib/compat/DistantDepth.glsl"
 
 // ============================================================================
@@ -38,7 +38,7 @@ const float ATMO_SEA_LEVEL_KM = 0.25;
 const float ATMO_KM_PER_BLOCK = 0.001;
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
-#include "/fx/lib/NubisLowPreset.glsl"
+#include "/lib/environment/NubisLowPreset.glsl"
 const float nubisPlanetGroundY = ATMO_SEA_LEVEL_Y - ATMO_SEA_LEVEL_KM / ATMO_KM_PER_BLOCK;
 const float nubisRadiusAtWorldZero = ATMO_BOTTOM_R / ATMO_KM_PER_BLOCK - nubisPlanetGroundY;
 const float nubisTraceDistance = 80000.0;

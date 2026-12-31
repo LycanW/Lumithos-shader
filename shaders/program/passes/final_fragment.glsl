@@ -16,10 +16,10 @@
 */
 
 #include "/program/IrisBindings.glsl"
-#include "/fx/lib/CameraOutput.glsl"
-#include "/fx/lib/TranslucentLayer.glsl"
+#include "/lib/camera/CameraOutput.glsl"
+#include "/lib/translucency/TranslucentLayer.glsl"
 #if defined(CAMERA_VIEWFINDER) && DEBUG_VIEW == 0
-    #include "/fx/lib/CameraViewfinder.glsl"
+    #include "/lib/camera/CameraViewfinder.glsl"
 #endif
 
 uniform sampler2D taaHistTex;

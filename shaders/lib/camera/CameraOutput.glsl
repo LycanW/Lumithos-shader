@@ -4,10 +4,10 @@
 #include "/lib/camera/HdrLayout.glsl"
 
 #include "/lib/core/Bilinear.glsl"
-#include "/fx/lib/Bloom.glsl"
-#include "/fx/lib/Camera.glsl"
-#include "/fx/lib/CameraWhiteBalance.glsl"
-#include "/fx/lib/Tonemap.glsl"
+#include "/lib/camera/Bloom.glsl"
+#include "/lib/camera/Camera.glsl"
+#include "/lib/camera/CameraWhiteBalance.glsl"
+#include "/lib/camera/Tonemap.glsl"
 
 const uint CAMERA_VIEWFINDER_BINS = 64u;
 

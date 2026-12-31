@@ -4,9 +4,9 @@
 #include "/lib/history/GuideLayout.glsl"
 #include "/lib/frame/Projection.glsl"
 
-#include "/fx/lib/TranslucentLayer.glsl"
-#include "/fx/lib/WaterVolume.glsl"
-#include "/lib/TranslucentSSR.glsl"
+#include "/lib/translucency/TranslucentLayer.glsl"
+#include "/lib/translucency/WaterVolume.glsl"
+#include "/lib/translucency/TranslucentSSR.glsl"
 
 float waterSampleFootprint(vec3 viewPos, vec3 eyeRay, vec3 geoNormal) {
     float pxStep = max(abs(gbufferProjectionInverse[0][0]) * texelSize().x,

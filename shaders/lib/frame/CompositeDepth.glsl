@@ -3,9 +3,9 @@
 
 #include "/lib/frame/Projection.glsl"
 
-#include "/fx/lib/TranslucentLayer.glsl"
+#include "/lib/translucency/TranslucentLayer.glsl"
 
-#include "/fx/lib/FSR3.glsl"
+#include "/lib/upscale/FSR3.glsl"
 
 // Front depth before first-person overlays, including any native/LOD water overlap.
 uniform sampler2D colortex7;

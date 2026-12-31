@@ -1,6 +1,6 @@
 #ifndef LIB_WATER_SURFACE_GLSL
 #define LIB_WATER_SURFACE_GLSL
-#include "/fx/lib/WaterSurface.glsl"
+#include "/lib/translucency/WaterSurface.glsl"
 
 // At a submerged interface, only the ray transmitted into air can see the sky.
 vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, float skyLight, bool useVoxels, ivec2 px, WaterMedium medium) {

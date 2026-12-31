@@ -13,9 +13,9 @@
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
 #define NUBIS_WRITE_DOMAIN
-#include "/fx/lib/NubisDomain.glsl"
+#include "/lib/environment/NubisDomain.glsl"
 #define SCREEN_CLOUD_TILES_WRITE
-#include "/fx/lib/ScreenCloudTiles.glsl"
+#include "/lib/environment/ScreenCloudTiles.glsl"
 #endif
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;

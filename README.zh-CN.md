@@ -81,7 +81,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 | **资源包** | 无强制要求。如需资源包制作的 PBR 材质和方块凹凸效果，请使用 **LabPBR 1.3** 资源包。 |
 
 > [!NOTE]
-> 本仓库在 `shaders/fx/` 内置 [Lumi-FX](https://github.com/LycanW/Lumi-FX) 源码。下载 GitHub ZIP 后解压，将直接包含 `shaders/` 的文件夹放入 `shaderpacks/`。
+> 本仓库在 `shaders/lib/` 和 `shaders/program/` 内置 [Lumi-FX](https://github.com/LycanW/Lumi-FX) 源码，资源与许可保留在 `shaders/fx/`。下载 GitHub ZIP 后解压，将直接包含 `shaders/` 的文件夹放入 `shaderpacks/`。
 
 ## 性能参考
 
@@ -107,7 +107,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并调整云型、�
 3. 在游戏中打开 **选项 → 视频设置 → 光影包**，选择 **Lumithos** 并应用。
 4. 建议先使用默认设置。需要调整时，再打开**光影包设置**。
 
-**列表里找不到？** 请确认 `shaderpacks/` 下直接对应的光影包文件夹内包含 `shaders/`（且 `shaders/fx/` 文件完整）。注意不要在光影包文件夹与 `shaders/` 之间多套一层目录。
+**列表里找不到？** 请确认 `shaderpacks/` 下直接对应的光影包文件夹内包含 `shaders/`（含 `lib/`、`program/` 和 `fx/`）。注意不要在光影包文件夹与 `shaders/` 之间多套一层目录。
 
 ## 按需调整
 
@@ -140,7 +140,7 @@ Lumithos 默认采用**全分辨率漫反射与镜面追踪**，镜面反射最�
 
 ### 光影加载失败，或者画面不正常怎么办？
 
-先更新显卡驱动、核对所选后端的要求，并确认 `shaders/fx/` 文件完整；再使用默认光影设置、不加载额外资源包进行测试。建议只保留对应 Iris 构建及其必需的渲染器与依赖；标准 OpenGL 路径下即为 Iris + Sodium。如果问题仅在 Vulkan 下出现，可以对比 OpenGL 路径，帮助定位原因。
+先更新显卡驱动、核对所选后端的要求，并确认 `shaders/lib/`、`shaders/program/` 和 `shaders/fx/` 文件完整；再使用默认光影设置、不加载额外资源包进行测试。建议只保留对应 Iris 构建及其必需的渲染器与依赖；标准 OpenGL 路径下即为 Iris + Sodium。如果问题仅在 Vulkan 下出现，可以对比 OpenGL 路径，帮助定位原因。
 
 [提交问题反馈](https://github.com/LycanW/Lumithos-shader/issues)时，请附上：
 
@@ -161,11 +161,11 @@ Lumithos 默认采用**全分辨率漫反射与镜面追踪**，镜面反射最�
   - 几何与追踪：[`SceneGeo.glsl`](shaders/lib/scene/SceneGeo.glsl)、[`Raytrace.glsl`](shaders/lib/trace/Raytrace.glsl)。实体捕获使用 [`ShadowGeometry.glsl`](shaders/lib/scene/ShadowGeometry.glsl)。
 - **把光照缓存到表面上**。世界空间哈希表按表面位置和朝向保存 RGB 辐照度，用四档细节层级复用不同距离的光照。本帧单独累积新样本，下一帧在光追开始前统一发布。
   - [`RadianceCache.glsl`](shaders/lib/cache/RadianceCache.glsl)、[`composite.glsl`](shaders/program/passes/composite.glsl)、[`prepare4.glsl`](shaders/program/passes/prepare4.glsl)。
-- **共享 `Lumi-FX` 视觉核心**：体积云、大气透视、银河、末地星云、方块视差、水体光学、FSR 3.1 TAAU 与相机测光均通过 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）提供：
-  - **体积云与分块缓存**：[`NubisLowClouds.glsl`](shaders/fx/lib/NubisLowClouds.glsl)、[`Clouds.glsl`](shaders/fx/lib/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/fx/lib/ScreenCloudTiles.glsl)。
+- **共享 `Lumi-FX` 视觉核心**：体积云、大气透视、银河、末地星云、方块视差、水体光学、FSR 3.1 TAAU 与相机测光均使用 `shaders/lib/` 和 `shaders/program/` 内置的 [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) 源码：
+  - **体积云与分块缓存**：[`NubisLowClouds.glsl`](shaders/lib/environment/NubisLowClouds.glsl)、[`Clouds.glsl`](shaders/lib/environment/Clouds.glsl)、[`ScreenCloudTiles.glsl`](shaders/lib/environment/ScreenCloudTiles.glsl)。
   - **逐纹素视差求交**：[`BlockParallax.glsl`](shaders/lib/surface/BlockParallax.glsl)、[`GBufferOpaque.glsl`](shaders/lib/surface/GBufferOpaque.glsl)。
-  - **程序化银河**：[`Atmosphere.glsl`](shaders/fx/lib/Atmosphere.glsl)（`evalStarfield()`、`galacticStars()`）。
-  - **末地星云与闪光爆发**：[`DimensionEnvironment.glsl`](shaders/fx/lib/DimensionEnvironment.glsl)（`endRiftCoordinate()`、`endBurstCenter()`、`evalEndEnvironment()`）。
+  - **程序化银河**：[`Atmosphere.glsl`](shaders/lib/environment/Atmosphere.glsl)（`evalStarfield()`、`galacticStars()`）。
+  - **末地星云与闪光爆发**：[`DimensionEnvironment.glsl`](shaders/lib/environment/DimensionEnvironment.glsl)（`endRiftCoordinate()`、`endBurstCenter()`、`evalEndEnvironment()`）。
 
 </details>
 

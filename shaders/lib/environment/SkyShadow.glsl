@@ -3,7 +3,7 @@
 
 #include "/lib/frame/ShadowProjection.glsl"
 
-#include "/fx/lib/Clouds.glsl"
+#include "/lib/environment/Clouds.glsl"
 
 vec3 shadowRawClip(vec3 worldPos) {
     vec3 view = (shadowModelView * vec4(worldPos, 1.0)).xyz;

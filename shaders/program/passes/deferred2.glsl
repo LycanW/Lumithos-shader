@@ -15,7 +15,7 @@
 #include "/lib/sampling/SpecularSampling.glsl"
 #include "/lib/history/LightLayout.glsl"
 #include "/lib/history/ReflectionPose.glsl"
-#include "/fx/lib/MirrorSky.glsl"
+#include "/lib/environment/MirrorSky.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "/lib/sampling/PrimarySampling.glsl"

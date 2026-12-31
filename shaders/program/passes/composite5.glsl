@@ -7,12 +7,12 @@
 #include "/lib/camera/HdrLayout.glsl"
 #include "/lib/surface/GBuffer.glsl"
 #include "/lib/surface/LabPBR.glsl"
-#include "/fx/lib/Bloom.glsl"
-#include "/fx/lib/Camera.glsl"
+#include "/lib/camera/Bloom.glsl"
+#include "/lib/camera/Camera.glsl"
 
 #if defined(CAMERA_AUTO_WHITE_BALANCE) && DEBUG_VIEW == 0
     #define COMPUTE_AUTO_WHITE_BALANCE
-    #include "/fx/lib/CameraWhiteBalance.glsl"
+    #include "/lib/camera/CameraWhiteBalance.glsl"
 #endif
 
 layout(local_size_x = 16, local_size_y = 16) in;

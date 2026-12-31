@@ -1,14 +1,14 @@
 #define SCREEN_CLOUD_TILES_WRITE
 #include "/program/IrisBindings.glsl"
-#include "/fx/lib/Clouds.glsl"
-#include "/fx/lib/ScreenCloudTiles.glsl"
+#include "/lib/environment/Clouds.glsl"
+#include "/lib/environment/ScreenCloudTiles.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
 // 3072 pages x 4 sites per refresh. Fill requests may need more work:
 // stride over the whole queue without a GPU-written indirect command.
 const ivec3 workGroups = ivec3(12288, 1, 1);
 #define NUBIS_CONTINUOUS_TRANSPORT
-#include "/fx/lib/NubisGroup.glsl"
+#include "/lib/environment/NubisGroup.glsl"
 #undef NUBIS_CONTINUOUS_TRANSPORT
 
 ivec2 cloudRefreshLocal(uvec2 tile, uint phase, uint quadrant) {

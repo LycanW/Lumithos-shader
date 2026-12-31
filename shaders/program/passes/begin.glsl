@@ -12,7 +12,7 @@
 #include "/lib/frame/RenderScale.glsl"
 #include "/lib/scene/TerrainGrid.glsl"
 #define WRITE_WATER_BEAMS
-#include "/fx/lib/WaterBeamField.glsl"
+#include "/lib/translucency/WaterBeamField.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160

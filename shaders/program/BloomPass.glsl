@@ -1,6 +1,6 @@
 #include "/lib/camera/HdrLayout.glsl"
 
-#include "/fx/lib/Bloom.glsl"
+#include "/lib/camera/Bloom.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
