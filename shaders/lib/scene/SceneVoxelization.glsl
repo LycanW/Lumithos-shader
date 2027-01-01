@@ -90,12 +90,11 @@ bool captureFullFace(vec3 normal, bool trans, uint emission, uint tint, bool tin
 void storeOriginal(inout ScenePrim pr, uint id, uint ext, uint count,
                    vec3 a, vec3 e1, vec3 e2, vec2 u, vec2 v, vec2 w) {
     uint slot = pr.traversal.y & SOURCE_CELL;
-    WIDE_DATA(ext, 0u) = uvec4(floatBitsToUint(a), count);
-    WIDE_DATA(ext, 1u) = floatBitsToUint(vec4(e1, e2.x));
-    WIDE_DATA(ext, 2u) = floatBitsToUint(vec4(e2.yz, u));
-    WIDE_DATA(ext, 3u) = floatBitsToUint(vec4(v, w));
-    pr.geo = uvec4(floatBitsToUint(a - vec3(sceneCell(slot))), ext);
-    pr.traversal.x = PRIM_SHARED;
+    WIDE_DATA(ext, 0u) = floatBitsToUint(vec4(e1, e2.x));
+    WIDE_DATA(ext, 1u) = floatBitsToUint(vec4(e2.yz, u));
+    WIDE_DATA(ext, 2u) = floatBitsToUint(vec4(v, w));
+    pr.geo = uvec4(floatBitsToUint(a), ext);
+    pr.traversal.x = PRIM_SHARED | count;
     pr.material = sharedSceneMaterial(ext, id, slot, pr.material.w);
 }
 
@@ -180,17 +179,25 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
     uint nWide = uint(wide) + (paired ? peerData.w : 0u);
     uint first = 0u, original = 0u;
     if (!second) {
-        first = atomicAdd(primPool.primCount, size);
+        // Reserve the backing data for the whole face before claiming any
+        // primary slots. A failed wide reservation must leave no holes.
         if (nWide != 0u) original = atomicAdd(primPool.wideSources, nWide);
+        if (original + nWide <= WIDE_RECORDS) {
+            first = atomicAdd(primPool.primCount, size);
+        } else if (original <= WIDE_RECORDS) {
+            // Only the first failed reservation crosses this boundary.
+            // A pair can leave one unused record at the end of the pool.
+            primPool.admitted.w = original;
+            atomicOr(primPool.captureLoss, SOURCE_STAGING_WIDE);
+        }
     }
     uvec2 pair = subgroupShuffle(uvec2(first,original), second ? peer : lane);
-    if (second && merged) return;
+    if ((second && merged) || pair.y + nWide > WIDE_RECORDS) return;
     uint id = pair.x + uint(second);
     uint limit = terrainPrimitiveCapacity();
-    if (pair.x + size > limit || pair.y + nWide > WIDE_RECORDS) {
+    if (pair.x + size > limit) {
         if (id < limit) PRIM_TRAVERSAL(id).y = SOURCE_INVALID;
-        atomicOr(primPool.captureLoss, (pair.x + size > limit ? SOURCE_STAGING_TERRAIN : 0u)
-                                     | (pair.y + nWide > WIDE_RECORDS ? SOURCE_STAGING_WIDE : 0u));
+        atomicOr(primPool.captureLoss, SOURCE_STAGING_TERRAIN);
         return;
     }
     uint type = size == 1u ? 0u : (second ? SOURCE_SECOND : SOURCE_PAIR);

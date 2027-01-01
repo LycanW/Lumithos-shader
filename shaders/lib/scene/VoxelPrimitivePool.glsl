@@ -13,7 +13,7 @@ layout(std430, binding = 1) REFLECTION_GEOMETRY_ACCESS buffer PrimPoolBuffer {
     uint entityPrimCount;
     uint packetCount;  // Reset by prepare, used only to allocate terrain packets.
     uint extendedFaces;
-    uint wideSources;     // Exact originals shared by all their cell references.
+    uint wideSources;     // Requested wide terrain records, including overflow.
     uint terrainExtra;
     uint entityExtra;
     uint captureLoss;     // Physical input staging failed, distinct from final admission.
@@ -21,6 +21,7 @@ layout(std430, binding = 1) REFLECTION_GEOMETRY_ACCESS buffer PrimPoolBuffer {
     uint refused;
     uint reservedTexels;
     uint publishedFaces;
+    // Capture sets w at the first wide overflow. Selection replaces all four counts.
     uvec4 admitted;       // Published terrain nodes, entity nodes, texels, wide sources.
     uvec4 records[];
 } primPool;
@@ -32,15 +33,18 @@ const uint PRIM_MATERIAL_BASE = 2u * PRIM_END;
 #define PRIM_TRAVERSAL(i) primPool.records[2u * (i) + 1u]
 #define PRIM_MATERIAL(i)  primPool.records[PRIM_MATERIAL_BASE + (i)]
 
-// A full-face extension is two UV pairs plus metadata. A wide source
-// contains three unquantized positions and three UVs, once per triangle.
-// Entity payloads have their own range so terrain cannot starve them.
+// A full-face extension is two UV pairs plus metadata. Each wide source
+// stores two float3 edges and three float2 UVs. The origin stays in geo.
+// Reserve the entity tail independently of terrain in the same 9 MiB.
 const uint FACE_RECORDS = 131072u;
-const uint WIDE_RECORDS = 131072u;
+const uint MAX_ENTITY_PRIMITIVES = 16384u;
+const uint WIDE_STRIDE = 3u;
+const uint WIDE_STORAGE_BYTES = 9u * 1024u * 1024u;
+const uint WIDE_RECORDS = WIDE_STORAGE_BYTES / (16u * WIDE_STRIDE) - MAX_ENTITY_PRIMITIVES;
 const uint FACE_BASE = 3u * PRIM_END;
 const uint WIDE_BASE = FACE_BASE + 3u * FACE_RECORDS;
 #define FACE_DATA(i, j) primPool.records[FACE_BASE + 3u * (i) + (j)]
-#define WIDE_DATA(i, j) primPool.records[WIDE_BASE + 4u * (i) + (j)]
+#define WIDE_DATA(i, j) primPool.records[WIDE_BASE + WIDE_STRIDE * (i) + (j)]
 
 uint primitiveCapacity() {
     int available = primPool.records.length() - int(PRIM_MATERIAL_BASE);

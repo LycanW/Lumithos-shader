@@ -83,7 +83,7 @@ void assignSources(uint base, uint id) {
     if (tag != SOURCE_INVALID) {
         uint root = id - uint((tag & SOURCE_SECOND) != 0u);
         if (RANGE_ORDER(sourceRange(root)).y != 0u || scratch.rows[id].y != SOURCE_INVALID) {
-            uint count = face ? 1u : sourceLinks(PRIM_GEO(id), PRIM_TRAVERSAL(id).x);
+            uint count = face ? 1u : sourceLinks(PRIM_TRAVERSAL(id).x);
             scratch.rows[id].y = count > 1u ? atomicAdd(extraLinks, count - 1u) : 0u;
             return;
         }

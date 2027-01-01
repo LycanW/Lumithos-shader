@@ -185,10 +185,10 @@ void unpackScenePrimGeo(uvec4 geo, uint packedEdgeZ, out vec3 p0, out vec3 e1, o
     if (sharedGeometry(packedEdgeZ)) {
         // The link owns its cell-relative translation. Edges and UVs live
         // once in the immutable source, independently of all cell links.
-        vec4 a = uintBitsToFloat(WIDE_DATA(geo.w, 1u));
+        vec4 a = uintBitsToFloat(WIDE_DATA(geo.w, 0u));
         p0 = uintBitsToFloat(geo.xyz);
         e1 = a.xyz;
-        e2 = vec3(a.w, uintBitsToFloat(WIDE_DATA(geo.w, 2u).xy));
+        e2 = vec3(a.w, uintBitsToFloat(WIDE_DATA(geo.w, 1u).xy));
         return;
     }
     ivec4 lo = ivec4(geo << 16u) >> 16;
@@ -213,8 +213,8 @@ bool scenePrimHasCutout(uint material) { return ((material >> PRIM_CUTOUT_BIT) &
 
 void unpackScenePrimUVs(uvec4 material, out vec2 uv0, out vec2 uv1, out vec2 uv2) {
     if (sharedMaterial(material)) {
-        uv0 = uintBitsToFloat(WIDE_DATA(material.x, 2u).zw);
-        vec4 pair = uintBitsToFloat(WIDE_DATA(material.x, 3u));
+        uv0 = uintBitsToFloat(WIDE_DATA(material.x, 1u).zw);
+        vec4 pair = uintBitsToFloat(WIDE_DATA(material.x, 2u));
         uv1 = pair.xy;
         uv2 = pair.zw;
         return;

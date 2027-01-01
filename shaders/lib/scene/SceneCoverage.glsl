@@ -95,7 +95,18 @@ bool ownsSourceHit(uint bits, ivec3 cell, vec3 p) {
     return (outside & ~bits) == 0u;
 }
 
-uint sourceLinks(uvec4 geo, uint edgeZ) {
-    return sharedGeometry(edgeZ) ? WIDE_DATA(geo.w, 0u).w : 1u;
+// Before publication shared sources have no cell boundaries yet. Use
+// those low bits for the link count (at most TOTAL_VOXELS, 22 bits).
+// The primary keeps the exact grid origin until all links can be placed.
+uint sourceLinks(uint bits) {
+    return sharedGeometry(bits) ? bits & SOURCE_CELL : 1u;
+}
+
+uint sourceFlags(uint bits) {
+    return sharedGeometry(bits) ? bits & ~SOURCE_CELL : bits;
+}
+
+uvec3 localSourceOrigin(vec3 origin, ivec3 cell) {
+    return floatBitsToUint(origin - vec3(cell));
 }
 #endif

@@ -64,23 +64,22 @@ void publishSource(uint id, bool entity, uint base, uint n, bool ordered) {
         linkSource(id,pr,primary,entity,id-base);
         return;
     }
-    uvec4 data = WIDE_DATA(pr.geo.w,0u);
-    vec3 a = uintBitsToFloat(data.xyz);
-    vec3 p0, e1, e2;
-    unpackScenePrimGeo(pr.geo,pr.traversal.x,p0,e1,e2);
+    vec3 a, e1, e2;
+    unpackScenePrimGeo(pr.geo,pr.traversal.x,a,e1,e2);
     SourceBox b = sourceBox(a,e1,e2);
-    uint bits = pr.traversal.x;
+    uint remaining = sourceLinks(pr.traversal.x) - 1u;
+    uint bits = sourceFlags(pr.traversal.x);
+    pr.geo.xyz = localSourceOrigin(a, primary);
     pr.traversal.x = bits | sourceBoundaries(primary,b);
     linkSource(id,pr,primary,entity,id-base);
-    if (data.w == 1u) return;
-    uint remaining = data.w-1u;
+    if (remaining == 0u) return;
     for (int y = b.lo.y; y <= b.hi.y; ++y)
     for (int z = b.lo.z; z <= b.hi.z; ++z)
     for (int x = b.lo.x; x <= b.hi.x; ++x) {
         ivec3 cell = ivec3(x,y,z);
         if (voxelLinearIndex(cell) == slot || !sourceOverlapsCell(cell,a,e1,e2)) continue;
         uint link = ordered ? scratch.rows[base+ordinal].x : base+n+ordinal;
-        pr.geo.xyz = floatBitsToUint(a - vec3(cell));
+        pr.geo.xyz = localSourceOrigin(a, cell);
         pr.traversal.x = bits | sourceBoundaries(cell,b);
         linkSource(link,pr,cell,entity,id-base);
         ++ordinal;

@@ -21,6 +21,14 @@ int compareWords(uvec4 a, uvec4 b) {
     return 0;
 }
 
+// Compare the same local geometry that publication exposes. Neither the
+// temporary link count nor the allocation address is part of the key.
+uvec4 sourceGeometryKey(uvec4 geo, uint bits, uint cell) {
+    uvec3 origin = geo.xyz;
+    if (sharedGeometry(bits)) origin = localSourceOrigin(uintBitsToFloat(origin), sceneCell(cell));
+    return uvec4(origin, sourceFlags(bits));
+}
+
 // Resolve ties using all captured values. Link offsets, patch addresses,
 // allocation order and the number of cells do not participate.
 int compareSource(uint a, uint b) {
@@ -29,12 +37,12 @@ int compareSource(uint a, uint b) {
     if (ca != cb) return ca < cb ? -1 : 1;
     uvec4 ga = PRIM_GEO(a), gb = PRIM_GEO(b);
     uvec4 ma = PRIM_MATERIAL(a), mb = PRIM_MATERIAL(b);
-    int c = compareWords(uvec4(ga.xyz,ha.x), uvec4(gb.xyz,hb.x));
+    int c = compareWords(sourceGeometryKey(ga,ha.x,ca), sourceGeometryKey(gb,hb.x,cb));
     if (c != 0) return c;
     c = compareWords(uvec4(ma.w,ha.z,0u,0u),uvec4(mb.w,hb.z,0u,0u));
     if (c != 0) return c;
     if (!sharedGeometry(ha.x)) return compareWords(uvec4(ga.w,ma.xyz),uvec4(gb.w,mb.xyz));
-    for (uint k = 1u; k < 4u; ++k) {
+    for (uint k = 0u; k < WIDE_STRIDE; ++k) {
         c = compareWords(WIDE_DATA(ga.w,k), WIDE_DATA(gb.w,k));
         if (c != 0) return c;
     }
@@ -72,14 +80,14 @@ bool sourceBefore(uint a, uint b) {
 uvec3 sourceCost(uint id) {
     if (domain == SOURCE_ORDERED_FACES) return uvec3(1u,0u,0u);
     uvec4 h = PRIM_TRAVERSAL(id);
-    uint n = sourceLinks(PRIM_GEO(id), h.x);
+    uint n = sourceLinks(h.x);
 #ifdef ENTITY_REFLECTIONS_ENABLED
     if (domain == SOURCE_ORDERED_ENTITIES) return uvec3(n,entityPatchArea(id - terrainPrimitiveCapacity()),0u);
 #endif
     uint ext = uint(sharedGeometry(h.x));
     if ((h.y & SOURCE_PAIR) != 0u) {
         uint bits = PRIM_TRAVERSAL(id+1u).x;
-        n += sourceLinks(PRIM_GEO(id+1u), bits);
+        n += sourceLinks(bits);
         ext += uint(sharedGeometry(bits));
     }
     return uvec3(n,0u,ext);
