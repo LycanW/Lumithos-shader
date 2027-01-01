@@ -2,6 +2,7 @@
 #define LUMI_LAYER_AIR_GLSL
 
 #include "/lib/translucency/TranslucentLayer.glsl"
+#include "/lib/environment/DimensionEnvironment.glsl"
 #include "/lib/environment/TerrainFog.glsl"
 
 // The transmission in the RGB blend already attenuates the whole background.
