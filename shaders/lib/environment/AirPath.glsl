@@ -86,7 +86,7 @@ ivec2 airPrefixCoord(ivec2 px, int index) {
 }
 
 ivec2 airEndCoord(ivec2 px) {
-    return px + ivec2(renderRes().x, 0);
+    return px + scratchRightOffset();
 }
 
 // TAA reuses the *current* history side only after composition. The two

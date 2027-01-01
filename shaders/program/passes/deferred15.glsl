@@ -17,7 +17,7 @@ void main() {
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(px, res))) return;
 
-    ivec2 scratchPx = px + ivec2(res.x, 0);
+    ivec2 scratchPx = px + scratchRightOffset();
     if (any(greaterThanEqual(scratchPx, textureSize(scratchTex, 0))) ||
         cloudTiles.frameStamp != cloudFrameStamp()) return;
     uint route = uint(texelFetch(scratchTex, scratchPx, 0).r);

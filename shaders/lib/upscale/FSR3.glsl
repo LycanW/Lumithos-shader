@@ -55,8 +55,7 @@ uint fsr3ReconDepthIndex(ivec2 px, ivec2 rRes) {
 
 // scratchImg (2x1 display tiles, transient per-frame before Bloom):
 //   Tile (0, 0) [rRes]: ResolvedInputColor (rgb = un-exposed HDR, a = currLuma or -1.0 for hand)
-//   Tile (1, 0) [rRes]: RawMasksAndFarthestDepth (r = reactive, g = transComp, b = farthestDepthMeters, a = prevHandOrMirrorFlag)
-ivec2 fsr3RawMaskTileOff(ivec2 dRes)              { return ivec2(dRes.x, 0); }
+//   scratchRightOffset() [rRes]: RawMasksAndFarthestDepth (r = reactive, g = transComp, b = farthestDepthMeters, a = prevHandOrMirrorFlag)
 
 // diffuseWorkImg (2x2 display tiles, transient per-frame in composite):
 //   Tile (0, 0) [rRes]: DilatedReactiveMasks (r=REACTIVE, g=DISOCCLUSION, b=SHADING_CHANGE, a=ACCUMULATION)

@@ -159,7 +159,7 @@ void main() {
     int prevSide = currSide ^ 1;
     ivec2 currStateOff = fsr3StateTileOff(currSide, dRes);
     ivec2 prevStateOff = fsr3StateTileOff(prevSide, dRes);
-    ivec2 rawMaskOff = fsr3RawMaskTileOff(dRes);
+    ivec2 rawMaskOff = scratchRightOffset();
 
     vec4 colorAndLuma = texelFetch(scratchTex, px, 0);
     if (colorAndLuma.a < -0.5) {

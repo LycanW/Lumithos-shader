@@ -56,8 +56,7 @@ void reconstructPrevDepth(ivec2 px, ivec2 rRes, float nearestDepth, vec2 mv) {
 }
 
 void prepareFsrInputs(ivec2 px, ivec2 rRes, CompositeSurface surface, ResolvedScene scene) {
-    ivec2 dRes = displayRes();
-    ivec2 rawMaskOff = fsr3RawMaskTileOff(dRes);
+    ivec2 rawMaskOff = scratchRightOffset();
     float transMask = scene.transmissionMask;
 
     float currLuma = fsr3RgbToLuma(scene.hdr);

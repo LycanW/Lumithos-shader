@@ -85,7 +85,7 @@ void main() {
 
     vec3 srcVal = vec3(0.0);
     if (all(lessThan(rp, rRes))) {
-        ivec2 rawMaskOff = fsr3RawMaskTileOff(dRes);
+        ivec2 rawMaskOff = scratchRightOffset();
         float farDepth = texelFetch(scratchTex, rp + rawMaskOff, 0).b;
         vec2 scVal = vec2(0.0);
 

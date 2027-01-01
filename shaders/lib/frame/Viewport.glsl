@@ -6,6 +6,10 @@ ivec2 displayRes()       { return ivec2(viewWidth, viewHeight); }
 vec2  displaySize()      { return vec2(viewWidth, viewHeight); }
 vec2  displayTexelSize() { return vec2(1.0 / viewWidth, 1.0 / viewHeight); }
 
+// scratchImg has two display-sized tiles, even when only a smaller viewport is active.
+// Composite must read the air endpoint and replace it with FSR masks in the same invocation.
+ivec2 scratchRightOffset() { return ivec2(displayRes().x, 0); }
+
 uniform float renderScaleFactor;
 uniform int fsrJitterPhaseCount;
 

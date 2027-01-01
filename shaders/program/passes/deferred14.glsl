@@ -95,7 +95,7 @@ void main() {
                 }
             }
         }
-        ivec2 scratchPx = px + ivec2(res.x, 0);
+        ivec2 scratchPx = px + scratchRightOffset();
         if (all(lessThan(scratchPx, imageSize(scratchImg)))) {
             imageStore(scratchImg, scratchPx, vec4(float(route), 0.0, 0.0, 0.0));
         }
