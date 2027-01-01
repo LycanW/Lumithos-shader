@@ -83,14 +83,15 @@ void main() {
             float roughness, f0Raw;
             bool isHand;
             readGBufferSpecMask(px, roughness, f0Raw, isHand);
-            if (!isHand && roughness < 0.25 && hasSpecularTrace(roughness, f0Raw, false)
-                    && reflectionSkyVisibility(readGBuffer(px).skyLight) > 0.0) {
+            // A smooth ray can leave a dark room through a window. Do not
+            // use the receiver lightmap to veto its directional cloud page.
+            if (usesMirrorDirection(roughness) && hasSpecularTrace(roughness, f0Raw, isHand)) {
                 vec3 geoNormal, shadeNormal;
                 readGBufferNormals(px, geoNormal, shadeNormal);
                 vec3 viewDir = -ray;
                 shadeNormal = fixGrazingShadeNormal(shadeNormal, geoNormal, viewDir);
                 vec3 reflDir = clampReflectionAboveGeo(reflect(ray, shadeNormal), geoNormal, viewDir);
-                if (reflDir.y > 0.0 || cloudDomeIncludesLowerHemisphere()) {
+                if (cloudDomeCovers(reflDir, cloudDomeIncludesLowerHemisphere())) {
                     request = cloudFootprintRequests(reflDir);
                 }
             }

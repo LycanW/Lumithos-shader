@@ -152,13 +152,13 @@ vec4 traceSpecularPixel(ivec2 px, ivec2 bnPx, float depth, float roughness, floa
         }
     #endif
     vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, geoNormal, viewDir, camDist);
-    vec3 skyThroughput;
-    vec3 radiance = traceVoxelReflectionEx(rayOrig, rayDir, roughness, bnPx, hitDist, entityPose, skyThroughput,
+    ReflectionExit sky;
+    vec3 radiance = traceVoxelReflectionEx(rayOrig, rayDir, roughness, bnPx,
+        readGBuffer(px).skyLight, isEyeInWater == 0, hitDist, entityPose, sky,
         lumRayOrigin(worldPos, geoNormal), slot, count, lumPNee, lumPdfSpec, lumUseNee, vec3(1.0));
-    if (maxOf(skyThroughput) > 0.0) {
+    if (maxOf(sky.throughput) > 0.0) {
         // This pass runs before the current frame's sky is available.
-        float visibility = reflectionSkyVisibility(readGBuffer(px).skyLight);
-        radiance += skyThroughput * sampleReflectionSky(rayDir, !roughReflection, false, visibility);
+        radiance += sky.throughput * sampleReflectionSky(rayDir, !roughReflection, false, sky.visibility);
     }
 
     #if SPECULAR_LOBE_MODE == 0

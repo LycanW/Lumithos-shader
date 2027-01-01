@@ -555,6 +555,10 @@ bool cloudDomeIncludesLowerHemisphere() {
     #endif
 }
 
+bool cloudDomeCovers(vec3 d, bool fullSphere) {
+    return fullSphere || d.y > -0.02;
+}
+
 vec2 cloudDomeDirToUV(vec3 d, bool fullSphere) {
     float v = skyElevationUV(d.y, fullSphere);
     return vec2(atan(d.z, d.x) * (0.5 * INV_PI) + 0.5, v);
@@ -572,7 +576,7 @@ vec3 cloudDomeUVToDir(vec2 uv) {
 #if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
 bool cloudDomeUV(vec3 d, out vec2 uv) {
     bool fullSphere = cloudDomeIncludesLowerHemisphere();
-    if (!(fullSphere || d.y > -0.02)) return false;
+    if (!cloudDomeCovers(d, fullSphere)) return false;
     uv = cloudDomeDirToUV(d, fullSphere);
     return true;
 }
@@ -605,8 +609,8 @@ vec3 detailedSky(vec3 dir) {
     return skyWithCloudDome(dir, evalSkyAtmosphere(dir, true));
 }
 
-// A ray leaving the screen or voxel grid has unknown visibility beyond it.
-// Use the lightmap at the reflecting surface, independent of camera and block light.
+// Local prior for untraced directions and uncovered parts of a ray.
+// A reflection that traversed the volume can also see open air away from its origin.
 float reflectionSkyVisibility(float skyLight) {
     #ifdef LUMITHOS_OVERWORLD
         return smoothstep(0.70, 0.98, skyLight);

@@ -23,17 +23,20 @@ vec3 waterBoundaryRay(vec3 pos, vec3 side, vec3 dir, bool submergedRay, float sk
     if (submergedRay && weight > 0.0) screenCol = immersedRayColor(screenCol, pos, dir, screenDist, medium);
     if (weight >= 1.0) return screenCol;
 
-    vec3 local = vec3(0.0), skyThroughput = vec3(1.0);
+    vec3 local = vec3(0.0);
+    ReflectionExit sky = untracedReflectionExit(skyLight);
     float hitDist = deepWaterDistance;
     #ifdef SPECULAR_REFLECTIONS
         if (useVoxels && inVoxelBounds(worldToVoxelCell(start))) {
             uint pose;
-            local = traceLayerReflection(start, dir, 0.018, px, vec3(1.0), hitDist, pose, skyThroughput);
+            local = traceLayerReflection(start, dir, 0.018, px, vec3(1.0), skyLight, !submergedRay,
+                                         hitDist, pose, sky);
             if (hitDist <= 0.0 || hitDist >= 65504.0) hitDist = deepWaterDistance;
         }
     #endif
     if (submergedRay) local = immersedRayColor(local, pos, dir, hitDist, medium);
-    else if (maxOf(skyThroughput) > 0.0) local += skyThroughput * reflectionSky(dir, true, skyLight);
+    else if (maxOf(sky.throughput) > 0.0)
+        local += sky.throughput * sampleReflectionSky(dir, true, true, sky.visibility);
     return mix(local, screenCol, weight);
 }
 

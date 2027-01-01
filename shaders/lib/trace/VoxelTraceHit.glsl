@@ -12,6 +12,7 @@ const uint VGR_ENTITY_HIT = 1u << 24u;
 struct TraceHit {
     bool  hit;
     bool  exitedGrid;
+    vec2  exitInterval; // Distances along an escaping ray. Empty for a miss that never entered.
     bool  fromTrack2;
     uint  primitive; // Track 2 pool index or Track 1 source side. PRIM_END for a miss.
     float dist;
@@ -39,6 +40,7 @@ TraceHit makeMissHit() {
     TraceHit h;
     h.hit = false;
     h.exitedGrid = false;
+    h.exitInterval = vec2(0.0);
     h.fromTrack2 = false;
     h.primitive = PRIM_END;
     h.dist = 1e6;

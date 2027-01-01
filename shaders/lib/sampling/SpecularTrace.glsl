@@ -10,6 +10,7 @@
 #error Reflection passes must request entity hits before including trace modules
 #endif
 #include "/lib/trace/Raytrace.glsl"
+#include "/lib/sampling/ReflectionExit.glsl"
 #include "/lib/lighting/HitLighting.glsl"
 #include "/lib/cache/RadianceCache.glsl"
 #include "/lib/sampling/SamplingMath.glsl"
@@ -47,17 +48,14 @@ float cachedLayerShare(TraceHit hit, float noV, float share, vec3 throughput, ve
 #endif
 
 vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
-                            out float hitDist, out uint entityPose, out vec3 skyThroughput,
+                            float skyLight, bool airPath, out float hitDist, out uint entityPose, out ReflectionExit sky,
                             vec3 lightOrigin, uint lumSlot, uint lumCount, float lumPNee,
                             float lumPdfSpec, bool useLumNee, vec3 interfaceResponse) {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
-    #if SPECULAR_BOUNCES > 1
-        float bounceSkyLight = 0.0;
-    #endif
     hitDist = 0.0; // No measured geometry distance for a cache fallback.
     entityPose = 0u;
-    skyThroughput = vec3(0.0);
+    sky = ReflectionExit(vec3(0.0), 0.0);
     vec3 lightDir = getShadowLightDir();
     for (int bounce = 0; bounce < SPECULAR_BOUNCES; ++bounce) {
         float specLod = roughness < 0.25 ? 0.0 : 1.0;
@@ -72,12 +70,10 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
         // The spatial filter reconstructs the first hit position along the original ray.
         if (bounce == 0) hitDist = hit.hit ? hit.dist : (hit.exitedGrid ? 65504.0 : 0.0);
         if (hit.exitedGrid && !hit.hit) {
-            if (bounce == 0) skyThroughput = throughput;
+            float visibility = reflectionExitVisibility(skyLight, rayOrig, rayDir, hit.exitInterval, airPath);
+            if (bounce == 0) sky = ReflectionExit(throughput, visibility);
             #if SPECULAR_BOUNCES > 1
-            else {
-                float visibility = reflectionSkyVisibility(bounceSkyLight);
-                if (visibility > 0.0) radiance += throughput * visibility * diffuseSky(rayDir);
-            }
+            else if (visibility > 0.0) radiance += throughput * visibility * diffuseSky(rayDir);
             #endif
             break;
         }
@@ -187,7 +183,7 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
             }
             rayOrig = makeCornerSafeRayOrigin(hit.worldPos, hit.normal, view, hit.dist);
             rayDir = nextDir;
-            bounceSkyLight = hit.skyLight;
+            skyLight = hit.skyLight;
             roughness = max(roughness, hit.roughness);
         #endif
     }
@@ -195,8 +191,9 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
 }
 
 vec3 traceLayerReflection(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bnPx,
-                          vec3 interfaceResponse, out float hitDist, out uint entityPose, out vec3 skyThroughput) {
-    return traceVoxelReflectionEx(rayOrig, rayDir, roughness, bnPx, hitDist, entityPose, skyThroughput,
+                          vec3 interfaceResponse, float skyLight, bool airPath,
+                          out float hitDist, out uint entityPose, out ReflectionExit sky) {
+    return traceVoxelReflectionEx(rayOrig, rayDir, roughness, bnPx, skyLight, airPath, hitDist, entityPose, sky,
                                   vec3(0.0), 0u, 0u, 0.0, 1.0, false, interfaceResponse);
 }
 

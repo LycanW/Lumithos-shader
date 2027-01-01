@@ -278,7 +278,8 @@ void main() {
 
     vec3 rayResult = vec3(0.0);
     vec3 airDirection = vec3(0.0);
-    vec3 screenAir = vec3(0.0), voxelAir = vec3(0.0), airSky = vec3(0.0);
+    vec3 screenAir = vec3(0.0), voxelAir = vec3(0.0);
+    ReflectionExit airSky = ReflectionExit(vec3(0.0), 0.0);
     float airScreenWeight = 0.0;
     for (int rayIdx = 0; rayIdx < rayCount; ++rayIdx) {
         #ifndef TRANSLUCENT_ENTITY
@@ -328,24 +329,26 @@ void main() {
             }
         #endif
 
-        vec3 local = vec3(0.0), skyThroughput = vec3(0.0);
+        vec3 local = vec3(0.0);
+        ReflectionExit sky = ReflectionExit(vec3(0.0), 0.0);
         float hitDist = deepWaterDistance;
         if (screenWeight < 1.0) {
-            skyThroughput = vec3(1.0);
+            sky = untracedReflectionExit(vSkyLight);
             #ifdef SPECULAR_REFLECTIONS
                 bool runVoxel = !viewFromInside || inVoxelBounds(worldToVoxelCell(worldStart));
                 if (runVoxel) {
                     uint entityPose;
                     float rayRough = viewFromInside ? 0.018 : roughness;
                     vec3 interfaceResponse = viewFromInside ? vec3(1.0) : reflectionGain;
+                    bool airPath = isEyeInWater == 0 || (viewFromInside && rayIdx == 1);
                     local = traceLayerReflection(worldStart, dir, rayRough, fragPx, interfaceResponse,
-                                                 hitDist, entityPose, skyThroughput);
+                                                 vSkyLight, airPath, hitDist, entityPose, sky);
                     #ifdef SPECULAR_SSR
                         // Only an exit from the first segment exposes distant
                         // receivers. A black hit or a cache value is resolved.
                         if (volumeFirst && hitDist >= 65504.0) {
                             screenWeight = traceTranslucentSSR(ssrOrigin, mat3(gbufferModelView) * dir, true, screenColor, screenDist);
-                            screenColor *= skyThroughput;
+                            screenColor *= sky.throughput;
                         }
                     #endif
                     if (viewFromInside && (hitDist <= 0.0 || hitDist >= 65504.0)) hitDist = deepWaterDistance;
@@ -361,16 +364,16 @@ void main() {
         #endif
         airDirection = dir;
         voxelAir = local;
-        airSky = skyThroughput;
+        airSky = sky;
         screenAir = screenColor;
         airScreenWeight = screenWeight;
     }
 
     vec3 unresolved = vec3(0.0);
-    if (maxOf(airSky) > 0.0) {
+    if (maxOf(airSky.throughput) > 0.0) {
         bool mirrorSky = viewFromInside || isWater || usesMirrorDirection(roughness);
-        voxelAir += translucentReflectionSky(airDirection, mirrorSky, reflectionSkyVisibility(vSkyLight),
-            airSky, airScreenWeight, unresolved);
+        voxelAir += translucentReflectionSky(airDirection, mirrorSky, airSky.visibility,
+            airSky.throughput, airScreenWeight, unresolved);
     }
     vec3 airColor = airScreenWeight < 1.0 ? mix(voxelAir, screenAir, airScreenWeight) : screenAir;
     #ifndef TRANSLUCENT_ENTITY
