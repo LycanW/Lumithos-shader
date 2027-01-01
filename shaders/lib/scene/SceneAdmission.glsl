@@ -22,11 +22,15 @@ uvec3 admitSources(uint count, uvec3 capacity) {
     for (uint i = count >> 1u; i > 0u; --i) siftSources(i - 1u, count, SOURCE_ORDER(i - 1u));
     uvec3 used = uvec3(0u);
     while (count != 0u) {
+        if (used.x == capacity.x || (domain == SOURCE_ORDERED_ENTITIES && used.y == capacity.y)) {
+            primPool.refused += count;
+            break;
+        }
         uint src = SOURCE_ORDER(0u);
         --count;
         uvec3 cost = sourceCost(src);
         bool keep = all(lessThanEqual(cost, capacity - used));
-        decideSource(src, keep, used);
+        decideSource(src, keep);
         if (keep) used += cost;
         // Finish every use of the current root before publishing its successor.
         if (count != 0u) siftSources(0u, count, SOURCE_ORDER(count));

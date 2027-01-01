@@ -71,6 +71,7 @@ bool captureEntityTexture(float area2, out vec2 uv[3], uint source, out vec4 lig
         float texelArea = area2 * abs(invUvDet);
     #endif
 
+    uint fingerprint = 2166136261u;
     float alpha = (vColor[0].a + vColor[1].a + vColor[2].a) * (1.0 / 3.0);
     for (int y = 0; y < size.y; ++y) {
         for (int x = 0; x < size.x; ++x) {
@@ -96,9 +97,10 @@ bool captureEntityTexture(float area2, out vec2 uv[3], uint source, out vec4 lig
             #endif
             // The entity tracer uses binary alpha coverage. Store emission in the remaining codes.
             rgba.a = covered ? (1.0 + round(emission * 254.0)) / 255.0 : 0.0;
-            capturePatchTexel(offset + uint(x + y * size.x), rgba);
+            capturePatchTexel(offset + uint(x + y * size.x), rgba, fingerprint);
         }
     }
+    finishEntityPatch(source, fingerprint);
     for (int i = 0; i < 3; ++i) uv[i] = (vTexCoord[i] * vec2(sourceSize) - vec2(lo)) / vec2(size);
     return true;
 }

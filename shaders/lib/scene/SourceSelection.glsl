@@ -12,8 +12,8 @@ uint budgetTexels() { return ENTITY_TEXEL_CAPACITY; }
 #endif
 
 uint domain;
-uint extraCount;
-#define SOURCE_ORDER(i) scratch.rows[i].x
+uint heapBase;
+#define SOURCE_ORDER(i) scratch.rows[heapBase + (i)].x
 
 int compareWords(uvec4 a, uvec4 b) {
     for (int i = 0; i < 4; ++i)
@@ -85,51 +85,16 @@ uvec3 sourceCost(uint id) {
     return uvec3(n,0u,ext);
 }
 
-void decideSource(uint id, bool keep, uvec3 used) {
+void decideSource(uint id, bool keep) {
     if (!keep) {
         ++primPool.refused;
         return;
     }
-    scratch.rows[id].y = extraCount;
-    if (domain == SOURCE_ORDERED_FACES) return;
-    uvec4 h = PRIM_TRAVERSAL(id);
-    extraCount += sourceLinks(PRIM_GEO(id),h.x) - 1u;
-    if ((h.y & SOURCE_PAIR) != 0u) {
-        ++id;
-        scratch.rows[id].y = extraCount;
-        extraCount += sourceLinks(PRIM_GEO(id), PRIM_TRAVERSAL(id).x) - 1u;
-    }
-#ifdef ENTITY_REFLECTIONS_ENABLED
-    if (domain == SOURCE_ORDERED_ENTITIES)
-        assignPatchRange(id - terrainPrimitiveCapacity(), used.y);
-#endif
+    scratch.rows[id].y = 0u;
+    if (domain != SOURCE_ORDERED_FACES && (PRIM_TRAVERSAL(id).y & SOURCE_PAIR) != 0u)
+        scratch.rows[id+1u].y = 0u;
 }
+
 #include "/lib/scene/SceneAdmission.glsl"
-
-uvec3 orderDomain(uint group, uint base, uint n, uvec3 capacity) {
-    domain = group;
-    extraCount = 0u;
-    primPool.ordered |= group;
-    uint size = 0u;
-    for (uint i = 0u; i < n; ++i) {
-        uint id = base + i;
-        scratch.rows[id].y = SOURCE_INVALID;
-        if (group != SOURCE_ORDERED_FACES && (PRIM_TRAVERSAL(id).y & SOURCE_SECOND) != 0u) continue;
-        SOURCE_ORDER(size) = id;
-        ++size;
-    }
-    return admitSources(size, capacity);
-}
-
-// Reuse slots of rejected records first. Rejected invocations read only
-// the decision map, so a publisher never overwrites another live source.
-void placeLinks(uint base, uint n, uint extras) {
-    uint found = 0u;
-    for (uint i = 0u; found < extras; ++i) {
-        if (i < n && scratch.rows[base+i].y != SOURCE_INVALID) continue;
-        scratch.rows[base+found].x = base+i;
-        ++found;
-    }
-}
 
 #endif
