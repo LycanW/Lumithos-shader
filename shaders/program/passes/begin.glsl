@@ -14,6 +14,9 @@
 #define WRITE_WATER_BEAMS
 #include "/lib/translucency/WaterBeamField.glsl"
 
+#define LUMI_SCRATCH_TERRAIN
+#include "/lib/scene/SceneScratch.glsl"
+
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160
 
@@ -21,6 +24,7 @@ void main() {
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
     uint slot = voxelLinearIndex(v);
+    if (slot < TERRAIN_START) terrainScratch.rows[slot] = uvec4(0u);
     resetEmitterIndex(slot);
     if (slot < uint(TOTAL_VOXELS / 64)) CUBE_CLAIM(slot) = uvec2(0u);
     if (slot < CLAIM_PAIRS) CLAIM_AT(slot) = uvec2(0u);
@@ -47,6 +51,10 @@ void main() {
     #endif
 
     if (v == ivec3(0)) {
+        terrainScratch.cornerCount = 0u;
+        terrainScratch.pageCount = 0u;
+        terrainScratch.incomplete = 0u;
+        terrainScratch.conflicts = 0u;
         updateRenderDispatch();
         resetPrimitiveCounters();
     }

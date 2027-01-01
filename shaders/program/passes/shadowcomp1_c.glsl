@@ -1,5 +1,5 @@
 // Check only compact cube slots against the new integral. Exact extension
-// and Track 2 sources are published afterwards by shadowcomp1.
+// and Track 2 sources are published afterwards by shadowcomp2.
 #define STAGE_VOXEL_GRID_WRITE
 #include "/program/IrisBindings.glsl"
 #include "/lib/lighting/EmitterPublication.glsl"

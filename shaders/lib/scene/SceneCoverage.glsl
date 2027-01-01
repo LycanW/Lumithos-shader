@@ -16,6 +16,9 @@ const uint SOURCE_STAGING_ENTITIES = 2u;
 const uint SOURCE_STAGING_PATCH = 4u;
 const uint SOURCE_STAGING_WIDE = 8u;
 const uint SOURCE_STAGING_FACE = 16u;
+const uint SOURCE_STAGING_CORNERS = 32u;
+const uint SOURCE_STAGING_PAGES = 64u;
+const uint SOURCE_INCOMPLETE_FACE = 128u;
 
 struct SourceBox {
     ivec3 lo;

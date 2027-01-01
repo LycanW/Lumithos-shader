@@ -1,4 +1,4 @@
 #version 430 compatibility
 // Shader stage entry point.
 #define LUMITHOS_END
-#include "/program/passes/shadowcomp_b.glsl"
+#include "/program/passes/shadowcomp1_c.glsl"

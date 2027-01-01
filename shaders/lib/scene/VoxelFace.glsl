@@ -65,9 +65,14 @@ uint mappedFaceDesc(uint record, uint flags) {
     return (flags & 0xfe000000u) | (15u << 18u) | record;
 }
 
+// The packed index holds the 15-bit lattice coordinate on either side
+// of the texel boundary. A subtexel is relative to the actual atlas.
+vec2 terrainInset(vec2 invAtlas) { return invAtlas * (1.0 / 256.0); }
+
 vec2 unpackTerrainUV(uint word) {
     uvec2 q = uvec2(word & 65535u, word >> 16u);
-    return (vec2(q) + 0.125 + vec2(q & 1u) * 0.75) / 65536.0;
+    vec2 delta = terrainInset(1.0 / vec2(max(textureSize(lumiBlockAtlas, 0), ivec2(1))));
+    return vec2((q + 1u) >> 1u) / 32768.0 + mix(delta, -delta, bvec2(q & 1u));
 }
 
 uint faceEmissionLevel(uint desc) { return (desc >> FACE_EMISSION_SHIFT) & 15u; }

@@ -1,13 +1,28 @@
-// Binding 9 is one arena with three non-overlapping lifetimes. Each owner
+// Binding 9 is one arena with four non-overlapping lifetimes. Each owner
 // requests its view once from its guarded header. Reject concurrent views.
 #ifdef LUMI_SCENE_SCRATCH_BOUND
 #error Conflicting uses of scene scratch (binding 9)
 #endif
 #define LUMI_SCENE_SCRATCH_BOUND
 
-#if defined(LUMI_SCRATCH_SOURCE_ROWS)
+#if defined(LUMI_SCRATCH_TERRAIN)
 
-// shadowcomp selects source IDs, shadowcomp1 publishes spatial aliases.
+// begin clears the directory, Shadow emits corners and shadowcomp joins
+// scattered faces. The contents die before source selection reuses the arena.
+layout(std430, binding = 9) coherent restrict buffer TerrainScratch {
+    uint cornerCount;
+    uint pageCount;
+    uint incomplete;
+    uint conflicts;
+    uvec4 rows[];
+} terrainScratch;
+const uint TERRAIN_PAGES = 65536u;
+const uint TERRAIN_BUCKETS = 262144u;
+const uint TERRAIN_START = TERRAIN_PAGES + TERRAIN_BUCKETS / 4u;
+
+#elif defined(LUMI_SCRATCH_SOURCE_ROWS)
+
+// shadowcomp1 selects source IDs, shadowcomp2 publishes spatial aliases.
 #ifdef SELECT_SCENE_SOURCES
 layout(std430, binding = 9) coherent volatile restrict buffer SourceScratch {
 #else

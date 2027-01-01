@@ -31,7 +31,7 @@ bool fullFaceCorner(vec3 p, vec3 normal, uint face, out vec2 st) {
 }
 
 bool captureFullFace(vec3 normal, bool trans, uint emission, uint tint, bool tinted) {
-    if (!sourceQuad || maxOf(abs(normal)) < 0.99999) return false;
+    if (maxOf(abs(normal)) < 0.99999) return false;
     uint f = normalToFaceIndex(normal);
     vec3 axis = faceIndexToNormal(f);
     ivec3 cell = ivec3(floor((vVoxelPos[0] + vVoxelPos[2]) * 0.5 - axis * 0.25));
@@ -108,7 +108,7 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
     vec3 color = (vColor[0].rgb + vColor[1].rgb + vColor[2].rgb) / 3.0;
     float sky = (vSkyLight[0] + vSkyLight[1] + vSkyLight[2]) / 3.0;
 #ifdef LUMI_TERRAIN_QUADS
-    bool trans = renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT;
+    bool trans = sourceTranslucent;
     bool tinted = minOf(color) < 0.99;
     uint tint = terrainTint(color, sky, tinted, emissive4);
     #ifdef VOXEL_EMITTER_LIST
@@ -166,7 +166,7 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
     uint lane = gl_SubgroupInvocationID;
     uint other = lane ^ 2u;
     uvec4 live = subgroupBallot(true);
-    bool paired = sourceQuad && subgroupBallotBitExtract(live, other);
+    bool paired = subgroupBallotBitExtract(live, other);
     uint peer = paired ? other : lane;
     uvec4 peerData = subgroupShuffle(uvec4(slot, tint, emissive4, uint(wide)), peer);
     bool mergeable = paired && !wide && peerData == uvec4(slot, tint, emissive4, 0u)

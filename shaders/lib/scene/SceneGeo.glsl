@@ -40,7 +40,6 @@ vec2 faceLocalST(uint faceIdx, vec3 p) {
 
 // Sodium offsets both ends of an atlas interval by half an input step.
 // Use the compact encoding only when all four captured corners round-trip.
-const float TERRAIN_UV_INSET = 0.125 / 65536.0;
 
 vec2 compactFaceUV(uint desc, vec2 st, vec2 invAtlasSize) {
     uint xf = faceUVTransform(desc);
@@ -48,7 +47,8 @@ vec2 compactFaceUV(uint desc, vec2 st, vec2 invAtlasSize) {
     uv = mix(uv, 1.0 - uv, bvec2((xf & 2u) != 0u, (xf & 1u) != 0u));
     vec2 origin = vec2(faceTile(desc)) / 512.0;
     vec2 span = float(faceSizePixels(desc)) * invAtlasSize;
-    return origin + TERRAIN_UV_INSET + uv * (span - 2.0 * TERRAIN_UV_INSET);
+    vec2 inset = terrainInset(invAtlasSize);
+    return origin + inset + uv * (span - 2.0 * inset);
 }
 
 // st is canonical for the face. The source corner and the first edge
