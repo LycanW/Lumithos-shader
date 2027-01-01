@@ -1,124 +1,92 @@
 #ifndef LIB_EMITTER_TEXTURE_SAMPLING_GLSL
 #define LIB_EMITTER_TEXTURE_SAMPLING_GLSL
-
-#include "/lib/core/Color.glsl"
 #include "/lib/lighting/EmitterAtlas.glsl"
 
-float emitterMaterialMass(ivec2 lo, ivec2 hi, float prior) {
-    return luma(vec3(emitterAtlasRect(lo, hi).rgb))
-         + prior * float((hi.x - lo.x) * (hi.y - lo.y));
+// A measured surface is either uniform, a rectangular grid of coverage
+// words, or the inscribed support of a sub-grid texel. A small, continuous
+// uniform component covers every point, including unsampled slivers.
+// There is one draw; a visited dark point is never retried.
+const float EMITTER_UNIFORM_SHARE = 1.0 / 64.0;
+
+vec2 foldEmitterPoint(vec2 st, bool triangular) {
+    return triangular && st.x + st.y > 1.0 ? 1.0 - st : st;
 }
 
-// The forward sampler and reverse MIS use the same mass, including the
-// prior. The summed-area rectangle is immutable, so fetch its four corners once.
-float emitterCellMass(ivec2 start, ivec2 end, out float prior, out float count) {
-    ivec2 dims = end - start;
-    count = float(dims.x * dims.y);
-    float flux = emitterMaterialMass(start, end, 0.0);
-    prior = flux / (32.0 * count);
-    return flux + prior * count;
-}
-
-float emitterTexelMass(ivec2 a, ivec2 b, out float prior, out float count) {
-    ivec2 extent = b - a;
-    count = float(extent.x * extent.y);
-    float flux = 0.0;
-    for (int y = a.y; y < b.y; ++y)
-        for (int x = a.x; x < b.x; ++x)
-            flux += luma(emissiveAtlasTexel(ivec2(x, y)).rgb);
-    prior = flux / (32.0 * count);
-    return flux + prior * count;
-}
-
-// Bisect a scalar interval. Dynamic vector subscripts in the loop condition
-// can keep a 1-cell interval alive on the NVIDIA OpenGL compiler.
-int sampleEmitterAxis(ivec2 start, ivec2 end, bool splitX, float prior,
-                      inout float total, inout float u) {
-    int lo = splitX ? start.x : start.y;
-    int hi = splitX ? end.x : end.y;
-    // ceil(log2(width)) splits suffice, including non-power-of-two sprites.
-    for (int level = findMSB(hi - lo - 1); level >= 0 && hi - lo > 1; --level) {
-        int mid = (hi + lo) / 2;
-        ivec2 a = splitX ? ivec2(lo, start.y) : ivec2(start.x, lo);
-        ivec2 b = splitX ? ivec2(mid, end.y) : ivec2(end.x, mid);
-        float left = emitterMaterialMass(a, b, prior);
-        float draw = u * total;
-        if (draw < left) {
-            hi = mid;
-            total = left;
-        } else {
-            lo = mid;
-            draw -= left;
-            total -= left;
+uint maskBitRank(uint word, uint rank) {
+    uint bit = 0u;
+    for (uint stride = 16u; stride != 0u; stride >>= 1u) {
+        uint count = uint(bitCount(word & ((1u << stride) - 1u)));
+        if (rank >= count) {
+            word >>= stride;
+            rank -= count;
+            bit += stride;
         }
-        u = clamp(draw / total, 0.0, 0.99999994);
     }
-    return lo;
+    return bit;
 }
 
-// Warp a uniform surface point into a luminous part of the selected face.
-// Return 1 / PDF relative to uniform unit-face area, including the dark
-// fallback prior, so the direct-light estimator remains unbiased.
-vec2 sampleMaterialFace(uint desc, vec2 random, out float inversePdf) {
-    if (extendedFace(desc)) {
-        inversePdf = 1.0;
-        return random;
-    }
-    ivec2 size = lightList.atlasLayout.xy;
-    ivec2 cell = lightList.atlasLayout.zw;
-    ivec2 lo, hi;
-    cubeEmitterBounds(desc, size, lo, hi);
-    ivec2 span = hi - lo;
-    ivec2 a = lo, b = hi;
-    inversePdf = 1.0;
-    if (any(lessThanEqual(span, ivec2(0)))) return random;
+uvec2 emitterDimensions(uint size) { return uvec2(size & 65535u,size >> 16u); }
 
-    if (all(equal(lo % cell, ivec2(0))) && all(equal(hi % cell, ivec2(0)))) {
-        ivec2 start = lo / cell, end = hi / cell;
-        float prior, cells;
-        float root = emitterCellMass(start, end, prior, cells);
-        if (root <= 0.0) return random;
-        float total = root;
-        start.x = sampleEmitterAxis(start, end, true, prior, total, random.x);
-        end.x = start.x + 1;
-        start.y = sampleEmitterAxis(start, end, false, prior, total, random.y);
-        end.y = start.y + 1;
-        a = start * cell;
-        b = end * cell;
-        inversePdf = root / (total * cells);
-    }
+uint emitterBin(uvec2 dims, vec2 st) {
+    uvec2 xy = uvec2(clamp(st * vec2(dims),vec2(0),vec2(dims - 1u)));
+    return xy.x + dims.x * xy.y;
+}
 
-    // Condition on the *current level-zero* texels within the chosen cell.
-    // A small, unaligned sprite is handled here without leaking neighbors.
-    float prior, n;
-    float total = emitterTexelMass(a, b, prior, n);
-    vec2 pixel;
-    if (total > 0.0) {
-        float draw = random.x * total;
-        ivec2 chosen = b - 1;
-        float weight = prior;
-        bool found = false;
-        for (int y = a.y; y < b.y && !found; ++y) {
-            for (int x = a.x; x < b.x; ++x) {
-                weight = prior + luma(emissiveAtlasTexel(ivec2(x, y)).rgb);
-                if (draw < weight || all(equal(ivec2(x, y), b - 1))) {
-                    chosen = ivec2(x, y);
-                    found = true;
-                    break;
-                }
-                draw -= weight;
-            }
-        }
-        pixel = vec2(chosen) + vec2(clamp(draw / weight, 0.0, 0.99999994), random.y);
-        inversePdf *= total / (weight * n);
+bool emitterBit(uint pdf, uint bin) {
+    return (MASK_PAIR(pdf + 1u + (bin >> 5u)).x & (1u << (bin & 31u))) != 0u;
+}
+
+// Relative to uniform area on the actual primitive, including the
+// two-to-one fold from the square to a triangle. Both consumers use this.
+float emitterInverseDensity(uint pdf, vec2 st, bool triangular) {
+    if (pdf == 0u) return 1.0;
+    uvec2 h = MASK_PAIR(pdf);
+    float p;
+    if (h.x == 0u) {
+        vec2 a = uintBitsToFloat(MASK_PAIR(pdf+1u));
+        vec2 b = uintBitsToFloat(MASK_PAIR(pdf+2u));
+        p = all(greaterThanEqual(st,a)) && all(lessThan(st,b))
+            ? (triangular ? 0.5 : 1.0) / ((b.x-a.x)*(b.y-a.y)) : 0.0;
     } else {
-        pixel = vec2(a) + random * vec2(b - a);
+        uvec2 size = emitterDimensions(h.x);
+        float count = float(emitterBit(pdf,emitterBin(size,st)));
+        if (triangular) count = 0.5 * (count + float(emitterBit(pdf,emitterBin(size,1.0-st))));
+        p = count * float(size.x*size.y) / float(h.y);
     }
-    vec2 uv = (pixel - vec2(lo)) / vec2(span);
-    uint xf = faceUVTransform(desc);
-    if ((xf & 2u) != 0u) uv.x = 1.0 - uv.x;
-    if ((xf & 1u) != 0u) uv.y = 1.0 - uv.y;
-    return (xf & 4u) != 0u ? uv.yx : uv;
+    return 1.0 / mix(p,1.0,EMITTER_UNIFORM_SHARE);
 }
 
+vec2 drawEmitterST(uint pdf, bool triangular, vec2 u, out float inverseDensity) {
+    u = clamp(u,vec2(0),vec2(0.99999994));
+    inverseDensity = 1.0;
+    if (pdf == 0u) return foldEmitterPoint(u, triangular);
+    vec2 st;
+    if (u.x < EMITTER_UNIFORM_SHARE) {
+        u.x /= EMITTER_UNIFORM_SHARE;
+        st = foldEmitterPoint(u,triangular);
+    } else {
+        u.x = (u.x-EMITTER_UNIFORM_SHARE)/(1.0-EMITTER_UNIFORM_SHARE);
+        uvec2 h = MASK_PAIR(pdf);
+        if (h.x == 0u) {
+            st = mix(uintBitsToFloat(MASK_PAIR(pdf+1u)),uintBitsToFloat(MASK_PAIR(pdf+2u)),u);
+        } else {
+            uvec2 size = emitterDimensions(h.x);
+            float draw = u.x * float(h.y);
+            uint rank = min(uint(draw),h.y-1u);
+            uint lo = 0u, hi = (size.x*size.y-1u) >> 5u;
+            while (lo < hi) {
+                uint mid = (lo+hi) >> 1u;
+                if (rank < MASK_PAIR(pdf+1u+mid).y) hi = mid;
+                else lo = mid+1u;
+            }
+            uvec2 record = MASK_PAIR(pdf+1u+lo);
+            uint before = record.y - uint(bitCount(record.x));
+            uint bin = 32u*lo + maskBitRank(record.x,rank-before);
+            st = (vec2(bin%size.x,bin/size.x) + vec2(fract(draw),u.y)) / vec2(size);
+            st = foldEmitterPoint(st,triangular);
+        }
+    }
+    inverseDensity = emitterInverseDensity(pdf,st,triangular);
+    return st;
+}
 #endif

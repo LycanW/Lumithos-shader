@@ -33,10 +33,11 @@ layout(std430, binding = 9) readonly restrict buffer SourceScratch {
 
 #elif defined(LUMI_SCRATCH_LIGHT_MEASUREMENTS)
 
-// prepare2 through prepare2_b measure the retained sources and face slots.
-// PRIM_END + 6 * MAX_SCENE_LIGHTS fits in TOTAL_VOXELS.
+// prepare1_b expands coarse claims into sorted slots. prepare1_c replaces
+// a slot with the index of its first measured surface. CDF publication
+// consumes this list before prepare2_d starts building trace bounds.
 layout(std430,binding = 9) restrict buffer EmissionScratch {
-    uvec2 records[];
+    uint words[];
 } emitScratch;
 
 #elif defined(LUMI_SCRATCH_CELL_BOUNDS)

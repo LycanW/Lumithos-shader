@@ -190,7 +190,7 @@ TraceHit VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float
                         winner = curIdx | (uint(entityPriority) << 21u) | entityHit;
                         bestT = t;
                         #ifndef VOXEL_TRACE_VISIBILITY
-                            hitSample = VoxelHitSample(candidateNormal, hitUV, vec4(tex.rgb * tintSrgb, tex.a), primEmit);
+                            hitSample = VoxelHitSample(candidateNormal, vec2(0.0), hitUV, vec4(tex.rgb * tintSrgb, tex.a), primEmit);
                         #endif
                     }
                 }
@@ -316,7 +316,7 @@ TraceHit VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float
                         #endif
                         #ifndef VOXEL_TRACE_VISIBILITY
                             if (!primTrans) tex.a = 1.0;
-                            hitSample = VoxelHitSample(cross(e1, e2), hitUV, vec4(tex.rgb * tintSrgb, tex.a), primEmit);
+                            hitSample = VoxelHitSample(cross(e1, e2), vec2(isSceneQuad(traversal.x) ? u+v : u, v), hitUV, vec4(tex.rgb * tintSrgb, tex.a), primEmit);
                         #endif
                         #endif // VOXEL_TRACE_VISIBILITY
                     }
@@ -371,7 +371,7 @@ TraceHit VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float
                                     svTintAndSky = tint;
                                     if (planeT == tCur) transFilter = vec3(1.0);
                                     #ifndef VOXEL_TRACE_VISIBILITY
-                                        hitSample = VoxelHitSample(vec3(0.0),uv,vec4(color,trans ? tex.a : 1.0),block);
+                                        hitSample = VoxelHitSample(vec3(0.0),faceLocalST(uint(side),localHit),uv,vec4(color,trans ? tex.a : 1.0),block);
                                     #endif
                                     break;
                                 #endif

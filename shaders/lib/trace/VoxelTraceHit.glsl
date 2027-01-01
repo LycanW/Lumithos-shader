@@ -17,6 +17,7 @@ struct TraceHit {
     float dist;
     vec3  worldPos;
     vec3  normal;
+    vec2  emitterST; // Actual intersection parameters, also for an alias.
     vec3  albedo;
     vec3  throughput;
     float roughness;
@@ -42,6 +43,7 @@ TraceHit makeMissHit() {
     h.primitive = PRIM_END;
     h.dist = 1e6;
     h.worldPos = vec3(0.0);
+    h.emitterST = vec2(0);
     h.normal = vec3(0.0, 1.0, 0.0);
     h.albedo = vec3(0.0);
     h.throughput = vec3(1.0);
@@ -96,6 +98,7 @@ vec3 makeCornerSafeRayOrigin(vec3 worldPos, vec3 geoNormal, vec3 toCam, float ca
 
 struct VoxelHitSample {
     vec3 rawNormal;
+    vec2 emitterST;
     vec2 uv;
     vec4 tintedTexel;
     float emission;
@@ -106,6 +109,7 @@ TraceHit finishVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tint
                                VoxelHitSample hitSample, bool includeEntities) {
     TraceHit result = makeMissHit();
     result.hit = true;
+    result.emitterST = hitSample.emitterST;
     result.voxel = voxel;
     result.throughput = throughput;
     result.dist = distance;

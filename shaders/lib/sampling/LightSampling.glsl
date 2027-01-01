@@ -193,90 +193,33 @@ bool lumEmitterOfHit(TraceHit hit, out uint rawIdx) {
     return true;
 }
 
-// Fetch the face descriptor stored in the hit voxel's SurfaceVoxel.
-uint hitFaceDescriptor(ivec3 voxel, uint face) {
-    if (!inVoxelBounds(voxel)) return 0u;
-    return readSurfaceFace(voxelLinearIndex(voxel), face);
-}
-
-// Reverse texel/area factor of sampleMaterialFace at the hit's face coordinate.
-float lumMaterialFaceInversePdfAt(uint desc, vec2 st) {
-    if (extendedFace(desc)) return 1.0;
-    ivec2 size = lightList.atlasLayout.xy;
-    ivec2 cell = lightList.atlasLayout.zw;
-    ivec2 lo, hi;
-    cubeEmitterBounds(desc, size, lo, hi);
-    ivec2 span = hi - lo;
-    if (any(lessThanEqual(span, ivec2(0)))) return 1.0;
-
-    vec2 uv = st;
-    uint xf = faceUVTransform(desc);
-    if ((xf & 4u) != 0u) uv = uv.yx;
-    if ((xf & 2u) != 0u) uv.x = 1.0 - uv.x;
-    if ((xf & 1u) != 0u) uv.y = 1.0 - uv.y;
-    vec2 px = vec2(lo) + clamp(uv, vec2(0.0), vec2(0.999999)) * vec2(span);
-
-    bool aligned = all(equal(lo % cell, ivec2(0))) && all(equal(hi % cell, ivec2(0)));
-    ivec2 a = lo, b = hi;
-    float cellProbability = 1.0, cells = 1.0;
-    if (aligned) {
-        ivec2 start = lo / cell, end = hi / cell;
-        float prior;
-        float root = emitterCellMass(start, end, prior, cells);
-        if (root <= 0.0) return 1.0;
-        ivec2 chosen = clamp(ivec2(floor(px / vec2(cell))), start, end - ivec2(1));
-        cellProbability = emitterMaterialMass(chosen, chosen + ivec2(1), prior) / root;
-        a = chosen * cell;
-        b = min((chosen + ivec2(1)) * cell, hi);
-    }
-
-    float prior, n;
-    float total = emitterTexelMass(a, b, prior, n);
-    if (total <= 0.0) return 1.0;
-    ivec2 texel = clamp(ivec2(floor(px)), a, b - ivec2(1));
-    float weight = prior + luma(emissiveAtlasTexel(texel).rgb);
-    if (!aligned) return total / max(weight * n, 1e-20);
-    float density = cellProbability * (weight / total) * cells * n;
-    return 1.0 / max(density, 1e-20);
-}
-
+// Use the exact surface address and parameters the traversal resolved.
+// Spatial aliases share the owner's interval, never another copy of its PDF.
 float lumReverseInverseAreaPdf(uint rawIdx, TraceHit hit, vec3 receiverWorld) {
     uvec4 shape = lightList.shapes[rawIdx];
-    float mass = emitterHitMass(shape, hit);
+    uint interval;
+    float mass = emitterHitInterval(shape,hit,interval);
     if (mass <= 0.0) return 0.0;
     if (hit.fromTrack2) {
-        ScenePrim primitive = readScenePrimitive(hit.primitive);
+        ScenePrim prim = readScenePrimitive(hit.primitive);
         vec3 p0, e1, e2;
-        unpackScenePrimGeo(primitive.geo, primitive.traversal.x, p0, e1, e2);
-        float area = emitterPrimitiveArea(length(cross(e1, e2)), isSceneQuad(primitive.traversal.x));
-        return emitterPrimitiveInversePdf(area, uintBitsToFloat(shape.z), mass);
+        unpackScenePrimGeo(prim.geo,prim.traversal.x,p0,e1,e2);
+        bool quad = isSceneQuad(prim.traversal.x);
+        float area = emitterPrimitiveArea(length(cross(e1,e2)),quad);
+        float factor = emitterInverseDensity(INTERVAL_DENSITY(interval),hit.emitterST,!quad);
+        return factor * emitterPrimitiveInversePdf(area,uintBitsToFloat(shape.z),mass);
     }
-    ivec3 voxel = hit.voxel;
     uint face = hit.primitive;
-    uint mask = shape.x & 63u;
-    vec3 receiverLocal = worldToVoxelPos(receiverWorld) - vec3(voxel);
+    vec3 receiverLocal = worldToVoxelPos(receiverWorld) - vec3(hit.voxel);
     if ((shape.x & EMITTER_CUBE) == 0u) {
         if (frontEmitterFaces(1u << face,receiverLocal) == 0u) return 0.0;
-        return uintBitsToFloat(shape.z)/mass;
+        return (uintBitsToFloat(shape.z)/mass) * emitterInverseDensity(INTERVAL_DENSITY(interval),hit.emitterST,false);
     }
-    uint faces = frontEmitterFaces(mask, receiverLocal);
+    uint faces = frontEmitterFaces(shape.x & 63u,receiverLocal);
     if ((faces & (1u << face)) == 0u) return 0.0;
     uvec3 sides;
     vec3 w = frontFaceWeights(faces,shape.z,sides);
-    float totalW = w.x + w.y + w.z;
-    float invFacePick = totalW / mass;
-    float invTex = 1.0;
-    if ((shape.x & EMITTER_MATERIAL_BIT) != 0u) {
-        vec3 T, B;
-        faceBasis(face, T, B);
-        vec3 normal = faceIndexToNormal(face);
-        vec3 local = worldToVoxelPos(hit.worldPos) - vec3(voxel);
-        vec3 rel = local - (0.5 + 0.5 * normal);
-        vec2 st = vec2(dot(rel, T), dot(rel, B)) + 0.5;
-        st = clamp(st, vec2(0.0), vec2(0.999999));
-        invTex = lumMaterialFaceInversePdfAt(hitFaceDescriptor(voxel, face), st);
-    }
-    return invFacePick * invTex;
+    return ((w.x+w.y+w.z)/mass)*emitterInverseDensity(FACE_DENSITY(rawIdx,face),hit.emitterST,false);
 }
 
 // The competing light density, including face selection, is defined

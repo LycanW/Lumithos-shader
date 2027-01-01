@@ -8,6 +8,7 @@
 #include "/lib/trace/Raytrace.glsl"
 #include "/lib/lighting/EmitterContribution.glsl"
 #include "/lib/lighting/EmitterTextureSampling.glsl"
+#include "/lib/lighting/EmitterMaterial.glsl"
 
 struct EmitterSample {
     vec3 position;
@@ -25,47 +26,20 @@ struct EmitterSample {
 const float CAMERA_PROBE_LOD = 1.0;
 
 bool evaluateEmitterMaterial(EmitterSample point, float atlasLod, ivec2 specSize, out vec3 albedo, out float emission) {
-    vec4 tex = textureLod(lumiBlockAtlas, point.uv, atlasLod);
-    if (tex.a < 0.1) return false;
-    albedo = srgbToLinear(tex.rgb * point.tint);
-    float coverage = point.translucent ? tex.a : 1.0;
-    bool authored;
-    emission = lightTexelEmission(point.uv, specSize, point.blockEmission * coverage, albedo, authored);
-    return !(emission <= 0.0 || maxOf(albedo) <= 0.0);
+    EmitterMaterial m = EmitterMaterial(point.uv,point.tint,point.blockEmission,point.translucent);
+    emission = readEmitterMaterial(m,atlasLod,specSize,albedo);
+    return emission > 0.0;
 }
 
-EmitterSample sampleEmitterFace(ivec3 voxel, uint face, vec2 faceST, float invFacePickPdf, bool useTextureMass, float atlasLod) {
-    EmitterSample samplePoint;
-    samplePoint.primitive = PRIM_END;
-    vec3 voxelOrigin = vec3(voxel);
-    vec3 normal = faceIndexToNormal(face);
-    vec3 tangent, bitangent;
-    faceBasis(face, tangent, bitangent);
-    float inverseTexPdf = 1.0;
+EmitterSample sampleEmitterFace(ivec3 voxel, uint face, vec2 random, float invFacePickPdf, uint pdf, float atlasLod) {
+    float factor;
+    vec2 st = drawEmitterST(pdf,false,random,factor);
+    vec3 n = faceIndexToNormal(face), t, b;
+    faceBasis(face,t,b);
     uint slot = voxelLinearIndex(voxel);
-    uint desc = readSurfaceFace(slot, face);
-    if (useTextureMass) {
-        faceST = sampleMaterialFace(desc, faceST, inverseTexPdf);
-    }
-    float u = faceST.x;
-    float v = faceST.y;
-    vec3 local = 0.5 + normal * 0.5 + tangent * (u - 0.5) + bitangent * (v - 0.5);
-
-    vec2 invAtlas = 1.0 / vec2(sceneAtlasSize());
-    bool tinted;
-    uint tint;
-    do {
-        tint = surfacePool.surfaces[slot].tintAndSky;
-        samplePoint.uv = decodeFaceAtlasUV(desc, face, local, invAtlas, tint, tinted,
-                                           samplePoint.translucent, samplePoint.blockEmission);
-        desc = nextFaceMaterial(desc);
-        if (desc == 0u || textureLod(lumiBlockAtlas,samplePoint.uv,atlasLod).a >= 0.1) break;
-    } while (true);
-    samplePoint.position = voxelOrigin + local;
-    samplePoint.normal = normal;
-    samplePoint.tint = unpackFaceTint(tint, tinted);
-    samplePoint.inverseAreaPdf = invFacePickPdf * inverseTexPdf;
-    return samplePoint;
+    EmitterMaterial m = emitterFaceMaterial(readSurfaceFace(slot,face),surfacePool.surfaces[slot].tintAndSky,st,atlasLod);
+    vec3 point = vec3(voxel) + 0.5 + n*0.5 + t*(st.x-0.5) + b*(st.y-0.5);
+    return EmitterSample(point,n,m.uv,m.tint,m.block,invFacePickPdf*factor,m.translucent,PRIM_END);
 }
 
 // An irregular distribution may also contain complete faces from the
@@ -97,7 +71,7 @@ EmitterSample sampleEmitterPrimitive(uvec4 shape, vec3 voxelOrigin, vec3 receive
     if ((entry.x & EMITTER_CUBE) != 0u) {
         uint face = entry.x & 7u;
         if (frontEmitterFaces(1u<<face,receiver-voxelOrigin) == 0u) return samplePoint;
-        return sampleEmitterFace(ivec3(voxelOrigin),face,vec2(u0,random.y),totalFlux/triFlux,false,atlasLod);
+        return sampleEmitterFace(ivec3(voxelOrigin),face,vec2(u0,random.y),totalFlux/triFlux,INTERVAL_DENSITY(start+lo),atlasLod);
     }
     vec3 p0, e1, e2;
     vec2 uv0, uv1, uv2;
@@ -120,19 +94,11 @@ EmitterSample sampleEmitterPrimitive(uvec4 shape, vec3 voxelOrigin, vec3 receive
     float area = emitterPrimitiveArea(crossLen, isQuad);
     float inversePdf = emitterPrimitiveInversePdf(area, totalFlux, triFlux);
     if (inversePdf <= 0.0) return samplePoint;
-    vec3 local;
-    vec2 sUV;
-    if (isQuad) {
-        vec2 st = vec2(u0, random.y);
-        local = p0 + e1 * (st.x - st.y) + e2 * st.y;
-        sUV = uv0 + (uv1 - uv0) * st.x + (uv2 - uv1) * st.y;
-    } else {
-        float root = sqrt(u0);
-        float u = root * random.y;
-        float v = root - u;
-        local = p0 + e1 * u + e2 * v;
-        sUV = uv0 * (1.0 - root) + uv1 * u + uv2 * v;
-    }
+    float factor;
+    vec2 st = drawEmitterST(INTERVAL_DENSITY(start+lo),!isQuad,vec2(u0,random.y),factor);
+    vec3 local = p0 + e1 * (isQuad ? st.x-st.y : st.x) + e2 * st.y;
+    vec2 sUV = emitterMappedUV(uv0,uv1,uv2,isQuad,st);
+    inversePdf *= factor;
     vec3 normal = crossN / crossLen;
     if (sharedMaterial(prim.material) && !inVoxelBounds(ivec3(floor(voxelOrigin + local - normal*0.00001))))
         return samplePoint;
@@ -165,7 +131,7 @@ EmitterSample sampleEmitterSurface(uint rawIdx, ivec3 voxel, vec3 receiver, vec2
     float faceW = w[a];
     drawW -= (a == 0u ? 0.0 : (a == 1u ? w.x : w.x + w.y));
     vec2 st = vec2(clamp(drawW/faceW,0.0,0.99999994),random.y);
-    return sampleEmitterFace(voxel,face,st,totalW/faceW,(shape.x & EMITTER_MATERIAL_BIT) != 0u,0.0);
+    return sampleEmitterFace(voxel,face,st,totalW/faceW,FACE_DENSITY(rawIdx,face),0.0);
 }
 
 #endif

@@ -9,7 +9,8 @@ float emitterPrimitiveArea(float crossLength, bool isQuad) {
     return (isQuad ? 1.0 : 0.5) * crossLength;
 }
 
-// A CDF interval selects a single primitive, then a uniform point on it.
+// Inverse primitive-selection probability times area. The surface
+// proposal contributes its own density relative to uniform area.
 float emitterPrimitiveInversePdf(float area, float totalFlux, float primitiveFlux) {
     if (area <= 0.0 || primitiveFlux <= 0.0) return 0.0;
     return area * (totalFlux / primitiveFlux);

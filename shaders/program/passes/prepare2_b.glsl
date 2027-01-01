@@ -26,18 +26,18 @@ void main() {
     if ((shape.x & EMITTER_CUBE) == 0u) {
         uint dst = shape.y;
         float prefix = 0.0;
-        for (uint f = 0u; f < 6u; ++f) {
-            float flux = uintBitsToFloat(MEASURED_FACE(idx,f));
-            if (flux > 0.0) appendInterval(dst,prefix,total,flux,emitterFaceRef(f),PRIM_END);
-        }
-        for (uint id = head; id != PRIM_END; id = PRIM_TRAVERSAL(id).y) {
-            uvec2 record = MEASURED_PRIM(id);
-            if (record.x == 0u) continue;
-            if (record.y != PRIM_END) {
-                PRIM_TRAVERSAL(id).x |= PRIM_HAS_REVERSE;
-                PRIM_TRAVERSAL(record.y).x |= PRIM_HAS_REVERSE;
+        uint first = OWNER_HEAD(idx);
+        for (uint i = first; i != 0u; i = MOMENT_NEXT(i)) {
+            float mass = uintBitsToFloat(MOMENT_MASS(i));
+            if (mass <= 0.0) continue;
+            uint src = MOMENT_SOURCE(i);
+            uint back = MOMENT_BACK(i);
+            if (back != PRIM_END) {
+                PRIM_TRAVERSAL(src).x |= PRIM_HAS_REVERSE;
+                PRIM_TRAVERSAL(back).x |= PRIM_HAS_REVERSE;
             }
-            appendInterval(dst,prefix,total,uintBitsToFloat(record.x),id,record.y);
+            INTERVAL_DENSITY(dst) = MOMENT_PDF(i);
+            appendInterval(dst,prefix,total,mass,src,back);
         }
         lightList.shapes[idx].z = floatBitsToUint(prefix);
     }

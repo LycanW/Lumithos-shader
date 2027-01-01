@@ -109,21 +109,6 @@ vec4 sumEmissiveAtlasRect(ivec2 lo, ivec2 hi) {
     return sum;
 }
 
-vec4 cubeEmitterMoment(uint desc, ivec2 atlasPixels) {
-    ivec2 lo, hi, start, end;
-    uvec4 moment = cubeAtlasSum(desc, atlasPixels, lo, hi, start, end);
-    if (moment.w == 0u) return vec4(0.0);
-    ivec2 cell = lightList.atlasLayout.zw;
-    if (all(equal(lo, start * cell)) && all(equal(hi, end * cell))) {
-        ivec2 span = end - start;
-        return vec4(moment) / (EMITTER_ATLAS_SCALE * float(span.x * span.y));
-    }
-    // Partial cells must not include the glow of a neighboring sprite.
-    vec4 sum = sumEmissiveAtlasRect(lo, hi);
-    ivec2 size = hi - lo;
-    return sum / float(size.x * size.y);
-}
-
 #ifdef STAGE_EMITTER_ATLAS_BUILD
 shared uvec4 emitterAtlasScan[128];
 

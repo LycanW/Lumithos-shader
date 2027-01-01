@@ -1,13 +1,9 @@
 #include "/program/IrisBindings.glsl"
-#include "/lib/lighting/EmitterOrder.glsl"
-layout(local_size_x = 512) in;
-#include "/lib/lighting/EmitterScan.glsl"
-const ivec3 workGroups = ivec3(1, 1, 1);
+layout(local_size_x = 64) in;
+const ivec3 workGroups = ivec3(4096,1,1);
+#include "/lib/lighting/EmitterMeasure.glsl"
 
 void main() {
-    if (lightList.lightCount <= MAX_SCENE_LIGHTS) return;
-    uint lane = gl_LocalInvocationIndex;
-    uint base = emitterExclusiveScan(lightList.pending[lane]);
-    lightList.pending[lane] = base;
-    if (lane == 0u) lightList.lightCount = emitterScanTotal();
+    for (uint i = gl_WorkGroupID.x; i < lightList.lightCount; i += gl_NumWorkGroups.x)
+        measureOwner(i,false);
 }

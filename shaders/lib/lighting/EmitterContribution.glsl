@@ -54,7 +54,8 @@ ivec3 emitterHitVoxel(TraceHit hit) {
     return sceneSourceCell(hit.voxel, m);
 }
 
-float emitterHitMass(uvec4 shape, TraceHit hit) {
+float emitterHitInterval(uvec4 shape, TraceHit hit, out uint interval) {
+    interval = 0u;
     if ((shape.x & EMITTER_CUBE) != 0u) {
         if (hit.fromTrack2) return 0.0;
         uint face = hit.primitive;
@@ -65,10 +66,17 @@ float emitterHitMass(uvec4 shape, TraceHit hit) {
     uint count = shape.x & 0x00ffffffu;
     for (uint k = 0u; k < count; ++k) {
         uint index = shape.y+k;
-        if (EMITTER_TRI(index).x == source || EMITTER_BACK(index) == source)
+        if (EMITTER_TRI(index).x == source || EMITTER_BACK(index) == source) {
+            interval = index;
             return emitterInterval(shape.y,k);
+        }
     }
     return 0.0;
+}
+
+float emitterHitMass(uvec4 shape, TraceHit hit) {
+    uint interval;
+    return emitterHitInterval(shape,hit,interval);
 }
 
 #endif

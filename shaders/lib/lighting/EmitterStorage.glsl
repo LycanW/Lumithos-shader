@@ -48,10 +48,19 @@ const uint LIGHT_TAIL_HISTORY_BASE = LIGHT_TAIL_ATLAS_BASE + 2u * uint(EMITTER_A
 const uint LIGHT_TAIL_FACE_BASE = LIGHT_TAIL_HISTORY_BASE + 2u * MAX_SCENE_LIGHTS;
 const uint LIGHT_TAIL_GRID_BASE = LIGHT_TAIL_FACE_BASE + 12u * MAX_SCENE_LIGHTS;
 
-void storeFaceRadiance(uint light, uint face, vec3 integrated) {
+// After the eight grid jobs, one address per mixed interval and an arena
+// of per-surface masks. Pure cube faces store the address beside radiance.
+const uint LIGHT_TAIL_DENSITY_BASE = LIGHT_TAIL_GRID_BASE + 8u * (8u + MAX_SCENE_LIGHTS);
+const uint LIGHT_TAIL_MASK_BASE = LIGHT_TAIL_DENSITY_BASE + MAX_EMITTER_TRIANGLES / 2u;
+const uint EMITTER_MASK_PAIRS = 1572864u;
+#define INTERVAL_DENSITY(i) lightList.tail[LIGHT_TAIL_DENSITY_BASE + (uint(i) >> 1u)][uint(i) & 1u]
+#define MASK_PAIR(i) lightList.tail[LIGHT_TAIL_MASK_BASE + (i)]
+#define FACE_DENSITY(i,f) lightList.tail[LIGHT_TAIL_FACE_BASE + 2u * (6u * (i) + (f)) + 1u].y
+
+void storeFaceRadiance(uint light, uint face, vec3 integrated, uint density) {
     uint i = LIGHT_TAIL_FACE_BASE + 2u * (6u * light + face);
     lightList.tail[i] = floatBitsToUint(integrated.xy);
-    lightList.tail[i + 1u] = uvec2(floatBitsToUint(integrated.z), 0u);
+    lightList.tail[i + 1u] = uvec2(floatBitsToUint(integrated.z), density);
 }
 
 vec3 faceRadiance(uint light, uint face) {

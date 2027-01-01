@@ -13,19 +13,21 @@ const ivec3 workGroups = ivec3(128, 1, 1);
 void joinTerrainCorners(uint index) {
     uint lane = gl_SubgroupInvocationID;
     uint corner = lane & 3u;
-    uint first = TERRAIN_START + 2u * index;
-    uint token = terrainScratch.rows[first].w & 0x003fffffu;
+    uvec4 key, unused;
+    loadTerrainCorner(index,key,unused);
+    uint token = key.w & 0x003fffffu;
     uint link = TERRAIN_HEAD(terrainBucket(token));
     bool seen = false;
     bool conflict = false;
     TerrainVertex v;
     bool owner = false;
     while (link != 0u) {
-        uint row = TERRAIN_START + 2u * (link - 1u);
-        uvec4 a = terrainScratch.rows[row], b = terrainScratch.rows[row + 1u];
+        uint current = link - 1u;
+        uvec4 a, b;
+        loadTerrainCorner(current,a,b);
         link = b.w;
         if ((a.w & 0x003fffffu) != token) continue;
-        if (!owner && row != first) return;
+        if (!owner && current != index) return;
         owner = true;
         if (((a.w >> 22u) & 3u) != corner) continue;
         TerrainVertex next = TerrainVertex(uintBitsToFloat(a.xyz), uintBitsToFloat(b.xy), b.z, a.w >> 24u);
