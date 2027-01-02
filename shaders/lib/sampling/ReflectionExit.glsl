@@ -43,12 +43,22 @@ float openAirEvidence(vec3 start, vec3 dir, float span) {
 }
 #endif
 
-float reflectionExitVisibility(float skyLight, vec3 origin, vec3 dir, vec2 interval, bool airPath) {
+float reflectionExitVisibility(float skyLight, vec3 origin, vec3 dir, float exitDistance, bool airPath) {
     float prior = reflectionSkyVisibility(skyLight);
     #ifdef LUMITHOS_OVERWORLD
-        float span = interval.y - interval.x;
-        if (!airPath || prior >= 1.0 || interval.x >= 1.0 || span <= 0.0) return prior;
-        vec3 start = worldToVoxelPos(origin) + interval.x * dir;
+        if (!airPath || prior >= 1.0 || exitDistance <= 0.0) return prior;
+        vec3 start = worldToVoxelPos(origin);
+        float entry = 0.0;
+        // Only an outside origin needs the entry distance. Recover it here
+        // rather than carrying it through every traversal and material hit.
+        if (!inVoxelBounds(ivec3(floor(start)))) {
+            float unused;
+            vec3 nearPlanes = voxelGridNearPlanes(start, 1.0 / voxelSafeDirection(dir), unused);
+            entry = max(maxOf(nearPlanes), 0.0);
+            if (entry >= 1.0 || exitDistance <= entry) return prior;
+            start += entry * dir;
+        }
+        float span = exitDistance - entry;
         float confidence = openAirEvidence(start, dir, span);
         // A ray may pass through open space before travelling beneath an
         // unrelated overhang. A covered tunnel offers neither observation.
@@ -56,7 +66,7 @@ float reflectionExitVisibility(float skyLight, vec3 origin, vec3 dir, vec2 inter
             confidence = max(confidence, openAirEvidence(start, dir, 0.5 * span));
         }
         // Reduce confidence for the first unobserved cell of an outside ray.
-        return mix(prior, 1.0, confidence * (1.0 - smoothstep(0.0, 1.0, interval.x)));
+        return mix(prior, 1.0, confidence * (1.0 - smoothstep(0.0, 1.0, entry)));
     #else
         return prior;
     #endif

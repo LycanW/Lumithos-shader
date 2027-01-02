@@ -11,7 +11,7 @@ const uint cloudSitesPerPage = uint(cloudPageSide * cloudPageSide);
 const uint cloudPartialSites = cloudSitesPerPage / uint(cloudUpdatePeriod);
 const uint cloudNoPage = cloudPageCount;
 
-#ifdef SCREEN_CLOUD_TILES_WRITE
+#if defined(SCREEN_CLOUD_TILES_WRITE) || defined(STAGE_OPAQUE_SPECULAR)
 layout(std430, binding = 6) buffer ScreenCloudTiles {
 #else
 layout(std430, binding = 6) readonly buffer ScreenCloudTiles {
@@ -64,6 +64,19 @@ uvec4 cloudAtlasPages(ivec2 lo, ivec2 hi) {
                  a.x + b.y * cloudPageGrid.x, b.x + b.y * cloudPageGrid.x);
 }
 
+#if defined(SCREEN_CLOUD_TILES_WRITE) || defined(STAGE_OPAQUE_SPECULAR)
+uvec4 cloudDistinctPages(uvec4 pages) {
+    bool acrossX = pages.y != pages.x;
+    bool acrossY = pages.z != pages.x;
+    return uvec4(pages.x, acrossX ? pages.y : cloudNoPage, acrossY ? pages.z : cloudNoPage,
+                 acrossX && acrossY ? pages.w : cloudNoPage);
+}
+
+void requestCloudPage(uint page) {
+    atomicOr(cloudTiles.words[page], 1u);
+}
+#endif
+
 #if !defined(SCREEN_CLOUD_TILES_WRITE) && !defined(NUBIS_WRITE_DOMAIN) && !defined(STAGE_NUBIS_WEATHER_WRITE) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
 #include "/lib/environment/Clouds.glsl"
 
@@ -94,6 +107,15 @@ vec4 cloudAtlasResolve(vec2 uv, vec3 ray, vec3 airlight) {
     vec2 f;
     cloudAtlasTaps(cloudAtlasChart(uv), lo, hi, f);
     uvec4 pages = cloudAtlasPages(lo, hi);
+    #ifdef STAGE_OPAQUE_SPECULAR
+        // D2 reads the previous atlas. Request the exact footprint of
+        // this visible sky ray for the update after D14's screen demand.
+        uvec4 request = cloudDistinctPages(pages);
+        requestCloudPage(request.x);
+        if (request.y != cloudNoPage) requestCloudPage(request.y);
+        if (request.z != cloudNoPage) requestCloudPage(request.z);
+        if (request.w != cloudNoPage) requestCloudPage(request.w);
+    #endif
     uint cut = cloudCutStamp(), now = cloudFrameStamp();
     bool ra = cloudPageReady(pages.x, cut, now);
     bool rb = pages.y == pages.x ? ra : cloudPageReady(pages.y, cut, now);

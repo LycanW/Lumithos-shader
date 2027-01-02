@@ -39,22 +39,16 @@ TraceHit VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float
     if (!inVoxelBounds(vCoord)) return vec3(0.0);
     if (targetDist <= 0.0) return throughput;
     #else
-    float gridEntry = 0.0;
     if (!inVoxelBounds(vCoord)) {
-        vec3 boxMax = vec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ);
-        vec3 t0 = (vec3(0.0) - vOrigin) * invDir;
-        vec3 t1 = (boxMax - vOrigin) * invDir;
-        vec3 tMinV = min(t0, t1);
-        vec3 tMaxV = max(t0, t1);
+        float tExit;
+        vec3 tMinV = voxelGridNearPlanes(vOrigin, invDir, tExit);
         float tEnter = maxOf(tMinV);
-        float tExit  = minOf(tMaxV);
         if (tExit < max(tEnter, 0.0)) {
             TraceHit miss = makeMissHit();
             miss.exitedGrid = true;
             return miss;
         }
-        gridEntry = max(tEnter, 0.0);
-        tCur = gridEntry + 1e-4;
+        tCur = max(tEnter, 0.0) + 1e-4;
         vCoord = ivec3(floor(vOrigin + safeDir * tCur));
         if (!inVoxelBounds(vCoord)) {
             TraceHit miss = makeMissHit();
@@ -425,7 +419,7 @@ TraceHit VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float
         result.exitedGrid = true;
         // Empty-space boxes are clipped to the grid by prepare1. Only a
         // crossing made by the traversal establishes a covered interval.
-        result.exitInterval = vec2(gridEntry, tCur);
+        result.exitDistance = tCur;
     } else {
         result.worldPos = voxelToWorldPos(vOrigin + safeDir * tCur);
         result.dist = tCur;

@@ -57,7 +57,11 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
     entityPose = 0u;
     sky = ReflectionExit(vec3(0.0), 0.0);
     vec3 lightDir = getShadowLightDir();
-    for (int bounce = 0; bounce < SPECULAR_BOUNCES; ++bounce) {
+    // A path leaves the volume at most once. Separate terminal sky work
+    // from the material loop; zero distance still permits the local prior.
+    float exitDistance = -1.0;
+    int bounce = 0;
+    for (; bounce < SPECULAR_BOUNCES; ++bounce) {
         float specLod = roughness < 0.25 ? 0.0 : 1.0;
         #if defined(LUMI_SPECULAR_NEE) && SPECULAR_LOBE_MODE == 0
             if (bounce == 0) specLod = LUM_CONNECTION_LOD;
@@ -70,11 +74,7 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
         // The spatial filter reconstructs the first hit position along the original ray.
         if (bounce == 0) hitDist = hit.hit ? hit.dist : (hit.exitedGrid ? 65504.0 : 0.0);
         if (hit.exitedGrid && !hit.hit) {
-            float visibility = reflectionExitVisibility(skyLight, rayOrig, rayDir, hit.exitInterval, airPath);
-            if (bounce == 0) sky = ReflectionExit(throughput, visibility);
-            #if SPECULAR_BOUNCES > 1
-            else if (visibility > 0.0) radiance += throughput * visibility * diffuseSky(rayDir);
-            #endif
+            exitDistance = hit.exitDistance;
             break;
         }
         if (hit.hit && hit.dist <= 0.0) break;
@@ -185,6 +185,13 @@ vec3 traceVoxelReflectionEx(vec3 rayOrig, vec3 rayDir, float roughness, ivec2 bn
             rayDir = nextDir;
             skyLight = hit.skyLight;
             roughness = max(roughness, hit.roughness);
+        #endif
+    }
+    if (exitDistance >= 0.0) {
+        float visibility = reflectionExitVisibility(skyLight, rayOrig, rayDir, exitDistance, airPath);
+        if (bounce == 0) sky = ReflectionExit(throughput, visibility);
+        #if SPECULAR_BOUNCES > 1
+        else if (visibility > 0.0) radiance += throughput * visibility * diffuseSky(rayDir);
         #endif
     }
     return radiance;

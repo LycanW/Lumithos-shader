@@ -1,9 +1,6 @@
 
 #include "/program/IrisBindings.glsl"
-#include "/lib/surface/ViewDirections.glsl"
 #include "/lib/frame/Projection.glsl"
-#include "/lib/surface/GBuffer.glsl"
-#include "/lib/surface/SpecularResponse.glsl"
 #include "/lib/environment/Clouds.glsl"
 #include "/lib/compat/DistantDepth.glsl"
 #include "/lib/surface/GBufferEncoding.glsl"
@@ -24,11 +21,7 @@ uvec4 cloudFootprintRequests(vec3 ray) {
     ivec2 lo, hi;
     vec2 f;
     cloudAtlasTaps(cloudChartPoint(ray), lo, hi, f);
-    uvec4 pages = cloudAtlasPages(lo, hi);
-    bool acrossX = pages.y != pages.x;
-    bool acrossY = pages.z != pages.x;
-    return uvec4(pages.x, acrossX ? pages.y : cloudNoPage, acrossY ? pages.z : cloudNoPage,
-                 acrossX && acrossY ? pages.w : cloudNoPage);
+    return cloudDistinctPages(cloudAtlasPages(lo, hi));
 }
 
 uint classifyScreenCloud(ivec2 px, vec3 ray) {
@@ -77,24 +70,6 @@ void main() {
             if (ray.y > 0.0 || cloudDomeIncludesLowerHemisphere()) {
                 request = cloudFootprintRequests(ray);
             } else route = cloudNoSample;
-        } else if (isEyeInWater == 0) {
-            // Demand-page reflected sky directions for smooth opaque mirrors so mirror sky
-            // reflections sample the 1536x512 angular cloud cache instead of the 128x64 dome.
-            float roughness, f0Raw;
-            bool isHand;
-            readGBufferSpecMask(px, roughness, f0Raw, isHand);
-            // A smooth ray can leave a dark room through a window. Do not
-            // use the receiver lightmap to veto its directional cloud page.
-            if (usesMirrorDirection(roughness) && hasSpecularTrace(roughness, f0Raw, isHand)) {
-                vec3 geoNormal, shadeNormal;
-                readGBufferNormals(px, geoNormal, shadeNormal);
-                vec3 viewDir = -ray;
-                shadeNormal = fixGrazingShadeNormal(shadeNormal, geoNormal, viewDir);
-                vec3 reflDir = clampReflectionAboveGeo(reflect(ray, shadeNormal), geoNormal, viewDir);
-                if (cloudDomeCovers(reflDir, cloudDomeIncludesLowerHemisphere())) {
-                    request = cloudFootprintRequests(reflDir);
-                }
-            }
         }
         ivec2 scratchPx = px + scratchRightOffset();
         if (all(lessThan(scratchPx, imageSize(scratchImg)))) {
@@ -110,7 +85,7 @@ void main() {
     for (int tap = 0; tap < 4; ++tap) {
         uint page = request[tap];
         if (page == cloudNoPage || any(equal(uvec4(page), left)) || any(equal(uvec4(page), up))) continue;
-        atomicOr(cloudTiles.words[page], 1u);
+        requestCloudPage(page);
     }
     #else
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);

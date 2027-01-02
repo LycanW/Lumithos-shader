@@ -12,7 +12,7 @@ const uint VGR_ENTITY_HIT = 1u << 24u;
 struct TraceHit {
     bool  hit;
     bool  exitedGrid;
-    vec2  exitInterval; // Distances along an escaping ray. Empty for a miss that never entered.
+    float exitDistance; // Zero unless traversal actually crossed the grid boundary.
     bool  fromTrack2;
     uint  primitive; // Track 2 pool index or Track 1 source side. PRIM_END for a miss.
     float dist;
@@ -40,7 +40,7 @@ TraceHit makeMissHit() {
     TraceHit h;
     h.hit = false;
     h.exitedGrid = false;
-    h.exitInterval = vec2(0.0);
+    h.exitDistance = 0.0;
     h.fromTrack2 = false;
     h.primitive = PRIM_END;
     h.dist = 1e6;
@@ -83,6 +83,16 @@ vec3 voxelSafeDirection(vec3 rayDir) {
         abs(rayDir.y) < 1e-6 ? (rayDir.y < 0.0 ? -1e-6 : 1e-6) : rayDir.y,
         abs(rayDir.z) < 1e-6 ? (rayDir.z < 0.0 ? -1e-6 : 1e-6) : rayDir.z
     );
+}
+
+// The outside entry test and the sky query must agree on the near planes.
+// All distances are relative to the original ray, also for secondary hits.
+vec3 voxelGridNearPlanes(vec3 origin, vec3 invDir, out float exitT) {
+    vec3 boxMax = vec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ);
+    vec3 t0 = (vec3(0.0) - origin) * invDir;
+    vec3 t1 = (boxMax - origin) * invDir;
+    exitT = minOf(max(t0, t1));
+    return min(t0, t1);
 }
 
 vec3 makeCornerSafeRayOrigin(vec3 worldPos, vec3 geoNormal, vec3 toCam, float camDist) {
